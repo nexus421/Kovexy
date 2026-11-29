@@ -117,6 +117,47 @@ class BackendResilienceTest {
         assertEquals(502, response.status)
     }
 
+    /** A harness with a visitor idle timeout of 1 second, shorter than the backend's work. */
+    private fun shortIdle(responseTimeout: String) = Harness(
+        config(backend.port).replace("\"limits\": { \"backendResponseTimeout\": \"1s\" }", "\"limits\": { \"backendResponseTimeout\": \"$responseTimeout\", \"clientIdleTimeout\": \"1s\" }"),
+    ).also { h ->
+        runBlocking {
+            repeat(100) {
+                if (h.kovexy.keyManager.certificateOf("a.test") != null) return@runBlocking
+                delay(50)
+            }
+            error("No certificate for a.test")
+        }
+    }
+
+    /** Waiting for the backend's answer is no idle visitor, only backendResponseTimeout limits it (decided on 29.11.2026). */
+    @Test
+    fun theVisitorIdleTimeoutDoesNotCutTheWaitForTheBackend(): Unit = runBlocking {
+        shortIdle("0s").use { h ->
+            val response = rawRequest(h.ports.https, "a.test", "/slow/3000", tls = true)
+            assertEquals(200, response.status, "A backend slower than clientIdleTimeout must still answer")
+            assertEquals("late", response.text)
+        }
+        shortIdle("2s").use { h ->
+            assertEquals(504, rawRequest(h.ports.https, "a.test", "/slow/5000", tls = true).status, "The response timeout ends the wait, not the idle timeout")
+        }
+    }
+
+    /** The idle timeout still guards everything else: a silent connection and a body that stalls after its start. */
+    @Test
+    fun theVisitorIdleTimeoutStillCutsIdleConnectionsAndStalledBodies(): Unit = runBlocking {
+        shortIdle("0s").use { h ->
+            Socket("127.0.0.1", h.ports.http).use { silent ->
+                silent.soTimeout = 10_000
+                val start = System.currentTimeMillis()
+                assertEquals(-1, silent.getInputStream().read(), "A connection that sends nothing is closed")
+                assertTrue(System.currentTimeMillis() - start < 5000, "Closed by the idle timeout")
+            }
+            val stalled = runCatching { rawRequest(h.ports.https, "a.test", "/drip/3000", tls = true) }
+            assertTrue(stalled.getOrNull()?.text?.contains("second") != true, "A body that stalls longer than the idle timeout is cut as before")
+        }
+    }
+
     @Test
     fun aVisitorWhoGoesAwayIsLoggedAs499(): Unit = runBlocking {
         val plain = Socket("127.0.0.1", harness.ports.https)

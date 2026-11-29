@@ -88,7 +88,7 @@ private val HELP: Map<String, HelpText> = mapOf(
         "10m. Raise it for a service that computes longer. 0s turns it off.",
     ),
     "clientIdleTimeout" to HelpText(
-        "How long Kovexy waits for a visitor who neither sends nor reads anything before it closes the connection. It also covers a client that stops sending its request headers.",
+        "How long Kovexy waits for a visitor who neither sends nor reads anything before it closes the connection. It also covers a client that stops sending its request headers. Waiting for a backend whose answer has not started does not count, the backend response timeout limits that.",
         "A shorter time frees connections from slow or stuck clients sooner, but cuts off visitors on a bad line.",
         "5m.",
     ),

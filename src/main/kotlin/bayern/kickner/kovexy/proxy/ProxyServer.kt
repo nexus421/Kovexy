@@ -26,6 +26,7 @@ import org.eclipse.jetty.http.HttpHeader
 import org.eclipse.jetty.http.HttpStatus
 import org.eclipse.jetty.http2.server.AbstractHTTP2ServerConnectionFactory
 import org.eclipse.jetty.server.HttpConfiguration
+import org.eclipse.jetty.server.Handler
 import org.eclipse.jetty.server.HttpConnectionFactory
 import org.eclipse.jetty.server.Request
 import org.eclipse.jetty.server.Response
@@ -34,9 +35,12 @@ import org.eclipse.jetty.server.ServerConnector
 import org.eclipse.jetty.server.SslConnectionFactory
 import org.eclipse.jetty.server.handler.ErrorHandler
 import org.eclipse.jetty.util.Callback
+import org.eclipse.jetty.util.component.LifeCycle
 import org.eclipse.jetty.util.ssl.SslContextFactory
 import java.nio.ByteBuffer
 import java.security.KeyStore
+import java.util.concurrent.TimeoutException
+import java.util.function.Predicate
 import javax.net.ssl.SSLContext
 
 private const val TAG = "Server"
@@ -102,6 +106,13 @@ class ProxyServer(
                 jetty = this
                 // Set before the start, like every other bean
                 errorHandler = NeutralErrorHandler()
+                // Ktor sets its handler right before Jetty starts, it is wrapped while Jetty is starting, before any
+                // request (no bean is added to a running server)
+                addEventListener(object : LifeCycle.Listener {
+                    override fun lifeCycleStarting(event: LifeCycle) {
+                        handler?.let { if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(it) }
+                    }
+                })
                 connectors.filterIsInstance<ServerConnector>().forEach { connector ->
                     // Every interface, IPv4 and IPv6, instead of Ktor's 0.0.0.0
                     connector.host = null
@@ -343,5 +354,27 @@ internal class NeutralErrorHandler : ErrorHandler() {
 
     private companion object {
         const val NEUTRAL_CONTENT_TYPE = "text/html;charset=utf-8"
+    }
+}
+
+/**
+ * Keeps Jetty's idle timeout (`limits.clientIdleTimeout`) from ending a request while Kovexy waits for the answer to
+ * start, for example for a backend that computes for minutes. Only `limits.backendResponseTimeout` limits that wait
+ * (decided on 29.11.2026).
+ *
+ * Jetty asks the idle timeout listeners only when nothing is read from or written to the visitor. Ktor registers one
+ * that fails the request with 500. It is asked only once the response has started (a body that stalls is cut as
+ * before), until then the timeout is ignored and Jetty waits another idle period. A connection without a request, a
+ * visitor that stops sending its headers or body and one that stops reading are still cut by Jetty as before.
+ */
+internal class WaitWithoutIdleTimeout(handler: Handler) : Handler.Wrapper(handler) {
+    override fun handle(request: Request, response: Response, callback: Callback): Boolean =
+        super.handle(OnlyAfterCommit(request, response), response, callback)
+
+    /** Passes idle timeout listeners on with the condition that the [response] has started. */
+    private class OnlyAfterCommit(request: Request, private val response: Response) : Request.Wrapper(request) {
+        override fun addIdleTimeoutListener(onIdleTimeout: Predicate<TimeoutException>) {
+            super.addIdleTimeoutListener { timeout -> response.isCommitted && onIdleTimeout.test(timeout) }
+        }
     }
 }

@@ -534,7 +534,8 @@ data class WebhookConfig(
  * @property backendConnectTimeout Time to connect to a backend server.
  * @property backendKeepAlive Time an idle connection to a backend server stays open for reuse.
  * @property clientIdleTimeout Time a client connection may be idle. Jetty has no separate timeout for reading the
- *   request headers, this one covers a client that stops sending them.
+ *   request headers, this one covers a client that stops sending them. Waiting for a backend whose answer has not
+ *   started does not count, [backendResponseTimeout] limits that (decided on 29.11.2026).
  * @property maxRequestHeaderBytes Size of the request headers.
  * @property maxConnections Concurrent connections on the proxy ports in total (Jetty `ConnectionLimit`), `0` is
  *   unlimited. Keeps a connection flood from filling the memory.
