@@ -40,7 +40,7 @@ With `DynamicUser` systemd makes the file system read only (`ProtectSystem=stric
 |---|---|---|
 | `/opt/kovexy/kovexy.jar` | Program | `0644` |
 | `/var/lib/kovexy/kovexy.json` | Whole configuration | `0600` |
-| `/var/lib/kovexy/kovexy.db` | SQLite: access log, statistics, sessions | `0600` |
+| `/var/lib/kovexy/kovexy.db` | SQLite: access log, statistics, sessions, bans, Incus approvals | `0600` |
 | `/var/lib/kovexy/certs/` | Certificates, keys, ACME account key | `0700` / `0600` |
 | `/var/lib/kovexy/www/` | Fallback | `0755` |
 | `/var/lib/kovexy/logs/app.log` | Program log, also in the journal | `0600` |
@@ -61,8 +61,9 @@ your home network.
 
 ## Ports
 
-Ports 80 and 443 must be reachable from the internet for every domain that should get a certificate. If a port or the
-admin address cannot be bound at start, Kovexy ends with exit code 78 and systemd does not restart it.
+Ports 80 and 443 must be reachable from the internet for every domain that should get a certificate. If one of them
+cannot be bound at start, Kovexy ends with exit code 78 and systemd tries again with a growing delay (see "Coming back
+by itself"). An admin address that cannot be bound does not stop the proxy, see below.
 
 ## Outgoing connections
 
@@ -88,10 +89,34 @@ On a small host (1 core, 1 GB of memory) use the serial collector and a smaller 
 /usr/bin/java -Xmx384m -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+ExitOnOutOfMemoryError --enable-native-access=ALL-UNNAMED -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy
 ```
 
-`-XX:+ExitOnOutOfMemoryError` ends Kovexy when the heap runs full, systemd starts it again after 2 seconds
-(`RestartSec`). `StartLimitIntervalSec=0` keeps systemd from giving up after several restarts in a row. Exit code 78
-(rejected config, port that cannot be bound) is still never restarted, a restart does not fix either. After editing
-`kovexy.json` by hand, check it before a restart:
+`-XX:+ExitOnOutOfMemoryError` ends Kovexy when the heap runs full, systemd starts it again (see below).
+
+## Coming back by itself
+
+A reverse proxy that stays down takes every service behind it along, so Kovexy and its units are built to come back on
+their own (decided on 29.11.2026). After changing a unit run `sudo systemctl daemon-reload`.
+
+- **Every end is restarted** (`Restart=always`), except `systemctl stop`. That includes exit code 78 (rejected config,
+  proxy port taken): once the cause is gone, Kovexy comes back without anybody restarting it. The delay starts at 2
+  seconds and grows in 10 steps to 2 minutes (`RestartSec`, `RestartSteps`, `RestartMaxDelaySec`, systemd 254 or
+  newer, Debian 13 has 257). `StartLimitIntervalSec=0` keeps systemd from ever giving up.
+- **Watchdog** (`WatchdogSec=30s`): every 10 seconds Kovexy asks itself over a probe port on `127.0.0.1` (picked by the
+  operating system, it answers `ok` and nothing else) and only then reports to systemd through `systemd-notify`
+  (`NotifyAccess=all`). A Kovexy that hangs, runs out of threads or is stuck in garbage collection stops reporting,
+  after 30 seconds systemd kills it with `SIGKILL` (`WatchdogSignal`) and starts it again. The probe port has no
+  connection limits, a flood on the proxy ports does not look like a hang. The journal shows `Watchdog timeout`.
+- **Admin address taken or missing** (for example a VPN address that is not up yet at boot): the proxy starts anyway,
+  the admin UI is tried again every 30 seconds. The log gets an error once and an info line when it opens, the
+  webhook events `adminUnavailable` and `adminAvailable` report both.
+- **Broken database:** if SQLite reports `kovexy.db` as broken or as no database at all when Kovexy starts, the file
+  (with its `-wal` and `-shm` files) is moved to `kovexy.db.broken-<time>` and a new database is created. Statistics,
+  logs, sessions, bans and Incus approvals start empty, approved Incus containers have to be approved again.
+  `kovexy.json` and the certificates are not affected. The log gets an error, the webhook event `databaseReplaced`
+  reports it. Other errors (for example missing rights) are not treated like this, they end Kovexy as before.
+- **Broken `kovexy.json`:** there is no fall back to an older copy, an older config could open what was closed on
+  purpose. A file edited by hand that Kovexy rejects keeps the running config, every admin page shows a warning that
+  Kovexy would not start with it. If Kovexy is started with it, it ends with 78 and comes back as soon as the file is
+  fixed. Check a file edited by hand with:
 
 ```bash
 sudo java -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy check

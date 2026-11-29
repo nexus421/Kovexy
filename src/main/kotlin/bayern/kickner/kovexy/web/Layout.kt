@@ -3,6 +3,7 @@ package bayern.kickner.kovexy.web
 import bayern.kickner.kovexy.i18n.I18n
 import bayern.kickner.kovexy.i18n.t
 import bayern.kickner.kovexy.PASSWORD_ONLY_WARNING
+import bayern.kickner.kovexy.REJECTED_CONFIG_WARNING
 import bayern.kickner.kovexy.RELEASES_URL
 import bayern.kickner.kovexy.appVersion
 import bayern.kickner.kovexy.auth.Session
@@ -217,6 +218,8 @@ suspend fun ApplicationCall.page(
                 div("main-col") {
                     // Not dismissable on purpose: as long as only the password protects the UI, every page says so
                     if (kovexy.passwordOnly) div("banner") { +t(PASSWORD_ONLY_WARNING) }
+                    // Only after the login, the state of the file is nobody else's business
+                    if (session != null && kovexy.configStore.rejectedOnDisk != null) div("banner") { +t(REJECTED_CONFIG_WARNING) }
                     main("container") {
                         if (flash != null) notice("success", flash)
                         content()

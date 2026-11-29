@@ -224,14 +224,7 @@ class DecisionsTest {
         assertEquals("8443", headers["X-Forwarded-Port"])
     }
 
-    @Test
-    fun startStopsWhenTheAdminAddressIsTaken() {
-        java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress()).use { taken ->
-            val failure = runCatching { Harness("""{ "admin": { "port": ADMIN_PORT } }""", adminPort = taken.localPort).close() }.exceptionOrNull()
-            assertNotNull(failure, "R5: Kovexy does not start without its admin UI")
-            assertTrue(generateSequence(failure) { it.cause }.any { it is java.net.BindException }, failure.toString())
-        }
-    }
+    // R5 (no start without the admin UI) was replaced on 29.11.2026, see SelfRecoveryTest
 
     @Test
     fun forwardedUserIsSubAndEmailNeedsVerification() {

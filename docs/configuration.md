@@ -16,7 +16,7 @@ Arguments are `key=value` pairs or single words. An unknown argument ends Kovexy
 | `0` | Success |
 | `1` | Unexpected failure |
 | `64` | Unknown argument |
-| `78` | Config rejected or a port cannot be bound. systemd does not restart on it |
+| `78` | Config rejected or a proxy port cannot be bound. systemd restarts on it too, with a growing delay |
 | `143` | Normal end after `systemctl stop` |
 
 `reset-password` and `login-mode=` usually run as root next to a service with `DynamicUser`. The new file gets the
@@ -30,7 +30,7 @@ picked up as well. Every change is checked completely and applied while running:
 - Unknown fields are errors, so a typo never falls back to a default silently.
 - All problems are reported at once.
 - A file is taken whole or not at all. An invalid file changes nothing, the error goes to the log and to the webhook
-  event `configInvalid`.
+  event `configInvalid`. Every admin page warns while the file on disk is rejected, Kovexy would not start with it.
 - Missing fields take their default. Kovexy writes only values that differ from the default.
 - Before every save the previous file is copied to `<dataDir>/backups/` (the last 10 are kept), then the new file is
   written to a temporary file and renamed, so it is never half written.
@@ -64,7 +64,7 @@ picked up as well. Every change is checked completely and applied while running:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `host` | `"127.0.0.1"` | Address of the admin UI. With `0.0.0.0` or `::` the local address counts as loopback. If the address cannot be bound at start, Kovexy does not start (exit code 78). A later change that cannot be bound keeps the old address |
+| `host` | `"127.0.0.1"` | Address of the admin UI. With `0.0.0.0` or `::` the local address counts as loopback. If the address cannot be bound at start, the proxy runs anyway and the admin UI is tried again every 30 seconds (events `adminUnavailable` and `adminAvailable`). A later change that cannot be bound keeps the old address |
 | `port` | `8000` | Port, must not be 80 or 443 |
 | `publicUrl` | empty | Address in the browser when the admin UI is reached through a domain, e.g. `https://proxy.example.com`. The only `Origin` accepted besides the local address |
 | `loginMode` | `"password"` | `"password"`, `"oidc"` or `"both"` (OIDC first, then the password). OIDC needs `oidc` and `publicUrl`, `both` also a password |
@@ -163,7 +163,7 @@ errors. `noResponse` answers with an empty `204` and closes the connection.
 | `url` | required | Target of the `POST` |
 | `headers` | `{}` | E.g. `X-API-Key` for KNot. Without `Content-Type` Kovexy sends `application/json` |
 | `template` | every placeholder as JSON | Placeholders `{{event}}`, `{{subject}}`, `{{body}}`, `{{time}}`, `{{domain}}`, escaped for JSON strings |
-| `events` | all | `certIssued`, `certFailed`, `backendDown`, `backendUp`, `ipBanned`, `adminLoginFailed`, `configChanged`, `configInvalid`, `incusDetected`, `incusApproved`, `incusRemoved` |
+| `events` | all | `certIssued`, `certFailed`, `backendDown`, `backendUp`, `ipBanned`, `adminLoginFailed`, `configChanged`, `configInvalid`, `databaseReplaced`, `adminUnavailable`, `adminAvailable`, `incusDetected`, `incusApproved`, `incusRemoved` |
 | `bundleWindow` | `"60s"` | `ipBanned` and `adminLoginFailed` are sent at once the first time, further ones within the window as one message at its end |
 
 Delivery is tried three times, with 1 and 3 seconds in between.

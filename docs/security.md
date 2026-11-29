@@ -10,7 +10,10 @@
   the provider at the same time. The ID token comes straight from the token endpoint over TLS, `iss`, `aud`, `azp`,
   `exp`, `iat` and `nonce` are checked. Restrict the client to a group at the provider, `allowedSubjects` is a
   second barrier.
-- If the admin address cannot be bound at start, Kovexy does not start (exit code 78), systemd shows why.
+- If the admin address cannot be bound at start, the proxy runs anyway and the admin UI is tried again every 30 seconds
+  on the same address, never on another one. The log and the webhook event `adminUnavailable` say why.
+- The watchdog's probe port listens on `127.0.0.1` only and answers every request with `ok`, it serves nothing of the
+  admin UI and nothing of the proxy.
 - In the mode `both` a signed cookie of 5 minutes carries the OIDC identity to the password step. In the mode
   `password` the OIDC callback creates no session, a change of the login mode ends OIDC logins that were started
   before it.

@@ -11,10 +11,18 @@ StateDirectory=kovexy
 WorkingDirectory=/var/lib/kovexy
 # Sized for 2 to 4 cores and 4 to 8 GB, see docs/deployment.md "Memory" for small hosts
 ExecStart=/usr/bin/java -Xmx1g -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+ExitOnOutOfMemoryError --enable-native-access=ALL-UNNAMED -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy
-Restart=on-failure
+# Restart after every end except systemctl stop, also after a rejected config or a port that is taken (exit 78):
+# once the cause is gone Kovexy comes back by itself. The delay grows from 2 seconds to 2 minutes in 10 steps
+Restart=always
 RestartSec=2s
-# 78 is a rejected config or a port that cannot be bound, a restart does not fix either
-RestartPreventExitStatus=78
+RestartSteps=10
+RestartMaxDelaySec=2min
+# Kovexy reports every 10 seconds that it answers requests (its own probe port on loopback). Without a report for 30
+# seconds (hung, out of threads, stuck in garbage collection) systemd kills it hard and restarts it.
+# NotifyAccess=all because the report comes from the helper systemd-notify, not from the Java process itself
+WatchdogSec=30s
+WatchdogSignal=SIGKILL
+NotifyAccess=all
 SuccessExitStatus=143
 UMask=0077
 LimitCORE=0

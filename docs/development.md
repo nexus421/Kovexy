@@ -81,7 +81,7 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 
 | Package | Content |
 |---|---|
-| `bayern.kickner.kovexy` | `Main.kt` (command line), `Kovexy.kt` (wiring, live apply), `Common.kt`, `UpdateCheck.kt` |
+| `bayern.kickner.kovexy` | `Main.kt` (command line), `Kovexy.kt` (wiring, live apply), `Common.kt`, `UpdateCheck.kt`, `Watchdog.kt` (systemd watchdog) |
 | `config` | Data model, validation, `ConfigStore` (atomic writes, backups, file watcher), network helpers |
 | `tls` | `DynamicKeyManager`, `CertStore`, `CertificateManager` (renewal, backoff), acme4j issuer |
 | `proxy` | Jetty server and connectors, routing table, `ProxyHandler`, backend state, load balancing, health checks, WebSocket relay, headers |

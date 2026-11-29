@@ -139,25 +139,58 @@ class ProxyServer(
     }
 
     /**
-     * Starts the proxy connectors and the admin connector. Throws if a proxy port or the admin address cannot be bound,
-     * Kovexy then does not start and systemd shows why (decided on 19.11.2026). Later moves of the admin address that
-     * fail keep the old one, see [updateAdmin].
+     * Starts the proxy connectors and the admin connector. Throws if a proxy port cannot be bound. An admin address
+     * that cannot be bound does not stop the proxy (decided on 29.11.2026): the error is returned, the caller tries
+     * again with [updateAdmin]. Later moves of the admin address that fail keep the old one.
+     *
+     * @return `null` when the admin UI is open, else why it is not.
      */
-    fun start(adminConfig: AdminConfig, limits: LimitsConfig) {
+    fun start(adminConfig: AdminConfig, limits: LimitsConfig): String? {
         engine.start(wait = false)
-        runCatching { openAdmin(adminConfig) }.onFailure {
-            runCatching { engine.stop(0, 1000) }
-            throw IllegalStateException("Cannot open the admin UI on ${adminConfig.host}:${adminConfig.port}: ${it.message}. Fix admin.host or admin.port in kovexy.json", it)
-        }
         updateLimits(limits)
+        runCatching { openProbe() }.onFailure { staticLog(KLogger.Level.ERROR, TAG) { "Cannot open the probe port on loopback: ${it.message}" } }
+        return runCatching { openAdmin(adminConfig) }.exceptionOrNull()?.let {
+            "Cannot open the admin UI on ${adminConfig.host}:${adminConfig.port}: ${it.message}"
+        }
     }
+
+    @Volatile
+    private var probe: ServerConnector? = null
+
+    /**
+     * Port of the probe connector on `127.0.0.1`, picked by the operating system, `-1` if it did not open. It answers
+     * every request with `ok` and nothing else, the systemd watchdog asks it whether Kovexy still answers. It has no
+     * [ConnectionGate], so a flood on the proxy ports does not look like a hang.
+     */
+    val probePort: Int get() = probe?.localPort ?: -1
+
+    private fun openProbe() {
+        val connector = ServerConnector(jetty, HttpConnectionFactory(HttpConfiguration().apply {
+            sendServerVersion = false
+            sendDateHeader = false
+        })).apply {
+            host = "127.0.0.1"
+            port = 0
+        }
+        jetty.addConnector(connector)
+        try {
+            connector.start()
+        } catch (e: Exception) {
+            jetty.removeConnector(connector)
+            throw e
+        }
+        probe = connector
+    }
+
+    /** Whether the admin UI listens. */
+    val adminOpen: Boolean get() = admin != null
 
     private lateinit var gate: ConnectionGate
 
     /** Open connections on the proxy ports, for the status page. */
     val proxyConnections: Int get() = proxyConnectors().sumOf { it.connectedEndPoints.size }
 
-    private fun proxyConnectors(): List<ServerConnector> = jetty.connectors.filterIsInstance<ServerConnector>().filter { it != admin?.second }
+    private fun proxyConnectors(): List<ServerConnector> = jetty.connectors.filterIsInstance<ServerConnector>().filter { it != admin?.second && it != probe }
 
     /** Stops everything. */
     fun stop() {
@@ -175,11 +208,13 @@ class ProxyServer(
     val httpsPort: Int get() = ports.https
 
     /**
-     * Moves the admin connector when host or port changed. The new one opens before the old one closes, so a failed
-     * bind leaves the admin UI where it was.
+     * Moves the admin connector when host or port changed, or opens it when it is not open yet. The new one opens
+     * before the old one closes, so a failed bind leaves the admin UI where it was. Only a failed move is logged here,
+     * a failed first opening is reported by the caller.
      *
      * @return `null` on success, else the error.
      */
+    @Synchronized
     fun updateAdmin(config: AdminConfig): String? {
         val current = admin
         if (current != null && current.first.host == config.host && current.first.port == config.port) {
@@ -194,7 +229,7 @@ class ProxyServer(
             }
         }.exceptionOrNull()?.let {
             val message = "Cannot open the admin UI on ${config.host}:${config.port}: ${it.message}"
-            staticLog(KLogger.Level.ERROR, TAG) { "$message. It stays on ${current?.first?.host}:${current?.first?.port}" }
+            if (current != null) staticLog(KLogger.Level.ERROR, TAG) { "$message. It stays on ${current.first.host}:${current.first.port}" }
             message
         }
     }

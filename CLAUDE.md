@@ -79,6 +79,9 @@ Invariants, keep them when adding code:
 - Never `unsafe {}` or raw HTML in kotlinx.html, never `innerHTML` in JavaScript, no inline scripts or styles (CSP).
   Success messages after a redirect go through the fixed `?done=` keys in `web/Layout.kt`.
 - Forms carry the config version (`versionField`), saving with a stale version is refused.
+- Kovexy never stays down (docs/deployment.md "Coming back by itself"): nothing outside the proxy ports (admin UI,
+  database, webhooks) may stop the proxy from starting, and the systemd units restart every end. Keep the watchdog's
+  probe port (`ProxyServer.probePort`) answering without a connection limit.
 - The proxy path never waits for SQLite: `AccessLog.record` only queues.
 - Never log passwords, keys, tokens, cookies or query strings. The access log stores the path without query.
 - Config changes go through `call.saveConfig` in the admin UI, so the audit log knows who. Secrets never reach the

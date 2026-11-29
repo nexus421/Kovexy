@@ -21,7 +21,7 @@ const val DEFAULT_DATA_DIR = "/var/lib/kovexy"
 /** Exit code for an unknown argument (`EX_USAGE` from sysexits.h), like KNot. */
 const val EXIT_USAGE = 64
 
-/** Exit code for a rejected config or a port that cannot be bound (`EX_CONFIG`), systemd does not restart on it. */
+/** Exit code for a rejected config or a proxy port that cannot be bound (`EX_CONFIG`). systemd restarts on it too, with a growing delay. */
 const val EXIT_CONFIG = 78
 
 private const val USAGE = "Usage: java -jar kovexy.jar [dataDir=<path>] [check | reset-password | login-mode=password]"
@@ -37,7 +37,7 @@ private const val USAGE = "Usage: java -jar kovexy.jar [dataDir=<path>] [check |
  *   service picks it up.
  *
  * Exit codes: `0` success, `1` unexpected failure, [EXIT_USAGE] unknown argument, [EXIT_CONFIG] rejected config or
- * a port that cannot be bound, `143` after `systemctl stop` (SIGTERM).
+ * a proxy port that cannot be bound, `143` after `systemctl stop` (SIGTERM).
  */
 fun main(args: Array<String>) {
     val unknown = args.filterNot(::isKnownArgument)

@@ -72,8 +72,16 @@ import bayern.kickner.kovexy.notify.EventSink
 import java.io.File
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 private const val TAG = "Kovexy"
+
+/** Time between two attempts to open the admin UI while its address cannot be bound. */
+val ADMIN_RETRY_INTERVAL = 30.seconds
+
+/** Shown on every admin page after the login while `kovexy.json` on disk is rejected. */
+const val REJECTED_CONFIG_WARNING =
+    "The file kovexy.json on disk is invalid. Kovexy keeps running with the last valid configuration but would not start with this file. Fix the file, the problems are in the log."
 
 /** Shown on every admin page and in the log while only the password protects the admin UI. */
 const val PASSWORD_ONLY_WARNING = "The admin UI is protected by a password only. Set up OIDC under Settings."
@@ -107,6 +115,7 @@ const val PASSWORD_ONLY_WARNING = "The admin UI is protected by a password only.
  * @property dyndns Last addresses reported by the DynDNS clients.
  * @property scope Background work, cancelled on [stop].
  * @property clock Unix milliseconds.
+ * @property adminRetryInterval Time between two attempts to open the admin UI while its address cannot be bound.
  */
 class Kovexy internal constructor(
     val dataDir: File,
@@ -135,6 +144,7 @@ class Kovexy internal constructor(
     val dyndns: DyndnsStore,
     val scope: CoroutineScope,
     val clock: () -> Long,
+    val adminRetryInterval: kotlin.time.Duration,
     ports: Ports,
     fallback: CertificateBundle,
 ) {
@@ -233,6 +243,13 @@ class Kovexy internal constructor(
      * Starts background work and opens the ports. Throws if a port cannot be bound.
      */
     fun start() {
+        storage.setAside?.let { aside ->
+            webhooks.emit(Event(
+                WebhookEvent.DATABASE_REPLACED, "Broken database replaced",
+                "The database could not be opened and was moved to ${aside.name}. Kovexy started with a new one: statistics, logs, sessions, bans and Incus approvals start empty.",
+                time = clock(),
+            ))
+        }
         certificates.loadStored()
         certificates.setWanted(routing.tlsDomains())
         certificates.start(scope)
@@ -258,10 +275,30 @@ class Kovexy internal constructor(
                 runCatching { bans.purgeExpired() }
             }
         }
-        server.start(config.admin, config.limits)
+        server.start(config.admin, config.limits)?.let(::retryAdmin)
+        // Without a probe port only the process itself is watched, a restart would not bring loopback back
+        Watchdog(probe = { server.probePort < 0 || probeLoopback(server.probePort, WATCHDOG_PROBE_TIMEOUT) }).start(scope)
         server.updateTrustedProxies(routing.trustedProxies)
         configStore.startWatching()
         if (config.admin.loginMode == LoginMode.PASSWORD) staticLog(KLogger.Level.WARN, TAG) { PASSWORD_ONLY_WARNING }
+    }
+
+    /**
+     * The admin UI could not open at the start: the proxy runs anyway, the admin UI is tried again every
+     * [adminRetryInterval] until it opens (or a config change opened it). Reported once when it fails and once when it
+     * opens.
+     */
+    private fun retryAdmin(error: String) {
+        staticLog(KLogger.Level.ERROR, TAG) { "$error. The proxy runs without it, Kovexy tries again every $adminRetryInterval" }
+        webhooks.emit(Event(WebhookEvent.ADMIN_UNAVAILABLE, "Admin UI cannot open", "$error. The proxy runs without it, Kovexy tries again every $adminRetryInterval.", time = clock()))
+        scope.launch {
+            while (server.adminOpen.not()) {
+                delay(adminRetryInterval)
+                if (server.adminOpen.not()) server.updateAdmin(config.admin)
+            }
+            val admin = config.admin
+            webhooks.emit(Event(WebhookEvent.ADMIN_AVAILABLE, "Admin UI open again", "The admin UI listens on ${admin.host}:${server.adminPort}.", time = clock()))
+        }
     }
 
     /** Stops the server and background work. */
@@ -330,6 +367,7 @@ class Kovexy internal constructor(
  * @param latestRelease Asks GitHub for the newest release, the default never asks, so tests do not reach GitHub.
  * @param googleSiteverify Google's reCAPTCHA verification endpoint, tests pass a fake.
  * @param clock Unix milliseconds for every part.
+ * @param adminRetryInterval Time between two attempts to open the admin UI, only tests change it.
  */
 fun createKovexy(
     configStore: ConfigStore,
@@ -338,13 +376,14 @@ fun createKovexy(
     latestRelease: () -> String? = { null },
     googleSiteverify: String = GOOGLE_SITEVERIFY,
     clock: () -> Long = System::currentTimeMillis,
+    adminRetryInterval: kotlin.time.Duration = ADMIN_RETRY_INTERVAL,
 ): Kovexy {
     val dataDir = configStore.dataDir
     prepareDataDir(dataDir)
     I18n.language = configStore.current.config.language
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val config = { configStore.current.config }
-    val storage = Storage(File(dataDir, DATABASE_FILE_NAME))
+    val storage = Storage(File(dataDir, DATABASE_FILE_NAME), clock)
     val webhooks = Webhooks(scope, { config().webhooks }, clock)
     val audit = AuditLog(storage, clock)
     val security = SecurityEvents(storage, clock)
@@ -397,6 +436,7 @@ fun createKovexy(
         dyndns = DyndnsStore(File(dataDir, DYNDNS_STATE_FILE), clock),
         scope = scope,
         clock = clock,
+        adminRetryInterval = adminRetryInterval,
         ports = ports,
         fallback = fallback,
     )

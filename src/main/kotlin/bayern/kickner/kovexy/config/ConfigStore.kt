@@ -131,6 +131,14 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
     @Volatile
     private var rejectedVersion: String? = null
 
+    /**
+     * The problems of the file on disk while it is rejected, `null` while the file is valid. The running config stays,
+     * but Kovexy would not start with this file, the admin UI warns about it.
+     */
+    @Volatile
+    var rejectedOnDisk: List<String>? = null
+        private set
+
     private val listeners = CopyOnWriteArrayList<(old: KovexyConfig?, new: KovexyConfig, source: ChangeSource, actor: Actor) -> Unit>()
     private val invalidListeners = CopyOnWriteArrayList<(problems: List<String>) -> Unit>()
     private var watcher: WatchService? = null
@@ -206,6 +214,7 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
             written.exceptionOrNull()?.let { return ResultOf2.Failure(SaveError.Io(it.message ?: it.toString())) }
             val now = LoadedConfig(next, sha256Hex(text))
             loaded = now
+            rejectedOnDisk = null
             // Inside the lock, so two changes are applied in the order they were saved
             listeners.forEach { listener -> runCatching { listener(before.config.takeIf { before.version.isNotEmpty() }, next, ChangeSource.SAVE, actor) }.onFailure { logListenerFailure(it) } }
             now
@@ -225,10 +234,17 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
         }
         val version = sha256Hex(text)
         synchronized(this) {
-            if (version == loaded?.version || version == rejectedVersion) return
+            if (version == loaded?.version) {
+                // Back to the running text, nothing to apply and nothing broken any more
+                rejectedVersion = null
+                rejectedOnDisk = null
+                return
+            }
+            if (version == rejectedVersion) return
             when (val parsed = parseConfig(text)) {
                 is ResultOf2.Failure -> {
                     rejectedVersion = version
+                    rejectedOnDisk = parsed.value
                     staticLog(KLogger.Level.ERROR, TAG) {
                         "${file.absolutePath} changed but was rejected, the running config stays:\n" + parsed.value.joinToString("\n") { "- $it" }
                     }
@@ -240,6 +256,7 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
                     val previous = loaded
                     loaded = LoadedConfig(parsed.value, version)
                     rejectedVersion = null
+                    rejectedOnDisk = null
                     staticLog(KLogger.Level.INFO, TAG) { "${file.absolutePath} changed on disk, applying it" }
                     listeners.forEach { listener -> runCatching { listener(previous?.config, parsed.value, ChangeSource.FILE, Actor.FILE) }.onFailure(::logListenerFailure) }
                 }

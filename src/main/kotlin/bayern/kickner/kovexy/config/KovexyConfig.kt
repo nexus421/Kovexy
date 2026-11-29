@@ -488,6 +488,15 @@ enum class WebhookEvent(val label: String) {
     @SerialName("configInvalid")
     CONFIG_INVALID("Configuration file invalid"),
 
+    @SerialName("databaseReplaced")
+    DATABASE_REPLACED("Broken database replaced"),
+
+    @SerialName("adminUnavailable")
+    ADMIN_UNAVAILABLE("Admin UI cannot open"),
+
+    @SerialName("adminAvailable")
+    ADMIN_AVAILABLE("Admin UI open again"),
+
     @SerialName("incusDetected")
     INCUS_DETECTED("Incus container detected"),
 

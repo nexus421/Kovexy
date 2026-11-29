@@ -1,5 +1,7 @@
 package bayern.kickner.kovexy.stats
 
+import bayern.kickner.klogger.KLogger
+import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.restrictToOwner
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,6 +15,13 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.sql.Connection
 import java.sql.DriverManager
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import org.sqlite.SQLiteErrorCode
+import org.sqlite.SQLiteException
+
+private const val TAG = "Storage"
 
 /*
  * Column names of earlier versions are kept so an existing database keeps working: `site` holds the first name of the
@@ -156,21 +165,25 @@ private val ALL_TABLES = arrayOf(
  * The SQLite database `<dataDir>/kovexy.db` with access log, statistics and sessions. Opened through Exposed, every
  * transaction gets its own connection, so the file can be swapped between transactions (backup restore).
  *
+ * A file SQLite reports as broken (`SQLITE_CORRUPT`, `SQLITE_NOTADB`) when it is opened is moved aside as
+ * `kovexy.db.broken-<time>` (with its `-wal` and `-shm` files) and a new database is started, so a broken database
+ * never keeps the proxy from starting (decided on 29.11.2026). Any other error is thrown as before.
+ *
  * @param file The database file.
+ * @param clock Unix milliseconds, for the name of a file moved aside.
  */
-class Storage(val file: File) {
+class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
     /** Serializes writers with a file swap. */
     val writeLock = Mutex()
 
     /** The Exposed database. */
     val db: Database
 
+    /** The broken database file that was moved aside when it was opened, `null` if the file was fine. */
+    val setAside: File?
+
     init {
         file.absoluteFile.parentFile.mkdirs()
-        if (file.exists().not()) {
-            file.createNewFile()
-            restrictToOwner(file)
-        }
         db = Database.connect(
             url = "jdbc:sqlite:${file.absolutePath}",
             driver = "org.sqlite.JDBC",
@@ -184,11 +197,39 @@ class Storage(val file: File) {
                 defaultIsolationLevel = Connection.TRANSACTION_SERIALIZABLE
             },
         )
+        setAside = runCatching { prepare() }.fold({ null }) { error ->
+            if (error.isBrokenDatabase().not()) throw error
+            val aside = moveAside(clock())
+            staticLog(KLogger.Level.ERROR, TAG) {
+                "${file.absolutePath} is broken (${error.message}). Moved it to ${aside.absolutePath} and started with a new database. " +
+                    "Statistics, logs, sessions, bans and Incus approvals start empty, kovexy.json and the certificates are not affected"
+            }
+            prepare()
+            aside
+        }
+    }
+
+    /** Creates the file if needed, switches to WAL and brings the schema up to date. */
+    private fun prepare() {
+        if (file.exists().not()) {
+            file.createNewFile()
+            restrictToOwner(file)
+        }
         // Journal mode and VACUUM cannot run inside a transaction, Exposed always opens one
         rawSql("PRAGMA journal_mode = WAL")
         transaction(db) { SchemaUtils.create(*ALL_TABLES) }
         addMissingColumns()
         dropRemovedTables()
+    }
+
+    /** Moves the database and its `-wal` and `-shm` files to `<name>.broken-<time>`, they keep their suffixes. */
+    private fun moveAside(now: Long): File {
+        val target = File(file.parentFile, "${file.name}.broken-${brokenStampFormat.format(Instant.ofEpochMilli(now))}")
+        listOf("", "-wal", "-shm").forEach { suffix ->
+            val source = File(file.path + suffix)
+            if (source.exists()) Files.move(source.toPath(), File(target.path + suffix).toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        return target
     }
 
     /** Tables of features Kovexy no longer has, so a database from an older version leaves no stale data behind. */
@@ -249,4 +290,13 @@ class Storage(val file: File) {
         tx { SchemaUtils.create(*ALL_TABLES) }
         addMissingColumns()
     }
+}
+
+/** Time in the name of a broken database file that was moved aside. */
+private val brokenStampFormat = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").withZone(ZoneOffset.UTC)
+
+/** Whether SQLite reported this (or a cause of it) as a broken or foreign file. */
+private fun Throwable.isBrokenDatabase(): Boolean = generateSequence(this) { it.cause }.filterIsInstance<SQLiteException>().any {
+    val primary = it.resultCode.code and 0xFF
+    primary == SQLiteErrorCode.SQLITE_CORRUPT.code || primary == SQLiteErrorCode.SQLITE_NOTADB.code
 }

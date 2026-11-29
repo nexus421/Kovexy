@@ -57,6 +57,12 @@ fun Application.kovexyModule(kovexy: Kovexy) {
     }
     install(SSE)
     intercept(ApplicationCallPipeline.Setup) {
+        // The systemd watchdog's question, nothing else is served there and nothing is logged
+        if (call.request.local.localPort == kovexy.server.probePort) {
+            call.respondText("ok")
+            finish()
+            return@intercept
+        }
         val listener = kovexy.server.listenerFor(call.request.local.localPort)
         if (listener != null) {
             kovexy.proxy.handle(call, listener)
