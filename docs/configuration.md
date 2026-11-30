@@ -38,6 +38,9 @@ picked up as well. Every change is checked completely and applied while running:
 
 [kovexy.example.json](../kovexy.example.json) shows every field.
 
+Removed after 0.3.0-test: the field `incus` and the webhook events `incusDetected`, `incusApproved` and `incusRemoved`. A
+config that still has them is refused like any unknown field, delete them.
+
 ### Top level
 
 | Field | Default | Meaning |
@@ -50,7 +53,6 @@ picked up as well. Every change is checked completely and applied while running:
 | `accessProfiles` | `[]` | Reusable access profiles, see below |
 | `dyndnsClients` | `[]` | DynDNS clients, see below |
 | `aiCrawlers` | no changes | Changes to the shipped AI crawler list for every profile, see below |
-| `incus` | off | Discovery of Incus containers, see below |
 | `backends` | `[]` | Named backends with their servers |
 | `domains` | `[]` | Domains with their names and routes |
 | `webhooks` | `[]` | Webhook targets |
@@ -163,7 +165,7 @@ errors. `noResponse` answers with an empty `204` and closes the connection.
 | `url` | required | Target of the `POST` |
 | `headers` | `{}` | E.g. `X-API-Key` for KNot. Without `Content-Type` Kovexy sends `application/json` |
 | `template` | every placeholder as JSON | Placeholders `{{event}}`, `{{subject}}`, `{{body}}`, `{{time}}`, `{{domain}}`, escaped for JSON strings |
-| `events` | all | `certIssued`, `certFailed`, `backendDown`, `backendUp`, `ipBanned`, `adminLoginFailed`, `configChanged`, `configInvalid`, `databaseReplaced`, `adminUnavailable`, `adminAvailable`, `incusDetected`, `incusApproved`, `incusRemoved` |
+| `events` | all | `certIssued`, `certFailed`, `backendDown`, `backendUp`, `ipBanned`, `adminLoginFailed`, `configChanged`, `configInvalid`, `databaseReplaced`, `adminUnavailable`, `adminAvailable` |
 | `bundleWindow` | `"60s"` | `ipBanned` and `adminLoginFailed` are sent at once the first time, further ones within the window as one message at its end |
 
 Delivery is tried three times, with 1 and 3 seconds in between.
@@ -261,41 +263,6 @@ page has its own content security policy, only there Google's scripts and frames
 Kovexy puts no login in front of apps. Apps that need one protect themselves, or sit behind a Basic Auth profile.
 Visitors cannot name a user towards an app either: `X-Forwarded-User`, `X-Forwarded-Email` and
 `X-Forwarded-Preferred-Username` are removed from every request.
-
-### `incus`
-
-Kovexy finds Incus containers that ask for a domain and puts them live after a click in the admin UI (page Incus),
-never on its own. It only reads, through the Incus socket, which gives root access to the host: with `enabled` the
-service must run as root, otherwise the config is rejected (exit code 78 at the start).
-
-| Field | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Turns discovery on |
-| `socket` | `"/var/lib/incus/unix.socket"` | The Incus API socket |
-| `projects` | `["default"]` | Only instances of these projects count. In restricted projects non-admins may create instances and set keys |
-| `interface` | `"eth0"` | Its first global IPv4 address is the target |
-
-Keys the admin sets on the host, only in the instance's own config (keys from Incus profiles are ignored, they would
-apply to every instance of the profile):
-
-| Key | Required | Meaning |
-|---|---|---|
-| `user.kovexy.domains` | yes | Comma separated |
-| `user.kovexy.port` | yes | Port in the container |
-| `user.kovexy.tls` | no, `false` | The container speaks HTTPS. It is reached by IP address, its certificate is not checked |
-| `user.kovexy.access` | no | Name of an access profile |
-
-```bash
-incus config set web1 user.kovexy.domains=app.example.com user.kovexy.port=8080
-```
-
-Approvals and rejections live in the database, not in `kovexy.json`. An approval counts for exactly the approved
-domains, address, port, HTTPS and access profile, a change of any of them needs a new click. Loopback, link-local
-and the host's own addresses are refused as targets. Only running instances with an address get a domain, a stopped one loses it at
-once and gets it back when it starts. A domain set up by hand wins over a container with the same name. Kovexy listens
-to the Incus events and fetches the list again after every instance event and after every reconnect (every 10 s
-while Incus is away). An approved container gets a domain (HTTPS only, port 80 redirects) and a backend
-backend named `incus:<project>/<instance>`, that prefix is reserved.
 
 ### Country data
 

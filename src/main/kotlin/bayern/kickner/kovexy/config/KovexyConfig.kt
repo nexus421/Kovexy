@@ -67,7 +67,6 @@ const val LETS_ENCRYPT_STAGING = "https://acme-staging-v02.api.letsencrypt.org/d
  * @property accessProfiles Reusable access profiles for domains and routes.
  * @property dyndnsClients Clients that report their IP to a domain with `dyndns`, see [DyndnsClient].
  * @property aiCrawlers Changes to the shipped AI crawler list, for every profile.
- * @property incus Discovery of Incus containers.
  * @property backends Reusable groups of backend servers.
  * @property domains Domains with their names and routes.
  * @property webhooks Webhook targets for notifications.
@@ -87,7 +86,6 @@ data class KovexyConfig(
     val accessProfiles: List<AccessProfile> = emptyList(),
     val dyndnsClients: List<DyndnsClient> = emptyList(),
     val aiCrawlers: AiCrawlersConfig = AiCrawlersConfig(),
-    val incus: IncusConfig = IncusConfig(),
     val backends: List<BackendConfig> = emptyList(),
     val domains: List<DomainConfig> = emptyList(),
     val webhooks: List<WebhookConfig> = emptyList(),
@@ -496,15 +494,6 @@ enum class WebhookEvent(val label: String) {
 
     @SerialName("adminAvailable")
     ADMIN_AVAILABLE("Admin UI open again"),
-
-    @SerialName("incusDetected")
-    INCUS_DETECTED("Incus container detected"),
-
-    @SerialName("incusApproved")
-    INCUS_APPROVED("Incus container approved"),
-
-    @SerialName("incusRemoved")
-    INCUS_REMOVED("Incus container domain removed"),
 }
 
 /** Default body of a webhook, every placeholder as JSON field. */
@@ -752,21 +741,4 @@ data class CaptchaConfig(
     val sessionDuration: TextDuration = 1.hours,
     val protectedPaths: List<String> = emptyList(),
     val exceptions: List<BasicAuthException> = emptyList(),
-)
-
-/**
- * Discovery of Incus containers. Kovexy only reads, it never changes an instance and never creates a route on its own:
- * a container with `user.kovexy.*` keys shows up in the admin UI and needs a click to go live.
- *
- * @property enabled Turns discovery on. Needs root, otherwise the config is rejected.
- * @property socket The Incus API socket.
- * @property projects Incus projects whose instances count. In restricted projects non-admins may create instances.
- * @property interface Network interface whose first global IPv4 address is the target.
- */
-@Serializable
-data class IncusConfig(
-    val enabled: Boolean = false,
-    val socket: String = "/var/lib/incus/unix.socket",
-    val projects: List<String> = listOf("default"),
-    val `interface`: String = "eth0",
 )

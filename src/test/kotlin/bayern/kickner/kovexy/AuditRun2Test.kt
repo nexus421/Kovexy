@@ -2,7 +2,6 @@ package bayern.kickner.kovexy
 
 import bayern.kickner.kovexy.access.BasicAuthChecker
 import bayern.kickner.kovexy.access.CaptchaSessions
-import bayern.kickner.kovexy.access.Signer
 import bayern.kickner.kovexy.access.isForeignInitiated
 import bayern.kickner.kovexy.access.matchCommonExploit
 import bayern.kickner.kovexy.auth.LoginThrottle
@@ -12,12 +11,6 @@ import bayern.kickner.kovexy.config.BasicAuthConfig
 import bayern.kickner.kovexy.config.BasicAuthUser
 import bayern.kickner.kovexy.config.checkAbsoluteUrl
 import bayern.kickner.kovexy.config.parseConfig
-import bayern.kickner.kovexy.incus.IncusDecision
-import bayern.kickner.kovexy.incus.IncusState
-import bayern.kickner.kovexy.incus.buildClaims
-import bayern.kickner.kovexy.incus.incusTarget
-import bayern.kickner.kovexy.incus.parseInstances
-import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.proxy.HeaderList
 import bayern.kickner.kovexy.proxy.setForwarded
 import bayern.kickner.kovexy.proxy.certificateMatchesHost
@@ -37,7 +30,6 @@ import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.math.BigInteger
-import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.Date
@@ -168,24 +160,6 @@ class AuditRun2Test {
         val long = parseConfig(profile(""""sessionDuration": "60d""""))
         assertTrue(long is ResultOf2.Failure && long.value.any { "sessionDuration" in it }, long.toString())
         assertTrue(parseConfig(profile(""""exceptions": [ { "pathPrefix": "/api" } ]""")) is ResultOf2.Success)
-    }
-
-    @Test
-    fun unapprovedIncusClaimDoesNotDisableAnApprovedRoute() {
-        bayern.kickner.kovexy.incus.incusAddressAllowed = { true }
-        val body = FakeIncus.instancesJson(
-            FakeIncus.instance("web1", keys = mapOf("domains" to "app.test", "port" to "8080")),
-            FakeIncus.instance("intruder", keys = mapOf("domains" to "app.test", "port" to "80")),
-        )
-        val instances = parseInstances(body, "eth0")
-        val approved = IncusDecision("default", "web1", listOf("app.test"), true, 0, incusTarget("127.0.0.1", 8080, false, null))
-        val claims = buildClaims(instances, listOf(approved), KovexyConfig())
-        assertTrue(claims.first { it.id == "default/web1" }.live, claims.toString())
-        val intruder = claims.first { it.id == "default/intruder" }
-        assertEquals(IncusState.DETECTED, intruder.state)
-        assertTrue(intruder.problems.any { "claimed by another container" in it }, "The unapproved claim gets the warning")
-        val rejected = buildClaims(instances, listOf(approved, IncusDecision("default", "intruder", listOf("app.test"), false, 0)), KovexyConfig())
-        assertTrue(rejected.first { it.id == "default/web1" }.live, "A rejected claim does not disable it either")
     }
 
     @Test

@@ -54,9 +54,6 @@ import bayern.kickner.kovexy.dyndns.DyndnsEndpoint
 import bayern.kickner.kovexy.dyndns.DyndnsStore
 import bayern.kickner.kovexy.dyndns.dyndnsClientNames
 import bayern.kickner.kovexy.dyndns.withDyndnsAllowIps
-import bayern.kickner.kovexy.incus.IncusDecisions
-import bayern.kickner.kovexy.incus.IncusDiscovery
-import bayern.kickner.kovexy.incus.withIncusRoutes
 import bayern.kickner.kovexy.access.BanStore
 import bayern.kickner.kovexy.access.BasicAuthChecker
 import bayern.kickner.kovexy.access.Geo
@@ -111,7 +108,6 @@ const val PASSWORD_ONLY_WARNING = "The admin UI is protected by a password only.
  * @property audit Audit log.
  * @property access Runs access profiles.
  * @property captcha Solved captchas and the Google check.
- * @property incusDecisions Approvals and rejections of Incus containers.
  * @property dyndns Last addresses reported by the DynDNS clients.
  * @property scope Background work, cancelled on [stop].
  * @property clock Unix milliseconds.
@@ -140,7 +136,6 @@ class Kovexy internal constructor(
     val audit: AuditLog,
     val access: AccessChecker,
     val captcha: CaptchaService,
-    val incusDecisions: IncusDecisions,
     val dyndns: DyndnsStore,
     val scope: CoroutineScope,
     val clock: () -> Long,
@@ -148,39 +143,25 @@ class Kovexy internal constructor(
     ports: Ports,
     fallback: CertificateBundle,
 ) {
-    /** Discovery of Incus containers, off unless `incus.enabled`. */
-    val incus = IncusDiscovery({ configStore.current.config }, incusDecisions, webhooks, clock) {
-        scope.launch {
-            rebuildRouting()
-            // A removed or changed route also ends the WebSockets it admitted
-            val table = routing
-            val servers = backends.all().flatMap { group -> group.servers.map { it.address.toString() } }.toSet()
-            webSockets.closeWhere(scope, "after an Incus domain was removed") { tag ->
-                // The fallback's traffic has no domain route of its own, only its backend can go away
-                tag.backend !in servers || (tag.viaDomain && table.servesDomain(tag.domain).not())
-            }
-        }
-    }
-
     /**
-     * The routing table of the active config plus approved Incus containers and the addresses reported by DynDNS
-     * clients, swapped in one step on every change.
+     * The routing table of the active config plus the addresses reported by DynDNS clients, swapped in one step on
+     * every change.
      */
     @Volatile
     var routing: RoutingTable = RoutingTable(withDyndnsAllowIps(configStore.current.config, dyndns))
         private set
 
     /**
-     * Builds the routing table from the active config and the live Incus claims. Backends and wanted
-     * certificates follow, so a newly approved container gets its certificate at once.
+     * Builds the routing table from the active config and the DynDNS addresses. Backends and wanted certificates
+     * follow.
      */
     @Synchronized
     fun rebuildRouting() {
         // A deleted client takes its addresses with it, also when it is added again under the same name
         dyndns.retain(config.dyndnsClientNames())
-        val effective = withDyndnsAllowIps(withIncusRoutes(config, incus.claims), dyndns)
+        val effective = withDyndnsAllowIps(config, dyndns)
         backends.reconcile(effective.backends)
-        // Clients of hosts that no backend uses any more (an edited address, an Incus container with a new IP) go away
+        // Clients of hosts that no backend uses any more (an edited address) go away
         clients.current.retainHosts(backends.all().flatMap { group -> group.servers.map { it.address.host } }.toSet())
         routing = RoutingTable(effective)
         certificates.setWanted(routing.tlsDomains())
@@ -246,7 +227,7 @@ class Kovexy internal constructor(
         storage.setAside?.let { aside ->
             webhooks.emit(Event(
                 WebhookEvent.DATABASE_REPLACED, "Broken database replaced",
-                "The database could not be opened and was moved to ${aside.name}. Kovexy started with a new one: statistics, logs, sessions, bans and Incus approvals start empty.",
+                "The database could not be opened and was moved to ${aside.name}. Kovexy started with a new one: statistics, logs, sessions and bans start empty.",
                 time = clock(),
             ))
         }
@@ -257,7 +238,6 @@ class Kovexy internal constructor(
         accessLog.start(scope)
         security.start(scope)
         geo.start(scope)
-        incus.reconcile(scope)
         scope.launch {
             while (true) {
                 runCatching {
@@ -304,7 +284,6 @@ class Kovexy internal constructor(
     /** Stops the server and background work. */
     fun stop() {
         configStore.stopWatching()
-        incus.stop()
         runCatching { server.stop() }
         // The last second of access log and security events is still queued
         runBlocking { runCatching { accessLog.flush() }; runCatching { security.flush() } }
@@ -325,7 +304,6 @@ class Kovexy internal constructor(
         }
         I18n.language = new.language
         rebuildRouting()
-        incus.reconcile(scope)
         clients.update(new.limits)
         server.updateLimits(new.limits)
         server.updateTrustedProxies(routing.trustedProxies)
@@ -432,7 +410,6 @@ fun createKovexy(
         audit = audit,
         access = AccessChecker(geo, bans, security, RateLimiter(clock), BasicAuthChecker(clock), captcha) { config().aiCrawlers },
         captcha = captcha,
-        incusDecisions = IncusDecisions(storage, clock),
         dyndns = DyndnsStore(File(dataDir, DYNDNS_STATE_FILE), clock),
         scope = scope,
         clock = clock,

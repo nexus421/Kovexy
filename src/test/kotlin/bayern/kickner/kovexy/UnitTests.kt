@@ -70,6 +70,16 @@ class ConfigTest {
         assertEquals(withDomain, (parseConfig(text) as ResultOf2.Success).value)
     }
 
+    /** Incus discovery was removed after 0.3.0-test, a config that still has it is refused instead of silently ignored. */
+    @Test
+    fun incusIsRefused(): Unit = run {
+        val section = parseConfig("""{ "incus": {} }""")
+        assertIs<ResultOf2.Failure<List<String>>>(section)
+        assertTrue(section.value.single().contains("incus"), section.value.single())
+        val event = parseConfig("""{ "webhooks": [ { "name": "w", "url": "https://hook.test/x", "events": ["incusDetected"] } ] }""")
+        assertIs<ResultOf2.Failure<List<String>>>(event)
+    }
+
     @Test
     fun unknownFieldsAndEveryProblemAtOnce(): Unit = run {
         val unknown = parseConfig("""{ "sitez": [] }""")

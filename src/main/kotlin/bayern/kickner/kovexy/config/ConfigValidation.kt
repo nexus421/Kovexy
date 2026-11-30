@@ -53,12 +53,6 @@ fun validateConfig(config: KovexyConfig): List<String> = buildList {
         if (entry.length > MAX_AI_CRAWLER_ENTRY) add("$field entry \"${entry.take(40)}...\" is longer than $MAX_AI_CRAWLER_ENTRY characters")
     }
     if (config.aiCrawlers.add.size + config.aiCrawlers.ignore.size > 1000) add("aiCrawlers has more than 1000 entries")
-    if (config.incus.enabled) {
-        if (rootCheck().not()) add("incus.enabled needs Kovexy to run as root, the Incus socket gives root access to the host")
-        if (config.incus.projects.isEmpty()) add("incus.projects must name at least one project")
-        if (config.incus.socket.isBlank()) add("incus.socket must not be blank")
-        if (config.incus.`interface`.isBlank()) add("incus.interface must not be blank")
-    }
     val domainOwners = config.domains.flatMapIndexed { i, domain -> domain.names.map { it to i } }
     domainOwners.groupBy({ it.first }, { it.second }).filter { it.value.size > 1 }.forEach { (domain, owners) ->
         add("name \"$domain\" belongs to more than one domain (domains ${owners.joinToString(", ")})")
@@ -131,7 +125,6 @@ private fun MutableList<String>.validateAcme(acme: AcmeConfig) {
 
 private fun MutableList<String>.validateBackend(owner: String, backend: BackendConfig) {
     if (backend.name.isBlank()) add("$owner.name must not be blank")
-    if (backend.name.startsWith("incus:")) add("$owner.name must not start with incus:, Kovexy uses that for approved Incus containers")
     if (backend.servers.isEmpty()) add("$owner (\"${backend.name}\") needs at least one server")
     backend.servers.forEachIndexed { j, server ->
         val where = "$owner.servers[$j]"
@@ -284,10 +277,3 @@ private fun MutableList<String>.validateProfile(owner: String, profile: AccessPr
         }
     }
 }
-
-/** The root check of the validation, only tests replace it. */
-@Volatile
-internal var rootCheck: () -> Boolean = { isRoot() }
-
-/** Whether the process runs as uid 0. */
-fun isRoot(): Boolean = runCatching { java.nio.file.Files.getAttribute(java.nio.file.Path.of("/proc/self"), "unix:uid") == 0 }.getOrDefault(false)

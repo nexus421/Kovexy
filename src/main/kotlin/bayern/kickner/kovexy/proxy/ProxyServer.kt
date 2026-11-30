@@ -207,6 +207,9 @@ class ProxyServer(
     /** Port of the TLS listener. */
     val httpsPort: Int get() = ports.https
 
+    /** Every port Kovexy itself listens on: both listeners, the admin UI and the watchdog probe, those that are open. */
+    val ownPorts: Set<Int> get() = setOf(ports.http, ports.https, adminPort, probePort).filter { it >= 0 }.toSet()
+
     /**
      * Moves the admin connector when host or port changed, or opens it when it is not open yet. The new one opens
      * before the old one closes, so a failed bind leaves the admin UI where it was. Only a failed move is logged here,

@@ -125,18 +125,6 @@ object SecurityEventTable : Table("security_events") {
     override val primaryKey = PrimaryKey(id)
 }
 
-/** Decisions about discovered Incus containers: approved or rejected, for exactly these domains. */
-object IncusDecisionTable : Table("incus_decisions") {
-    val project = varchar("project", 100)
-    val instance = varchar("instance", 100)
-    val domains = varchar("domains", bayern.kickner.kovexy.incus.MAX_DECISION_DOMAINS)
-    val approved = bool("approved")
-    val decidedAt = long("decided_at")
-    /** Address, port, HTTPS and profile the approval covers ([bayern.kickner.kovexy.incus.incusTarget]). */
-    val target = varchar("target", bayern.kickner.kovexy.incus.MAX_DECISION_TARGET).default("")
-    override val primaryKey = PrimaryKey(project, instance)
-}
-
 /** Daily top lists per domain (Zoraxy `DailySummary`), at most 100 keys per list and day. */
 object StatsTopTable : Table("stats_top") {
     val domain = varchar("site", 253)
@@ -158,7 +146,7 @@ object LatencyTable : Table("stats_latency") {
 /** Every table, created on start. */
 private val ALL_TABLES = arrayOf(
     AccessLogTable, StatsHourlyTable, StatsDailyTable, SessionTable, BanTable, AuditTable, SecurityEventTable,
-    IncusDecisionTable, StatsTopTable, LatencyTable,
+    StatsTopTable, LatencyTable,
 )
 
 /**
@@ -202,7 +190,7 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
             val aside = moveAside(clock())
             staticLog(KLogger.Level.ERROR, TAG) {
                 "${file.absolutePath} is broken (${error.message}). Moved it to ${aside.absolutePath} and started with a new database. " +
-                    "Statistics, logs, sessions, bans and Incus approvals start empty, kovexy.json and the certificates are not affected"
+                    "Statistics, logs, sessions and bans start empty, kovexy.json and the certificates are not affected"
             }
             prepare()
             aside
@@ -246,7 +234,6 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
         val added = listOf(
             Triple("sessions", "sub", "VARCHAR(256) NOT NULL DEFAULT 'local'"),
             Triple("sessions", "name", "VARCHAR(100) NOT NULL DEFAULT 'admin'"),
-            Triple("incus_decisions", "target", "VARCHAR(600) NOT NULL DEFAULT ''"),
             Triple("access_log", "block", "VARCHAR(20) NOT NULL DEFAULT ''"),
             Triple("stats_hourly", "blocked", "BIGINT NOT NULL DEFAULT 0"),
             Triple("stats_hourly", "redirected", "BIGINT NOT NULL DEFAULT 0"),

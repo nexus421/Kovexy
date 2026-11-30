@@ -77,9 +77,14 @@
   common name does not count. Kovexy checks this itself, Ktor's client checks names too loosely.
 - A refused backend certificate is logged as warning with the reason, at most every 10 minutes per server.
 - Known limit: Ktor's HTTP client has no limit for the response headers of a backend. A backend that sends
-  endless header lines can fill Kovexy's memory and end the process. Backends are chosen by the admin and Incus
-  containers need an approval, only approve containers whose owner you trust that far (decided on 19.11.2026).
+  endless header lines can fill Kovexy's memory and end the process. Backends are chosen by the admin, only add
+  backends you trust that far (decided on 19.11.2026).
 - Active health checks only read the status, never the body.
+- The list of listening ports on "Add backend" only reads `/proc/net/tcp` and `tcp6`. "Take" connects only to a port
+  that is in that list at the moment of the click and that no backend uses (a forged or stale form gets a problem and
+  no connection), only with a session and only on click. It sends one `GET /`, reads at most 64 KiB, waits at most 3
+  seconds for a connection and 3 more for its answer (a server that sends a byte now and then cannot stretch that)
+  and never follows a redirect. Once TLS is spoken, it never falls back to plain text. It never ticks "Any certificate".
 - A ban also cuts responses from backends (downloads, server-sent events) the address already receives, like its
   WebSockets. Static files that are being sent finish.
 - The domain is picked by the request's authority, a `Host` header naming another domain gets 400 (HTTP/2 without
@@ -158,16 +163,6 @@ turned off under Settings.
   a captcha, a crawler could solve it. The rate limit of the profile also covers `/.kovexy/`. reCAPTCHA answers are
   checked at Google on the server, at most 2 of one address at a time. A WebSocket that the captcha lets in needs an
   `Origin` of the same domain, a foreign page cannot open it with the visitor's cookies.
-- Incus: the socket gives root access to the host, Kovexy only reads it and needs root for it. Only the projects in
-  `incus.projects` count, only keys of the instance itself (not of profiles), and nothing goes live without a click.
-  An approval covers the domains, the address, the port, HTTPS and the access profile shown on the page, a change of
-  any of them needs a new click. Loopback, link-local and the host's own addresses are never a target, a guest
-  controls the addresses Incus reports for it. A guest cannot set its own keys, `/dev/incus/sock` does not allow it.
-  Removing an Incus domain also closes the WebSockets it admitted. Kovexy reads only the configured projects, at most 16 MiB
-  per project and 1 MiB per event, users of a project choose what goes into these answers. A container that is not
-  approved cannot take an approved domain offline by claiming the same name, it only gets a warning.
-  A container whose keys are too long to be stored (domains over 1000, access profile over about 580 characters) can
-  always be rejected, but never approved.
 - Connection limits on the proxy ports: `limits.maxConnections` closes connections above the total at once,
   `limits.maxConnectionsPerAddress` (256 by default, IPv6 per /64) those of one address above its share, so a single
   host cannot take all connections. Loopback and `trustedProxies` are not limited per address.
@@ -199,8 +194,7 @@ can do one thing: add reported addresses to the allow lists of the profiles of t
 
 - The audit log records logins, logouts, failed logins, every config change (from the admin UI with the admin's name,
   a change of the file on disk as "File on disk", which also covers command line actions), issued certificates,
-  backup downloads and restores, password changes, lifted bans, removed expired certificates and Incus approvals,
-  rejections and removals. Config changes come with a line diff, every secret
+  backup downloads and restores, password changes, lifted bans and removed expired certificates. Config changes come with a line diff, every secret
   shows as `***` and a changed secret is only named.
 - Security events record bans, blocked requests by kind, failed Basic Auth and admin logins. Rate limit events are
   recorded at most once per address, domain and minute.

@@ -21,8 +21,7 @@ with lift and expiry, exploit filter, AI crawlers, rate limit, methods, Basic Au
 running (with TLS), OIDC login in the modes `oidc` and `both` against a mock provider, audit diff without secrets,
 country data refused on a wrong checksum. Phase 3: reCAPTCHA end to end against a fake Google endpoint (v2 and v3, wrong
 answer, scope per profile and domain, cookie not forwarded), no captcha way past the exploit filter, the rate limit on
-`/.kovexy/`, forged identity headers dropped, no login paths of Kovexy on a domain, Incus discovery against a fake Incus API on a unix socket (Ktor CIO server: events
-before the list, approve, stop, start, changed domains, remove, reconnect), top lists with the space saving limit,
+`/.kovexy/`, forged identity headers dropped, no login paths of Kovexy on a domain, top lists with the space saving limit,
 percentiles, retention of top IPs, IPv6 peers without brackets. After the Phase 2 decisions: expired certificates of
 unused domains removed, Basic Auth passwords of any length with hint, AI crawler list changed live.
 
@@ -92,7 +91,7 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | `notify` | Events and webhooks |
 | `access` | Access profiles: country data, exploit patterns, rate limit, bans, Basic Auth, captcha |
 | `dyndns` | DynDNS: address rules, state file of reported addresses and merged allow lists, the `/nic/update` endpoint |
-| `incus` | Incus discovery: API over the unix socket, claims, decisions, dynamic domains |
+| `host` | The host itself: listening sockets from `/proc/net/tcp` and `tcp6`, probe of one port |
 | `audit` | Audit log, security events, config diff |
 | `backup` | Backup and restore |
 
@@ -108,13 +107,12 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | `/audit` | Audit log |
 | `GET /`, `GET /status/events` | Status page and its SSE stream |
 | `/domains`, `/domains/{i}`, `/domains/{i}/routes/{j}` | Domains and routes |
-| `/backends`, `/backends/{name}` | Backends |
+| `/backends`, `/backends/{name}`, `POST /backends/new/take` | Backends, taking a listening port into the form for a new one |
 | `/fallback` | Fallback |
 | `/certificates`, `POST /certificates/acme`, `POST /certificates/renew` | Certificates |
 | `/statistics`, `/statistics/chart.svg` | Statistics and charts |
 | `/access-log` | Access log |
 | `/webhooks`, `/webhooks/{name}`, `POST /webhooks/{name}/test` | Webhooks |
-| `/incus`, `POST /incus/settings`, `POST /incus/approve`, `POST /incus/reject`, `POST /incus/remove` | Incus discovery |
 | `/settings`, `POST /settings/login`, `POST /settings/app-login`, `POST /settings/password`, `POST /settings/backup`, `POST /settings/restore` | Settings |
 | `GET /healthz`, `/static/*` | Public |
 
@@ -130,8 +128,8 @@ On every proxied domain Kovexy owns `/.kovexy/`: `captcha.js`, `POST captcha/ver
 | UI at desktop and phone width, light and dark | Checked in the browser with `devRun` |
 | 10000 idle TLS connections, connection limit at 10000 | Load test against `devRun` on 18.11.2026: about 90 MB heap, the 10001st connection is closed |
 | Download of the real country data | Checked with `devRun` on 18.11.2026 |
-| Phase 3 pages at desktop and phone width | Checked in the browser with `devRun` on 18.11.2026 (Incus only without containers) |
-| Incus with a real Incus, real reCAPTCHA | Not tested |
+| Phase 3 pages at desktop and phone width | Checked in the browser with `devRun` on 18.11.2026 |
+| Real reCAPTCHA | Not tested |
 | Real Let's Encrypt, real OIDC provider, long running operation, throughput | Not tested |
 
 ## Languages of the admin UI

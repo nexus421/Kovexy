@@ -4,6 +4,7 @@ import bayern.kickner.kovexy.auth.hashPassword
 import bayern.kickner.kovexy.i18n.I18n
 import bayern.kickner.kovexy.i18n.LANGUAGES
 import bayern.kickner.kovexy.web.flashMessages
+import bayern.kickner.kovexy.web.listeningSource
 import java.io.File
 import java.net.URLEncoder
 import kotlin.test.Test
@@ -51,13 +52,14 @@ class TranslationsTest {
             fun get(path: String) = rawRequest(harness.adminPort, host, path, headers = listOf("Cookie" to cookie))
 
             val before = I18n.language
+            val sourceBefore = listeningSource
             I18n.language = "de"
             I18n.onMissing = { missing += it }
             try {
                 val pages = listOf(
                     "/login", "/", "/statistics", "/statistics?range=7d", "/statistics?range=365d&domain=a.test", "/access-log", "/access-log?status=blocked", "/access-log?status=redirects",
                     "/domains", "/domains/new", "/domains/0", "/domains/0/routes/new", "/domains/0/routes/0", "/domains/0/routes/1", "/domains/0/routes/2", "/domains/0/routes/3",
-                    "/backends", "/backends/new", "/backends/app", "/certificates", "/fallback", "/incus", "/access", "/access/new", "/access/p",
+                    "/backends", "/backends/new", "/backends/app", "/certificates", "/fallback", "/access", "/access/new", "/access/p",
                     "/security", "/audit", "/webhooks", "/webhooks/new", "/webhooks/w", "/dyndns", "/dyndns/new", "/dyndns/c", "/dyndns/none", "/settings", "/domains/99", "/backends/none", "/access/none", "/webhooks/none",
                 ) + flashMessages.keys.map { "/?done=$it" }
                 pages.forEach { path -> get(path) }
@@ -73,7 +75,25 @@ class TranslationsTest {
                 post("/dyndns/new", form("version" to harness.store.current.version, "name" to "router", "profile.p" to "on"), cookie)
                 post("/settings", form("adminPort" to "x"), cookie)
                 post("/settings/password", form("current" to "wrong", "new" to "a", "repeat" to "b"), cookie)
+                // Listening ports: a free one, one a backend uses, taking a plain HTTP port, a silent one and an unlisted one
+                TestBackend().use { listening ->
+                    val closed = freePort()
+                    listeningSource = {
+                        bayern.kickner.kovexy.ResultOf2.Success(listOf(
+                            bayern.kickner.kovexy.host.ListeningSocket("127.0.0.1", listening.port, 0),
+                            bayern.kickner.kovexy.host.ListeningSocket("127.0.0.1", closed, 0),
+                            bayern.kickner.kovexy.host.ListeningSocket("127.0.0.1", 9, 0),
+                        ))
+                    }
+                    get("/backends/new")
+                    listOf("127.0.0.1:${listening.port}", "127.0.0.1:$closed", "127.0.0.1:1").forEach { target ->
+                        post("/backends/new/take", form("version" to harness.store.current.version, "serverCount" to "0", "take" to target), cookie)
+                    }
+                    listeningSource = { bayern.kickner.kovexy.ResultOf2.Failure("/proc/net/tcp cannot be read") }
+                    get("/backends/new")
+                }
             } finally {
+                listeningSource = sourceBefore
                 I18n.onMissing = null
                 I18n.language = before
             }

@@ -108,7 +108,6 @@ fun Application.kovexyModule(kovexy: Kovexy) {
         accessRoutes(kovexy)
         dyndnsRoutes(kovexy)
         securityRoutes(kovexy)
-        incusRoutes(kovexy)
         // Everything else, also known paths with the wrong method
         route("{...}") {
             handle { call.errorPage(HttpStatusCode.NotFound, "Page not found", "This address does not exist in Kovexy.") }

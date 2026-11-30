@@ -68,7 +68,6 @@ enum class Nav(val label: String, val href: String, val group: NavGroup) {
     BACKENDS("Backends", "/backends", NavGroup.ROUTING),
     CERTIFICATES("Certificates", "/certificates", NavGroup.ROUTING),
     FALLBACK("Fallback", "/fallback", NavGroup.ROUTING),
-    INCUS("Incus", "/incus", NavGroup.ROUTING),
     ACCESS("Access", "/access", NavGroup.PROTECTION),
     DYNDNS("DynDNS", "/dyndns", NavGroup.PROTECTION),
     SECURITY("Security", "/security", NavGroup.PROTECTION),
@@ -142,10 +141,6 @@ internal val flashMessages = mapOf(
     "profile-deleted" to "Access profile deleted.",
     "ai-crawlers-saved" to "AI crawler list saved and applied.",
     "ban-lifted" to "Ban lifted.",
-    "incus-saved" to "Incus settings saved and applied.",
-    "incus-approved" to "Container approved, its domain is live.",
-    "incus-rejected" to "Container rejected.",
-    "incus-removed" to "Decision removed.",
 )
 
 /** The HTMX config: no inline styles, no eval, so the strict CSP holds. */

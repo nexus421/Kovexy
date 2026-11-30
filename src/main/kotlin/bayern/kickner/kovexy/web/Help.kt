@@ -345,15 +345,6 @@ private val HELP: Map<String, HelpText> = mapOf(
     ),
     "email" to HelpText("An optional contact address for the certificate authority.", "Let's Encrypt can warn you there about certificates that are about to expire."),
     "acme.directory" to HelpText("The ACME directory URL. Empty means Let's Encrypt production."),
-    // Incus
-    "incus.enabled" to HelpText(
-        "Finds Incus containers that ask for a domain.",
-        "Discovered containers only go live after your click. The Incus socket gives root access to the host, so the service must run as root.",
-        "Off, unless you use Incus.",
-    ),
-    "socket" to HelpText("The Incus API socket."),
-    "projects" to HelpText("Only containers of these Incus projects count, separated by commas.", "In restricted projects normal users may create containers and set their keys."),
-    "interface" to HelpText("The network interface of the container. Its first global IPv4 address becomes the target."),
     // Webhooks
     "webhook.name" to HelpText("A name to tell your webhooks apart."),
     "webhook.url" to HelpText("The address Kovexy sends the POST request to."),

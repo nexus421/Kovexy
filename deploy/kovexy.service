@@ -1,7 +1,6 @@
 # Kovexy without root: systemd creates a temporary user on every start (DynamicUser) and makes the file system read
 # only. Kovexy may only write to /var/lib/kovexy (StateDirectory), which holds kovexy.json, the database, the
 # certificates and the logs. Ports 80 and 443 work through CAP_NET_BIND_SERVICE.
-# The Incus module (phase 3) needs root, use kovexy-root.service for it.
 [Unit]
 Description=Kovexy reverse proxy
 After=network-online.target

@@ -3,10 +3,6 @@ package bayern.kickner.kovexy
 import bayern.kickner.kovexy.auth.hashPassword
 import bayern.kickner.kovexy.config.CONFIG_BACKUPS_KEPT
 import bayern.kickner.kovexy.config.ConfigStore
-import bayern.kickner.kovexy.config.rootCheck
-import bayern.kickner.kovexy.incus.IncusState
-import bayern.kickner.kovexy.incus.incusAddressAllowed
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -19,7 +15,6 @@ import java.util.zip.ZipOutputStream
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Regression tests for the findings of the third review (run 3, 25.11.2026). */
@@ -113,41 +108,6 @@ class AuditRun3Test {
             elsewhere.deleteRecursively()
         } finally {
             dataDir.deleteRecursively()
-        }
-    }
-
-    /** Incus users choose the keys of their container, over-long values must not break the admin's decisions. */
-    @Test
-    fun incusContainersWithOverlongKeysCanBeRejected(): Unit = runBlocking {
-        val allowedBefore = incusAddressAllowed
-        val rootBefore = rootCheck
-        incusAddressAllowed = { true }
-        rootCheck = { true }
-        val socket = Files.createTempDirectory("kovexy-incus").resolve("incus.socket").toString()
-        try {
-            FakeIncus(socket).use { incus ->
-                incus.instances = FakeIncus.instancesJson(
-                    FakeIncus.instance("access", keys = mapOf("domains" to "access.test", "port" to "80", "access" to "x".repeat(700))),
-                    FakeIncus.instance("many", keys = mapOf("domains" to (1..120).joinToString(",") { "d$it.example.test" }, "port" to "80")),
-                )
-                val config = """{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" }, "incus": { "enabled": true, "socket": "$socket" }, "fallback": { "type": "notFound" } }"""
-                Harness(config).use { h ->
-                    repeat(200) { if (h.kovexy.incus.claims.size < 2) delay(50) }
-                    assertEquals(2, h.kovexy.incus.claims.size)
-                    assertFalse(h.kovexy.incus.approve("default/many"), "A claim whose domains do not fit cannot be approved")
-
-                    val reject = rawRequest(
-                        h.adminPort, "127.0.0.1:${h.adminPort}", "/incus/reject", method = "POST", body = form("id" to "default/access"),
-                        headers = listOf("Content-Type" to "application/x-www-form-urlencoded", "Origin" to "http://127.0.0.1:${h.adminPort}", "Cookie" to h.login()),
-                    )
-                    assertEquals(302, reject.status, "Reject answered ${reject.status}")
-                    assertTrue(h.kovexy.incus.reject("default/many"))
-                    assertEquals(listOf(IncusState.REJECTED, IncusState.REJECTED), h.kovexy.incus.claims.map { it.state })
-                }
-            }
-        } finally {
-            incusAddressAllowed = allowedBefore
-            rootCheck = rootBefore
         }
     }
 

@@ -8,6 +8,17 @@ import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.config.Target
 import bayern.kickner.kovexy.config.BackendConfig
 import bayern.kickner.kovexy.config.BackendServerConfig
+import bayern.kickner.kovexy.config.HostPort
+import bayern.kickner.kovexy.ResultOf2
+import bayern.kickner.kovexy.host.ListeningSocket
+import bayern.kickner.kovexy.host.PortProbe
+import bayern.kickner.kovexy.host.PortRow
+import bayern.kickner.kovexy.host.portRows
+import bayern.kickner.kovexy.host.probePort
+import bayern.kickner.kovexy.host.readListeningSockets
+import bayern.kickner.kovexy.host.userNames
+import kotlinx.html.ButtonType
+import kotlinx.html.button
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.server.application.ApplicationCall
@@ -16,6 +27,7 @@ import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
 import kotlinx.html.InputType
 import kotlinx.html.a
@@ -38,6 +50,19 @@ import kotlin.time.Duration
 
 /** Empty server rows below the existing ones in the form. */
 private const val EMPTY_SERVER_ROWS = 2
+
+/** SSH is never a backend, its port is left out of the listening ports. */
+private const val SSH_PORT = 22
+
+/** Where the backend form gets the listening sockets of the host from, only tests replace it. */
+@Volatile
+internal var listeningSource: () -> ResultOf2<List<ListeningSocket>, String> = { readListeningSockets() }
+
+/** The listening ports the form for a new backend offers, without Kovexy's own ports and SSH. */
+private fun Kovexy.listeningRows(): ResultOf2<List<PortRow>, String> = when (val sockets = listeningSource()) {
+    is ResultOf2.Success -> ResultOf2.Success(portRows(sockets.value, server.ownPorts + SSH_PORT, config.backends, userNames()))
+    is ResultOf2.Failure -> sockets
+}
 
 /** Backends with their servers. */
 fun Route.backendRoutes(kovexy: Kovexy) {
@@ -85,14 +110,31 @@ fun Route.backendRoutes(kovexy: Kovexy) {
         }
     }
 
-    get("/backends/new") { call.backendForm(kovexy, null, BackendConfig("", emptyList()), emptyList(), null) }
+    get("/backends/new") { call.backendForm(kovexy, null, BackendConfig("", emptyList()), emptyList(), null, kovexy.listeningRows()) }
+
+    // Takes a listening port into the form: probes it, fills the first empty row and shows the form again, nothing is saved
+    post("/backends/new/take") {
+        val params = call.receiveForm()
+        val (group, parseProblems) = backendFromForm(params)
+        val target = params["take"].orEmpty()
+        val rows = kovexy.listeningRows()
+        // Only a port that listens now and no backend uses, the probe is no tool to reach anything else
+        val row = (rows as? ResultOf2.Success)?.value?.firstOrNull { it.target == target && it.usedBy == null }
+        val address = row?.let { HostPort.parse(it.target) }
+            ?: return@post call.backendForm(kovexy, null, group, parseProblems + t("{0} is not listening (any more)", target), params["version"], rows)
+        val probe = probePort(address.host, address.port)
+        val tls = probe is PortProbe.Http && probe.tls
+        val servers = if (group.servers.any { it.address == target }) group.servers.map { if (it.address == target) it.copy(tls = tls) else it }
+        else group.servers + BackendServerConfig(target, tls = tls)
+        call.backendForm(kovexy, null, group.copy(servers = servers), parseProblems, params["version"], rows, target to probe)
+    }
 
     post("/backends/new") {
         val params = call.receiveForm()
         val (group, parseProblems) = backendFromForm(params)
         val problems = parseProblems.ifEmpty { call.saveConfig(params["version"]) { it.copy(backends = it.backends + group) } }
         if (problems == null) return@post call.respondRedirect("/backends?done=backend-saved")
-        call.backendForm(kovexy, null, group, problems, params["version"])
+        call.backendForm(kovexy, null, group, problems, params["version"], kovexy.listeningRows())
     }
 
     get("/backends/{name}") {
@@ -181,7 +223,19 @@ fun parseDuration(label: String, text: String?, problems: MutableList<String>): 
     }
 }
 
-private suspend fun ApplicationCall.backendForm(kovexy: Kovexy, name: String?, group: BackendConfig, problems: List<String>, posted: String?) {
+/**
+ * The form for a backend. [ports] is the list of listening ports, only for a new backend (`null` on the edit page),
+ * [probe] the port just taken with what answers there.
+ */
+private suspend fun ApplicationCall.backendForm(
+    kovexy: Kovexy,
+    name: String?,
+    group: BackendConfig,
+    problems: List<String>,
+    posted: String?,
+    ports: ResultOf2<List<PortRow>, String>? = null,
+    probe: Pair<String, PortProbe>? = null,
+) {
     val version = posted ?: kovexy.configStore.current.version
     val title = if (name == null) "Add backend" else t("Backend {0}", name)
     val rows = group.servers + List(EMPTY_SERVER_ROWS) { BackendServerConfig("") }
@@ -194,7 +248,9 @@ private suspend fun ApplicationCall.backendForm(kovexy: Kovexy, name: String?, g
                 versionField(version)
                 textField("Name", "name", group.name, help = "backend.name", hint = t("Routes refer to the backend by this name. Renaming updates them."))
                 fieldSet {
+                    attributes["id"] = "servers"
                     legend { +t("Servers"); helpButton("servers", "Servers") }
+                    probe?.let { (target, result) -> probeResult(target, result) }
                     p("muted small") {
                         +t("Requests are spread by weight at random. Weight 0 makes a backup server that only gets requests when no other server is up. ")
                         +"Empty rows are ignored, clear the address to remove a server."
@@ -235,6 +291,8 @@ private suspend fun ApplicationCall.backendForm(kovexy: Kovexy, name: String?, g
                     }
                 }
                 div("btn-row sticky-save") { submit("Save backend") }
+                // After Save: Enter in a field clicks the first submit button, that must stay Save and never a Take
+                if (ports != null) listeningPorts(ports, open = probe != null)
             }
         }
         if (name != null) card("Delete backend", "danger gap-top") {
@@ -242,4 +300,58 @@ private suspend fun ApplicationCall.backendForm(kovexy: Kovexy, name: String?, g
             postButton("$action/delete", "Delete backend", "danger", confirm = t("Delete this backend?"), hidden = mapOf("version" to version))
         }
     }
+}
+
+/** The listening ports of the host, each with a button that takes it into the form, or the backend that uses it. */
+private fun FlowContent.listeningPorts(ports: ResultOf2<List<PortRow>, String>, open: Boolean) {
+    val state = when (ports) {
+        is ResultOf2.Success -> t("{0} found", ports.value.size)
+        is ResultOf2.Failure -> "unknown"
+    }
+    fold("Listening ports on this host", state, open = open) {
+        p("muted small") {
+            +t("Ports of Kovexy and SSH are hidden. Containers show up when Incus forwards their port to the host (proxy device). Take checks what answers on the port and fills the first empty row, nothing is saved.")
+        }
+        when (ports) {
+            is ResultOf2.Failure -> notice("warn", t("Listening ports cannot be read: {0}", ports.value))
+            is ResultOf2.Success -> if (ports.value.isEmpty()) p("muted") { +t("No other port listens on this host.") } else div("table-wrap") {
+                table("stack-mobile") {
+                    thead { tr { th { +t("Address") }; th { +t("User") }; th { } } }
+                    tbody {
+                        ports.value.forEach { row ->
+                            tr {
+                                td { attributes["data-label"] = t("Address"); +row.target }
+                                td { attributes["data-label"] = t("User"); +row.user }
+                                td {
+                                    if (row.usedBy != null) span("muted") { +t("in backend {0}", row.usedBy) }
+                                    else button(type = ButtonType.submit, classes = "btn sm") {
+                                        name = "take"
+                                        value = row.target
+                                        formAction = "/backends/new/take#servers"
+                                        attributes["formnovalidate"] = "formnovalidate"
+                                        +t("Take")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What answered on [target] when it was taken into the form. */
+private fun FlowContent.probeResult(target: String, result: PortProbe) = when (result) {
+    is PortProbe.Http -> div("notice " + if (result.tls && result.trustedCertificate.not()) "warn" else "success") {
+        div {
+            +(if (result.tls) t("HTTPS {0}", result.status) else t("HTTP {0}", result.status))
+            +" $target"
+            (result.title ?: result.server)?.let { +": $it" }
+            if (result.tls && result.trustedCertificate.not()) p {
+                +t("The certificate is self signed or does not name this address. Requests fail until you tick Any certificate, only do that for a server on this host.")
+            }
+        }
+    }
+    PortProbe.NoHttp -> notice("warn", t("{0} does not answer with HTTP or HTTPS.", target))
 }

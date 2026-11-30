@@ -20,15 +20,15 @@ Kovexy runs as a single fat JAR with systemd, no Docker. It takes its ideas from
   allowed methods, Google reCAPTCHA, Basic Auth.
 - DynDNS: routers report their changing IP and Kovexy adds it to the allow list of chosen access profiles. One login
   per device, never share it between devices.
-- Incus discovery: containers with `user.kovexy.*` keys go live after one click.
 - Admin login with password, OIDC or both, audit log and security events.
 - Admin UI with live status, statistics as charts with percentiles and top lists, access log, light and dark mode.
 - Backup and restore, webhooks with a ready preset for [KNot](https://github.com/nexus421/KNot).
 
 ## Status
 
-All three phases are implemented: core, protection, and captcha, Incus discovery and extended
-statistics. Not yet run in real operation. As long as only a password protects the admin UI, every page says so.
+All three phases are implemented: core, protection, and captcha and extended statistics. The Incus
+discovery of phase 3 was removed again after 0.3.0-test, it was the only part that needed root. Not yet run in real
+operation. As long as only a password protects the admin UI, every page says so.
 
 ## Quick start
 

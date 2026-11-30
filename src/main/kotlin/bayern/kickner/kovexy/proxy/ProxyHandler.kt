@@ -568,7 +568,7 @@ class ProxyHandler(
             val query = rawUri.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" }
             val client = clients().forServer(server.config.skipCertVerify, server.address.host)
             val clientKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it)) }
-            val tag = WebSocketTag(trace.host, server.address.toString(), clientKey, viaDomain = trace.domain != FALLBACK_KEY)
+            val tag = WebSocketTag(clientKey)
             if (isWebSocket) {
                 // Each WebSocket can make Kovexy hold one visitor frame, the number of them bounds the memory
                 val webSocketKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it), WEBSOCKET_IPV6_PREFIX) }
@@ -766,7 +766,7 @@ class ProxyHandler(
                 override val status: HttpStatusCode = response.status
                 override val headers: Headers = outHeaders
                 override val contentLength: Long? = responseLength
-                // Registered, so a ban or a removed Incus domain also ends a long download or stream
+                // Registered, so a ban also ends a long download or stream
                 override suspend fun writeTo(channel: ByteWriteChannel) = webSockets.stream(tag) { copy(source, channel, trace.bytesOut, visitorIsTarget = true) }
             }
         }

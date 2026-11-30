@@ -3,7 +3,7 @@
 ## The admin UI
 
 The navigation has four groups: Overview (Status, Statistics, Access log), Routing (Domains, Backends, Certificates,
-Fallback, Incus), Protection (Access, Security) and System (Webhooks, Audit, Settings). On a computer it is a
+Fallback), Protection (Access, Security) and System (Webhooks, Audit, Settings). On a computer it is a
 sidebar, on a phone the button "Menu" opens it. The number tiles on the status page link to the page behind them. Long forms
 fold their sections away (the note beside a title shows the state, for example "on" or "3 entries"), the Save button
 stays at the lower edge of the window while the form is longer than the screen. The OIDC fields on the settings page only show
@@ -25,7 +25,6 @@ The language of the admin UI (English or German) is set under Settings, Admin UI
 | Webhooks | Targets with template and events, the KNot preset and a test message |
 | Security | Active bans with "Lift", the latest security events by kind |
 | Audit | Who changed what and when, config changes with a diff, secrets as `***` |
-| Incus | Detected containers with "Approve" and "Reject", approved ones with "Remove", copy-ready `incus config set` commands for running containers without keys, the Incus settings |
 | Settings | Login mode and OIDC provider, password, sessions, admin address, trusted proxies, limits, retention, update check, backup and restore |
 
 Every save is checked, applied at once and logged. If the configuration changed in the meantime (another tab or an
@@ -74,6 +73,14 @@ In this order:
 - WebSockets are detected and relayed without any setting. If the backend refuses the handshake, the visitor gets
   its status (for example 403). An active WebSocket has no time limit, one without any traffic for 60 minutes is
   closed. After a config change open WebSockets are closed with `1001 Going Away` after `webSocketCloseDelay`.
+- "Add backend" lists the ports that listen on this host ("Listening ports on this host", read from
+  `/proc/net/tcp` and `tcp6`, no root needed): address, owning user, and either "Take" or the backend that already
+  uses the port. Kovexy's own ports and SSH (22) are hidden, a socket on `0.0.0.0` or `::` is offered as
+  `127.0.0.1` or `[::1]`. "Take" checks what answers there (HTTPS first, then HTTP, with the page title) and fills the
+  first empty server row, HTTPS ticked when the port speaks it. Nothing is saved until "Save backend". A self signed
+  certificate gets a warning, Kovexy never ticks "Any certificate" itself. Incus containers show up when a proxy
+  device forwards their port to the host (`incus config device add ... proxy`), not with `nat=true` and not by their
+  container address. The edit page of a backend has no list.
 
 ## Certificates
 

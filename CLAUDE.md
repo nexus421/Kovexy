@@ -63,8 +63,8 @@ The fat JAR is `build/libs/kovexy.jar`. After changing dependencies or the Shado
 
 `Main.kt` handles the command line, `createKovexy` in `Kovexy.kt` wires everything into one `Kovexy` object that all
 parts receive (it takes a `clock` and the proxy ports for tests). Packages: `config`, `tls`, `proxy`, `site`, `web`,
-`auth`, `stats`, `notify`, `backup`, `access`, `audit`, `incus`, see docs/development.md "Project layout". The routing
-table is built from `kovexy.json` plus approved Incus containers (`Kovexy.rebuildRouting`).
+`auth`, `stats`, `notify`, `backup`, `access`, `audit`, `dyndns`, `host`, see docs/development.md "Project layout". The routing
+table is built from `kovexy.json` plus the addresses reported by DynDNS clients (`Kovexy.rebuildRouting`).
 
 One Jetty server serves everything: plain and TLS proxy ports and the admin connector. `web/Module.kt` sends every
 request on a proxy port to `ProxyHandler` before routing, everything else is the admin UI.
@@ -80,7 +80,7 @@ Invariants, keep them when adding code:
   Success messages after a redirect go through the fixed `?done=` keys in `web/Layout.kt`.
 - Forms carry the config version (`versionField`), saving with a stale version is refused.
 - Kovexy never stays down (docs/deployment.md "Coming back by itself"): nothing outside the proxy ports (admin UI,
-  database, webhooks) may stop the proxy from starting, and the systemd units restart every end. Keep the watchdog's
+  database, webhooks) may stop the proxy from starting, and the systemd unit restarts every end. Keep the watchdog's
   probe port (`ProxyServer.probePort`) answering without a connection limit.
 - The proxy path never waits for SQLite: `AccessLog.record` only queues.
 - Never log passwords, keys, tokens, cookies or query strings. The access log stores the path without query.

@@ -22,16 +22,15 @@ journalctl -u kovexy | grep "admin password"
 
 `sudo java -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy reset-password` creates a new one at any time.
 
-## Two units
+## The unit
 
-| Unit | User | When |
-|---|---|---|
-| `deploy/kovexy.service` | `DynamicUser=yes` with `CAP_NET_BIND_SERVICE` for ports 80 and 443 | Default |
-| `deploy/kovexy-root.service` | root | Only for the Incus discovery (`incus.enabled`), which is refused without root |
+`deploy/kovexy.service` runs Kovexy as `DynamicUser=yes` with only `CAP_NET_BIND_SERVICE` for ports 80 and 443.
+Kovexy needs no root. Until 0.3.0 there was a second unit `kovexy-root.service` for the Incus discovery, it is gone
+with the discovery: switch such an installation to `kovexy.service`.
 
 With `DynamicUser` systemd makes the file system read only (`ProtectSystem=strict`). Kovexy only writes to the
 `StateDirectory` `/var/lib/kovexy`. That is why `kovexy.json` lives there and not under `/etc`: systemd does not hand
-`ConfigurationDirectory` to the service user, and the admin UI must write the file. Both units set
+`ConfigurationDirectory` to the service user, and the admin UI must write the file. The unit sets
 `LimitNOFILE=1048576` like Caddy's unit, otherwise the default limit of open files caps the number of connections.
 
 ## Directories
@@ -40,7 +39,7 @@ With `DynamicUser` systemd makes the file system read only (`ProtectSystem=stric
 |---|---|---|
 | `/opt/kovexy/kovexy.jar` | Program | `0644` |
 | `/var/lib/kovexy/kovexy.json` | Whole configuration | `0600` |
-| `/var/lib/kovexy/kovexy.db` | SQLite: access log, statistics, sessions, bans, Incus approvals | `0600` |
+| `/var/lib/kovexy/kovexy.db` | SQLite: access log, statistics, sessions, bans | `0600` |
 | `/var/lib/kovexy/certs/` | Certificates, keys, ACME account key | `0700` / `0600` |
 | `/var/lib/kovexy/www/` | Fallback | `0755` |
 | `/var/lib/kovexy/logs/app.log` | Program log, also in the journal | `0600` |
@@ -77,7 +76,7 @@ Kovexy only connects to the outside for:
 
 ## Memory
 
-The units are sized for a host with 2 to 4 cores and 4 to 8 GB of memory: at most 1 GB of heap (`-Xmx1g`) with the
+The unit is sized for a host with 2 to 4 cores and 4 to 8 GB of memory: at most 1 GB of heap (`-Xmx1g`) with the
 G1 collector. `G1PeriodicGCInterval` and the two `HeapFreeRatio` flags hand memory that is no longer needed back to
 the system, so the process stays small while there is little traffic. In a test 10000 idle TLS connections (the default
 of `limits.maxConnections`) needed about 90 MB of heap, the loaded country data (595025 ranges) about 22 MB (both
@@ -93,7 +92,7 @@ On a small host (1 core, 1 GB of memory) use the serial collector and a smaller 
 
 ## Coming back by itself
 
-A reverse proxy that stays down takes every service behind it along, so Kovexy and its units are built to come back on
+A reverse proxy that stays down takes every service behind it along, so Kovexy and its unit are built to come back on
 their own (decided on 29.11.2026). After changing a unit run `sudo systemctl daemon-reload`.
 
 - **Every end is restarted** (`Restart=always`), except `systemctl stop`. That includes exit code 78 (rejected config,
@@ -110,7 +109,7 @@ their own (decided on 29.11.2026). After changing a unit run `sudo systemctl dae
   webhook events `adminUnavailable` and `adminAvailable` report both.
 - **Broken database:** if SQLite reports `kovexy.db` as broken or as no database at all when Kovexy starts, the file
   (with its `-wal` and `-shm` files) is moved to `kovexy.db.broken-<time>` and a new database is created. Statistics,
-  logs, sessions, bans and Incus approvals start empty, approved Incus containers have to be approved again.
+  logs, sessions and bans start empty.
   `kovexy.json` and the certificates are not affected. The log gets an error, the webhook event `databaseReplaced`
   reports it. Other errors (for example missing rights) are not treated like this, they end Kovexy as before.
 - **Broken `kovexy.json`:** there is no fall back to an older copy, an older config could open what was closed on

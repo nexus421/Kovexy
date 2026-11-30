@@ -75,24 +75,21 @@ private val HANDSHAKE_HEADERS = setOf(
 /**
  * What a relayed WebSocket was admitted for, so a later revocation can find it.
  *
- * @property domain The requested host of the handshake.
- * @property backend The backend server address it is relayed to.
  * @property clientKey The ban key of the visitor's address ([addressKey]), `null` if unknown.
- * @property viaDomain Whether a domain served it, `false` for the fallback. Only those depend on a domain's route.
  */
-data class WebSocketTag(val domain: String, val backend: String, val clientKey: String?, val viaDomain: Boolean = true)
+data class WebSocketTag(val clientKey: String?)
 
 /**
  * The proxied WebSockets that are open, and the streamed HTTP responses that are being sent. After a config change the
- * WebSockets are closed, like Caddy does. Revocations outside the config (an Incus domain removed, an address banned)
- * close the affected WebSockets and cut the affected responses through [closeWhere].
+ * WebSockets are closed, like Caddy does. Revocations outside the config (an address banned) close the
+ * affected WebSockets and cut the affected responses through [closeWhere].
  */
 class WebSocketRegistry {
     private class Open(val visitor: WebSocketSession, val backend: WebSocketSession, val job: Job, val tag: WebSocketTag)
 
     private val open = ConcurrentHashMap.newKeySet<Open>()
 
-    /** Streamed HTTP responses that are being copied, so a ban or a removed Incus domain ends them too. */
+    /** Streamed HTTP responses that are being copied, so a ban ends them too. */
     private val streams = ConcurrentHashMap<Job, WebSocketTag>()
 
     /** Number of open WebSockets. */

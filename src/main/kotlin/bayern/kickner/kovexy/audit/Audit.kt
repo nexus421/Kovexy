@@ -60,9 +60,6 @@ enum class AuditAction(val label: String) {
     PASSWORD_CHANGED("Password changed"),
     SESSIONS_ENDED("Other sessions ended"),
     BAN_LIFTED("Ban lifted"),
-    INCUS_APPROVED("Incus container approved"),
-    INCUS_REJECTED("Incus container rejected"),
-    INCUS_REMOVED("Incus decision removed"),
 }
 
 /**

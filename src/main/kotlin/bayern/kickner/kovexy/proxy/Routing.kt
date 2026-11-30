@@ -74,9 +74,6 @@ class RoutingTable(val config: KovexyConfig) {
         return (domain.routeFor(path)?.access ?: domain.config.access)?.let { profiles[it] }
     }
 
-    /** Whether an enabled domain serves [domain]. */
-    fun servesDomain(domain: String): Boolean = domain in byDomain
-
     /** Every domain that needs a certificate: domains of enabled domains. */
     fun tlsDomains(): Set<String> = byDomain.keys
 }
