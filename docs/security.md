@@ -27,6 +27,9 @@
   failed login.
 - Sessions live in SQLite, only the SHA-256 of the token is stored. The cookie `__Host-kovexy-session` is `Secure`,
   `HttpOnly`, `SameSite=Strict`. Sessions end after 60 idle minutes or 12 hours.
+- A domain that leads to the admin UI must not lead to another backend too (configuration check, decided on
+  30.11.2026). An app on the same origin could otherwise call the admin UI with the admin's cookie and a matching
+  `Origin`, removing the cookie alone would not stop that.
 - Changing the login settings (mode, provider, `allowedSubjects`), restoring a backup and changing the password only
   work within 10 minutes after the session's login, otherwise Kovexy asks for a new login first. A taken over session
   cannot make itself permanent that way, with OIDC and `forceReauth` a new login means the provider asks again. The

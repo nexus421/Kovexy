@@ -53,6 +53,15 @@ fun validateConfig(config: KovexyConfig): List<String> = buildList {
         if (entry.length > MAX_AI_CRAWLER_ENTRY) add("$field entry \"${entry.take(40)}...\" is longer than $MAX_AI_CRAWLER_ENTRY characters")
     }
     if (config.aiCrawlers.add.size + config.aiCrawlers.ignore.size > 1000) add("aiCrawlers has more than 1000 entries")
+    // A domain that leads to the admin UI is its alone: an app on the same origin could call the admin UI with the
+    // admin's cookie and a matching Origin header (decided on 30.11.2026)
+    val adminBackends = config.backends.filter { it.leadsToAdmin(config.admin) }.map { it.name }.toSet()
+    config.domains.forEachIndexed { i, domain ->
+        val targets = domain.routes.mapNotNull { (it.target as? Target.Backend)?.backend }.distinct()
+        if (targets.any { it in adminBackends }) targets.filter { it !in adminBackends }.forEach { other ->
+            add("domains[$i] leads to the admin UI and must not lead to backend \"$other\" too, an app on the same origin could use the admin's login. Give the admin UI a domain of its own")
+        }
+    }
     val domainOwners = config.domains.flatMapIndexed { i, domain -> domain.names.map { it to i } }
     domainOwners.groupBy({ it.first }, { it.second }).filter { it.value.size > 1 }.forEach { (domain, owners) ->
         add("name \"$domain\" belongs to more than one domain (domains ${owners.joinToString(", ")})")
@@ -276,4 +285,14 @@ private fun MutableList<String>.validateProfile(owner: String, profile: AccessPr
             e.cidr?.let { if (Cidr.parse(it) == null) add("$where.basicAuth exception cidr \"$it\" is no IP address or CIDR range") }
         }
     }
+}
+
+/**
+ * Whether a server of this backend is Kovexy's own admin UI: the port of [admin] on loopback, `localhost` or the
+ * admin address itself. The same port on another host is somebody else's.
+ */
+fun BackendConfig.leadsToAdmin(admin: AdminConfig): Boolean = servers.any { server ->
+    val address = HostPort.parse(server.address) ?: return@any false
+    address.port == admin.port && (address.host.equals("localhost", ignoreCase = true) || address.host == admin.host ||
+        parseIpLiteral(address.host)?.let { java.net.InetAddress.getByAddress(it).isLoopbackAddress } == true)
 }

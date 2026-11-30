@@ -20,6 +20,7 @@ import bayern.kickner.kovexy.config.WebhookConfig
 import bayern.kickner.kovexy.config.WebhookEvent
 import bayern.kickner.kovexy.config.encodeConfig
 import bayern.kickner.kovexy.config.parseConfig
+import bayern.kickner.kovexy.config.validateConfig
 import bayern.kickner.kovexy.notify.Event
 import bayern.kickner.kovexy.notify.Webhooks
 import bayern.kickner.kovexy.notify.fillTemplate
@@ -68,6 +69,30 @@ class ConfigTest {
         val text = encodeConfig(withDomain)
         assertTrue(text.contains("\"type\": \"deny\""), text)
         assertEquals(withDomain, (parseConfig(text) as ResultOf2.Success).value)
+    }
+
+    /**
+     * A domain that leads to the admin UI is the admin UI's alone: an app on the same origin could call it with the
+     * admin's cookie and a matching Origin (security review of 30.11.2026, finding 6). Static files, redirects and deny
+     * stay allowed, Kovexy answers them itself.
+     */
+    @Test
+    fun adminDomainHasNoAppRoutes(): Unit {
+        fun backend(name: String, address: String) = bayern.kickner.kovexy.config.BackendConfig(name, listOf(bayern.kickner.kovexy.config.BackendServerConfig(address)))
+        fun config(vararg routes: RouteConfig) = KovexyConfig(
+            backends = listOf(backend("admin", "127.0.0.1:8000"), backend("local", "localhost:8000"), backend("app", "127.0.0.1:3000"), backend("remote", "192.168.1.20:8000")),
+            domains = listOf(DomainConfig(listOf("kovexy.test"), routes = routes.toList())),
+        )
+        val mixed = validateConfig(config(RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/app", target = Target.Backend("app"))))
+        assertTrue(mixed.any { "admin UI" in it && "app" in it }, mixed.toString())
+        val clean = config(
+            RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/old", target = Target.Redirect("https://kovexy.test/")),
+            RouteConfig("/no", target = Target.Deny()), RouteConfig("/files", target = Target.Static("/tmp")), RouteConfig("/x", target = Target.Backend("local")),
+        )
+        assertEquals(emptyList(), validateConfig(clean))
+        assertEquals(emptyList(), validateConfig(config(RouteConfig("/", target = Target.Backend("remote")), RouteConfig("/app", target = Target.Backend("app")))), "Port 8000 on another host is no admin UI")
+        val moved = validateConfig(config(RouteConfig("/", target = Target.Backend("app")), RouteConfig("/a", target = Target.Backend("remote"))).let { it.copy(admin = it.admin.copy(port = 3000)) })
+        assertTrue(moved.any { "admin UI" in it }, "After a port change the app port is the admin UI: $moved")
     }
 
     /** Incus discovery was removed after 0.3.0-test, a config that still has it is refused instead of silently ignored. */
