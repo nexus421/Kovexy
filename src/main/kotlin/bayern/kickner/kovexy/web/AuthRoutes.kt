@@ -48,11 +48,11 @@ import javax.crypto.spec.SecretKeySpec
 private const val TAG = "Login"
 
 
-/** Admin password checks that may run at the same time. */
-private val passwordChecks = Semaphore(2)
+/** Admin password checks that may run at the same time, the login and the password change share them. */
+internal val passwordChecks = Semaphore(2)
 
-/** How long a password login waits for a free check before it gets 503. */
-private val PASSWORD_SLOT_WAIT = 5.seconds
+/** How long a password check waits for a free slot before it gets 503. */
+internal val PASSWORD_SLOT_WAIT = 5.seconds
 
 /** Short-lived cookie that ties the OIDC callback to the login attempt (Dirl). */
 const val LOGIN_COOKIE = "__Host-kovexy-login"

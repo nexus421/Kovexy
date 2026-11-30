@@ -855,5 +855,7 @@
  "{0} does not answer with HTTP or HTTPS.": "{0} antwortet nicht mit HTTP oder HTTPS.",
  "{0} found": "{0} gefunden",
  "{0} is not listening (any more)": "{0} lauscht nicht (mehr)",
- "No country data is loaded. The access profiles {0} allow countries and let only their allowed IPs and the own network (allowLocal) in until it is. See Access.": "Es sind keine Länderdaten geladen. Die Zugriffsprofile {0} erlauben Länder und lassen bis dahin nur ihre erlaubten IPs und das eigene Netz (allowLocal) durch. Siehe Zugriff."
+ "No country data is loaded. The access profiles {0} allow countries and let only their allowed IPs and the own network (allowLocal) in until it is. See Access.": "Es sind keine Länderdaten geladen. Die Zugriffsprofile {0} erlauben Länder und lassen bis dahin nur ihre erlaubten IPs und das eigene Netz (allowLocal) durch. Siehe Zugriff.",
+ "Log in again": "Neu anmelden",
+ "This action needs a fresh login. Changing the login, restoring a backup and changing the password only work within {0} minutes after logging in. Log in again, then repeat it.": "Diese Aktion braucht eine frische Anmeldung. Login ändern, Backup einspielen und Passwort ändern gehen nur innerhalb von {0} Minuten nach der Anmeldung. Melde dich neu an und wiederhole sie dann."
 }

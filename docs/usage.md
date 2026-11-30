@@ -144,6 +144,10 @@ encrypted and holds the private keys. Restore uploads such a ZIP: the current st
 `<dataDir>/backups/restore-<time>.zip` first, then everything is replaced and applied at once. A restore with
 database ends every admin login, also your own, you log in again.
 
+Restoring, changing the login settings and changing the password need a login of the last 10 minutes. After a
+longer session Kovexy shows "Log in again" first, then you repeat the action. Everything else works for the whole
+session.
+
 ## Login
 
 The login mode is chosen under Settings:

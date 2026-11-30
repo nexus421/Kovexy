@@ -40,6 +40,8 @@ import io.ktor.utils.io.jvm.javaio.copyTo
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.html.FormMethod
 import kotlinx.html.FormEncType
 import kotlinx.html.InputType
@@ -111,6 +113,7 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
     }
 
     post("/settings/login") {
+        if (call.freshLogin(kovexy).not()) return@post
         val params = call.receiveForm()
         val mode = LoginMode.entries.firstOrNull { it.name == params["loginMode"] } ?: LoginMode.PASSWORD
         val issuer = params["issuer"].orEmpty().trim()
@@ -135,13 +138,26 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
     }
 
     post("/settings/password") {
+        if (call.freshLogin(kovexy).not()) return@post
         val params = call.receiveForm()
         val currentPassword = params["current"].orEmpty()
         val newPassword = params["new"].orEmpty()
         val problems = mutableListOf<String>()
         val hash = kovexy.config.admin.passwordHash
-        val currentOk = withContext(Dispatchers.Default) { verifyPassword(currentPassword, hash) }
-        if (currentOk.not()) problems += "The current password is wrong"
+        // The same lockout and the same two Argon2 slots as the login, a session must not guess the password or fill the heap
+        val ip = call.adminClientIp
+        val lockedText = { until: Long -> t("Too many failed attempts. Try again after {0}.", formatTimestamp(until)) }
+        kovexy.loginThrottle.lockedUntil(ip)?.let { return@post call.settingsPage(kovexy, listOf(lockedText(it)), null, status = HttpStatusCode.TooManyRequests) }
+        var acquired = false
+        withTimeoutOrNull(PASSWORD_SLOT_WAIT) { passwordChecks.acquire(); acquired = true }
+        if (acquired.not()) return@post call.settingsPage(kovexy, listOf(t("The server is busy, try again in a moment.")), null, status = HttpStatusCode.ServiceUnavailable)
+        val currentOk = try {
+            kovexy.loginThrottle.begin(ip)?.let { return@post call.settingsPage(kovexy, listOf(lockedText(it)), null, status = HttpStatusCode.TooManyRequests) }
+            withContext(Dispatchers.Default) { verifyPassword(currentPassword, hash) }
+        } finally {
+            passwordChecks.release()
+        }
+        if (currentOk) kovexy.loginThrottle.success(ip) else problems += "The current password is wrong"
         if (newPassword.length < MIN_PASSWORD_LENGTH) problems += "The new password must have at least $MIN_PASSWORD_LENGTH characters"
         if (newPassword != params["repeat"]) problems += "The two new passwords differ"
         if (problems.isEmpty()) {
@@ -165,6 +181,7 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
     }
 
     post("/settings/restore") {
+        if (call.freshLogin(kovexy).not()) return@post
         val before = kovexy.config.admin
         // Streamed to a private file, a backup with database can be larger than the heap
         val upload = File(kovexy.dataDir, ".upload-${System.nanoTime()}.zip")
@@ -208,12 +225,12 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
  * The settings page. After a refused save [form] holds what was posted, so the admin keeps the input. The field names of
  * the forms are unique, a checkbox only takes the posted state when its own form was posted (its `marker` field is there).
  */
-private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<String>, posted: String?, form: Parameters? = null) {
+private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<String>, posted: String?, form: Parameters? = null, status: HttpStatusCode? = null) {
     val version = posted ?: kovexy.configStore.current.version
     val config = kovexy.config
     fun v(name: String, stored: String) = form?.get(name) ?: stored
     fun c(name: String, marker: String, stored: Boolean) = if (form?.contains(marker) == true) form[name] != null else stored
-    page("Settings", session, Nav.SETTINGS, status = if (problems.isEmpty()) HttpStatusCode.OK else HttpStatusCode.BadRequest) {
+    page("Settings", session, Nav.SETTINGS, status = status ?: if (problems.isEmpty()) HttpStatusCode.OK else HttpStatusCode.BadRequest) {
         pageHeader("Settings")
         if (problems.isNotEmpty()) problems("Not saved:", problems)
         div("columns") {
@@ -372,4 +389,25 @@ private fun shortUserAgent(userAgent: String): String {
         browser != null -> browser
         else -> userAgent.take(60).ifEmpty { t("unknown") }
     }
+}
+
+/**
+ * How long after a login the settings that could make a taken over session permanent may be changed: how to log in,
+ * restoring a backup and the password (decided on 30.11.2026). The session itself is not shortened.
+ */
+private val FRESH_LOGIN = 10.minutes
+
+/** Whether the login of this session is at most [FRESH_LOGIN] old, otherwise answers with a page that asks for a new login. */
+private suspend fun ApplicationCall.freshLogin(kovexy: Kovexy): Boolean {
+    if (kovexy.clock() - session.createdAt <= FRESH_LOGIN.inWholeMilliseconds) return true
+    page("Log in again", session, Nav.SETTINGS, status = HttpStatusCode.Forbidden) {
+        pageHeader("Log in again")
+        card {
+            p {
+                +t("This action needs a fresh login. Changing the login, restoring a backup and changing the password only work within {0} minutes after logging in. Log in again, then repeat it.", FRESH_LOGIN.inWholeMinutes)
+            }
+            postButton("/logout", "Log in again", "primary")
+        }
+    }
+    return false
 }

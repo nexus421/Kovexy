@@ -27,6 +27,10 @@
   failed login.
 - Sessions live in SQLite, only the SHA-256 of the token is stored. The cookie `__Host-kovexy-session` is `Secure`,
   `HttpOnly`, `SameSite=Strict`. Sessions end after 60 idle minutes or 12 hours.
+- Changing the login settings (mode, provider, `allowedSubjects`), restoring a backup and changing the password only
+  work within 10 minutes after the session's login, otherwise Kovexy asks for a new login first. A taken over session
+  cannot make itself permanent that way, with OIDC and `forceReauth` a new login means the provider asks again. The
+  password change shares the lockout and the two password check slots of the login (decided on 30.11.2026).
 - Changing the password or the login mode in the admin UI ends every other session, a restore of a backup that brings
   another password or login mode too. A change of either in
   `kovexy.json` (also through `reset-password` and `login-mode=password`, which work in an emergency) ends every
