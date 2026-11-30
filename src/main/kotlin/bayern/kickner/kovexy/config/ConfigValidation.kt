@@ -53,13 +53,17 @@ fun validateConfig(config: KovexyConfig): List<String> = buildList {
         if (entry.length > MAX_AI_CRAWLER_ENTRY) add("$field entry \"${entry.take(40)}...\" is longer than $MAX_AI_CRAWLER_ENTRY characters")
     }
     if (config.aiCrawlers.add.size + config.aiCrawlers.ignore.size > 1000) add("aiCrawlers has more than 1000 entries")
-    // A domain that leads to the admin UI is its alone: an app on the same origin could call the admin UI with the
-    // admin's cookie and a matching Origin header (decided on 30.11.2026)
+    // A domain that leads to the admin UI is its alone: an app or a static page on the same origin could call the admin
+    // UI with the admin's cookie and a matching Origin header (decided on 30.11.2026). Redirect and deny stay allowed.
     val adminBackends = config.backends.filter { it.leadsToAdmin(config.admin) }.map { it.name }.toSet()
     config.domains.forEachIndexed { i, domain ->
         val targets = domain.routes.mapNotNull { (it.target as? Target.Backend)?.backend }.distinct()
-        if (targets.any { it in adminBackends }) targets.filter { it !in adminBackends }.forEach { other ->
+        if (targets.none { it in adminBackends }) return@forEachIndexed
+        targets.filter { it !in adminBackends }.forEach { other ->
             add("domains[$i] leads to the admin UI and must not lead to backend \"$other\" too, an app on the same origin could use the admin's login. Give the admin UI a domain of its own")
+        }
+        domain.routes.filter { it.target is Target.Static }.forEach { route ->
+            add("domains[$i] leads to the admin UI and must not serve static files at ${route.path} too, a page there could use the admin's login. Give the admin UI a domain of its own")
         }
     }
     val domainOwners = config.domains.flatMapIndexed { i, domain -> domain.names.map { it to i } }

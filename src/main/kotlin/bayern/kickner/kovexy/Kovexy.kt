@@ -237,6 +237,8 @@ class Kovexy internal constructor(
         health.start(scope)
         accessLog.start(scope)
         security.start(scope)
+        // Before the proxy ports open, country allow lists fail closed (decided on 30.11.2026)
+        geo.loadStored()
         geo.start(scope)
         scope.launch {
             while (true) {

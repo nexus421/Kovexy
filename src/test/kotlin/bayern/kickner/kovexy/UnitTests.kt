@@ -73,8 +73,8 @@ class ConfigTest {
 
     /**
      * A domain that leads to the admin UI is the admin UI's alone: an app on the same origin could call it with the
-     * admin's cookie and a matching Origin (security review of 30.11.2026, finding 6). Static files, redirects and deny
-     * stay allowed, Kovexy answers them itself.
+     * admin's cookie and a matching Origin (security review of 30.11.2026, finding 6). Static files count like an app,
+     * their HTML and scripts run on the admin origin too. Redirects and deny stay allowed.
      */
     @Test
     fun adminDomainHasNoAppRoutes(): Unit {
@@ -87,9 +87,11 @@ class ConfigTest {
         assertTrue(mixed.any { "admin UI" in it && "app" in it }, mixed.toString())
         val clean = config(
             RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/old", target = Target.Redirect("https://kovexy.test/")),
-            RouteConfig("/no", target = Target.Deny()), RouteConfig("/files", target = Target.Static("/tmp")), RouteConfig("/x", target = Target.Backend("local")),
+            RouteConfig("/no", target = Target.Deny()), RouteConfig("/x", target = Target.Backend("local")),
         )
         assertEquals(emptyList(), validateConfig(clean))
+        val files = validateConfig(config(RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/files", target = Target.Static("/tmp"))))
+        assertTrue(files.any { "admin UI" in it && "static" in it }, "Static files on the admin origin: $files")
         assertEquals(emptyList(), validateConfig(config(RouteConfig("/", target = Target.Backend("remote")), RouteConfig("/app", target = Target.Backend("app")))), "Port 8000 on another host is no admin UI")
         val moved = validateConfig(config(RouteConfig("/", target = Target.Backend("app")), RouteConfig("/a", target = Target.Backend("remote"))).let { it.copy(admin = it.admin.copy(port = 3000)) })
         assertTrue(moved.any { "admin UI" in it }, "After a port change the app port is the admin UI: $moved")

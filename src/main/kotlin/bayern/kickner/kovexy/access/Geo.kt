@@ -231,6 +231,14 @@ class Geo(
         lastError = lastError,
     )
 
+    /**
+     * Reads the stored data into memory, on the caller's thread. Kovexy calls it before the proxy ports open: country
+     * allow lists fail closed, without the data every visitor of such a profile would get 403 until it is loaded.
+     */
+    fun loadStored() {
+        if (database == null && GEO_FILES.all { File(dir, it).isFile }) loadFromDisk()
+    }
+
     /** Starts the update loop in [scope]. */
     fun start(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
         while (true) {
@@ -244,7 +252,7 @@ class Geo(
 
     /** One round: load from disk, check GitHub when due. Public for tests. */
     fun round() {
-        if (database == null && GEO_FILES.all { File(dir, it).isFile }) loadFromDisk()
+        loadStored()
         val now = clock()
         val due = lastCheck?.let { last -> now - last >= (if (lastError == null) GEO_CHECK_INTERVAL else GEO_RETRY_INTERVAL).inWholeMilliseconds } ?: true
         if (due) update(now)

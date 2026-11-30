@@ -268,7 +268,8 @@ Visitors cannot name a user towards an app either: `X-Forwarded-User`, `X-Forwar
 
 Kovexy always downloads `user-country` (IPv4 and IPv6, about
 26 MB) from https://github.com/sapics/ip-location-db to `<dataDir>/geo/`, checks the published SHA-256 sums once a day
-and downloads again only when they changed. Every file is checked against its sum before it is used. While no data is
-loaded, every country is unknown: blocked countries block nobody, allowed countries let nobody in, IP rules always
+and downloads again only when they changed. Every file is checked against its sum before it is used. Stored data is read
+before the proxy ports open, so a restart has no moment without it. While no data is loaded (first start, download
+failed), every country is unknown: blocked countries block nobody, allowed countries let nobody in, IP rules always
 apply. The status page warns then. The statistics use the data as well, that is why it is
 loaded even without country rules (decided on 18.11.2026). It is never part of the JAR.

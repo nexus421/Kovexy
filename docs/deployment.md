@@ -58,9 +58,9 @@ Requests then reach the admin UI from `127.0.0.1`. Kovexy's proxy hands the real
 see the real address. `X-Forwarded-For` is never believed by the admin UI, any local process could set it. Restrict that domain with an access profile, e.g. an allow list for
 your home network.
 
-That domain belongs to the admin UI alone. A domain with a route to the admin UI may also have redirects, deny
-routes and static files, but no route to another backend: an app on the same origin could call the admin UI with
-your login. The configuration check refuses such a domain (since 30.11.2026). A backend counts as the admin UI when
+That domain belongs to the admin UI alone. A domain with a route to the admin UI may also have redirects and deny
+routes, but no route to another backend and no static files: an app or a page on the same origin could call the
+admin UI with your login. The configuration check refuses such a domain (since 30.11.2026). A backend counts as the admin UI when
 one of its servers uses the admin port on `127.0.0.1`, `::1`, `localhost` or the admin address. Reached through the
 LAN address of the own host instead, Kovexy does not recognize it, so use loopback as above.
 

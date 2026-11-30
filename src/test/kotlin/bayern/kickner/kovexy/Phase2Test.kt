@@ -203,6 +203,30 @@ class Phase2IntegrationTest {
         }
     }
 
+    /** Country allow lists fail closed, so stored country data must be in memory before the proxy ports open. */
+    @Test
+    fun storedCountryDataIsLoadedBeforeTheProxyOpens(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            val prepare = { dataDir: java.io.File ->
+                java.io.File(dataDir, "geo").apply { mkdirs() }.let { geo ->
+                    // About as many ranges as the real data has, reading them takes a moment
+                    java.io.File(geo, "user-country-ipv4.csv").bufferedWriter().use { out ->
+                        for (i in 0 until 600_000) {
+                            val start = 16_777_216L + i * 256L
+                            fun ip(v: Long) = "${v shr 24 and 255}.${v shr 16 and 255}.${v shr 8 and 255}.${v and 255}"
+                            out.write("${ip(start)},${ip(start + 255)},DE\n")
+                        }
+                    }
+                    java.io.File(geo, "user-country-ipv6.csv").writeText("2001:db8::,2001:db8:ffff:ffff:ffff:ffff:ffff:ffff,NL\n")
+                }
+                Unit
+            }
+            Harness(config(backend.port, """{ "name": "p", "allowCountries": ["DE"] }, { "name": "open" }"""), prepare = prepare).use { h ->
+                assertTrue(h.kovexy.geo.loaded, "Loaded when start() returns")
+            }
+        }
+    }
+
     @Test
     fun allowListedAddressIsNeverBanned(): Unit = runBlocking {
         TestBackend().use { backend ->
