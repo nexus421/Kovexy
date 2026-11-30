@@ -41,7 +41,9 @@ KOVEXY_PEBBLE=/path/to/pebble ./gradlew test
 The ACME integration test needs Pebble (`KOVEXY_PEBBLE` or `pebble` on the `PATH`) and is skipped without it. JUnit
 silently skips test methods that do not return `Unit`, so write `fun x(): Unit = runBlocking { ... }`.
 
-Dependencies are locked (`gradle.lockfile`). After a version change run `./gradlew dependencies --write-locks`.
+Dependencies are locked (`gradle.lockfile`). After a version change run `./gradlew dependencies --write-locks`. A
+Gradle update also needs the new `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties` (see
+docs/development.md "CI permissions"). Workflows build with `contents: read`, only a separate small job may write.
 
 The fat JAR is `build/libs/kovexy.jar`. After changing dependencies or the Shadow config, check that
 `unzip -p build/libs/kovexy.jar META-INF/services/org.slf4j.spi.SLF4JServiceProvider` prints

@@ -57,6 +57,17 @@ Encrypt staging there and fails, because nobody can reach the machine, that is e
 Publish a release on GitHub with the tag `v<version>` from `build.gradle.kts`. The workflow checks the tag, runs the
 tests, builds `kovexy.jar` and attaches it with its SHA-256 sum.
 
+## CI permissions
+
+Both workflows build with `contents: read`, so no Gradle plugin, dependency or test gets a token that can push. Write
+access has only a small job after a passed build: in `build.yml` the dependency graph for Dependabot (pushes to
+`master` only, through `gradle/actions/dependency-submission`), in `release.yml` the job that attaches the JAR it
+gets as an artifact from the build job. Actions are pinned by commit SHA. The Gradle wrapper checks the distribution
+against `distributionSha256Sum`. After a Gradle update take the sum from
+`https://services.gradle.org/distributions/gradle-<version>-bin.zip.sha256`, `./gradlew wrapper --gradle-version <version>
+--gradle-distribution-sha256-sum <sum>` writes both. Checksums of the dependencies themselves (Gradle dependency
+verification) are not used yet, decided on 30.11.2026 to come before 1.0.
+
 ## Fat JAR check
 
 ```bash
