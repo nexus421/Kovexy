@@ -51,7 +51,7 @@ The fat JAR is `build/libs/kovexy.jar`. After changing dependencies or the Shado
 
 ## Toolchain
 
-- Kotlin 2.4.21, Gradle 9.9.1, Shadow 9.6.1, Ktor 3.6.1 (Jetty 12.1.13), Exposed 1.6.1, acme4j 5.1.0. Toolchain
+- Kotlin 2.4.21, Gradle 9.9.3, Shadow 9.6.1, Ktor 3.6.2 (Jetty 12.1.15), Exposed 1.6.1, acme4j 5.1.0. Toolchain
   Amazon Corretto 25, bytecode and API level 21 (`-Xjdk-release=21`) because the target runs Debian 13's OpenJDK 21.
 - `bayern.kickner` library from `https://maven.kickner.bayern/releases`: Klogger 0.5.0 (with SLF4J provider).
 - BouncyCastle is pinned to 1.87 through its BOM.

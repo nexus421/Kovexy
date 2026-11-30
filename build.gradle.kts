@@ -18,7 +18,7 @@ repositories {
     }
 }
 
-val ktorVersion = "3.6.1"
+val ktorVersion = "3.6.2"
 val exposedVersion = "1.6.1"
 
 // Exact versions of every dependency, transitive ones included, are pinned in gradle.lockfile.

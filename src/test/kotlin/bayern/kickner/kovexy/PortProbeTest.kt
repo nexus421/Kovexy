@@ -57,7 +57,7 @@ class PortProbeTest {
     /** Reads the request head, then answers [response]. */
     private fun answer(response: String): (Socket) -> Unit = { socket ->
         val input = socket.getInputStream().bufferedReader()
-        while (input.readLine().orEmpty().isNotEmpty()) Unit
+        while (input.readLine().orEmpty().isNotEmpty()) continue
         socket.getOutputStream().apply { write(response.toByteArray()); flush() }
     }
 
