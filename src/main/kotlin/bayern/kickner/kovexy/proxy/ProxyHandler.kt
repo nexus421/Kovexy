@@ -609,7 +609,7 @@ class ProxyHandler(
         }
     }
 
-    /** The request headers for the backend: hop-by-hop removed, `X-Forwarded-*` set, route rules applied. */
+    /** The request headers for the backend: hop-by-hop removed, `X-Forwarded-*` and `X-Real-IP` set, route rules applied. */
     private fun backendHeaders(call: ApplicationCall, table: RoutingTable, server: BackendServer, route: RouteConfig, peer: String, clientIp: String): HeaderList {
         val headers = HeaderList(call.request.headers.entries().flatMap { (name, values) -> values.map { name to it } })
         headers.removeHopByHop()
@@ -626,7 +626,7 @@ class ProxyHandler(
             if (port == default || port <= 0) h else "$h:$port"
         }
         headers.set("Host", host)
-        headers.setForwarded(peer, call.request.local.scheme, host, isTrusted(peer, table.trustedProxies))
+        headers.setForwarded(peer, clientIp, call.request.local.scheme, host, isTrusted(peer, table.trustedProxies))
         // Like Caddy since 2.11: an HTTPS backend gets its own address as Host, it usually checks the name against
         // its certificate. X-Forwarded-Host still carries the original name.
         if (server.config.tls) headers.set("Host", server.address.toString())

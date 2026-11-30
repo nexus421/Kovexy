@@ -19,6 +19,7 @@ val HOP_BY_HOP_HEADERS: Set<String> = setOf(
 const val X_FORWARDED_FOR = "X-Forwarded-For"
 const val X_FORWARDED_PROTO = "X-Forwarded-Proto"
 const val X_FORWARDED_HOST = "X-Forwarded-Host"
+const val X_REAL_IP = "X-Real-IP"
 
 /**
  * An ordered, case-insensitive header list that keeps repeated headers and the original spelling of names.
@@ -109,17 +110,27 @@ fun isTrusted(clientIp: String, trusted: List<Cidr>): Boolean {
 }
 
 /**
- * Sets the `X-Forwarded-*` headers like Caddy. From a trusted proxy the incoming values stay and the client address
- * is appended to `X-Forwarded-For`, from anybody else incoming values are replaced, so a client cannot fake its
- * address or the scheme. Other headers (`Forwarded`, `X-Real-IP`, the remaining `X-Forwarded-*`) pass unchanged like
- * in Caddy (decided on 19.11.2026), apps take the visitor's address from `X-Forwarded-For`.
+ * Headers some apps read the visitor's address from instead of `X-Forwarded-For` (Vaultwarden reads `X-Real-IP` by
+ * default). Kovexy sets none of them itself apart from `X-Real-IP`, so from a peer that is no trusted proxy each one
+ * is forged.
+ */
+val CLIENT_IP_HEADERS = listOf("Forwarded", "True-Client-IP", "CF-Connecting-IP", "X-Client-IP", "X-Cluster-Client-IP")
+
+/**
+ * Sets the headers that name the visitor. `X-Forwarded-*` like Caddy: from a trusted proxy the incoming values stay and
+ * the client address is appended to `X-Forwarded-For`, from anybody else incoming values are replaced, so a client
+ * cannot fake its address or the scheme. `X-Real-IP` is always [visitor]. The [CLIENT_IP_HEADERS] stay only from a
+ * trusted proxy (decided on 30.11.2026, before they passed unchanged like in Caddy). The other `X-Forwarded-*` pass.
  *
  * @param clientIp Address of the direct peer.
+ * @param visitor The real visitor address ([visitorIp]), the peer itself unless that is a trusted proxy.
  * @param scheme `http` or `https` of the incoming connection.
  * @param host The `Host` the client asked for.
  * @param trusted Whether the peer is a trusted proxy.
  */
-fun HeaderList.setForwarded(clientIp: String, scheme: String, host: String, trusted: Boolean) {
+fun HeaderList.setForwarded(clientIp: String, visitor: String, scheme: String, host: String, trusted: Boolean) {
+    set(X_REAL_IP, visitor)
+    if (trusted.not()) CLIENT_IP_HEADERS.forEach(::remove)
     if (trusted) {
         val prior = all(X_FORWARDED_FOR).joinToString(", ").ifBlank { null }
         set(X_FORWARDED_FOR, if (prior == null) clientIp else "$prior, $clientIp")

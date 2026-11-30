@@ -188,14 +188,26 @@ class AuditRun2Test {
 
 /** The decisions of 19.11.2026 on the open points R1 to S7. */
 class DecisionsTest {
+    /** R1 was changed on 30.11.2026 (security review finding 4): no header that names the visitor's address passes forged. */
     @Test
-    fun otherForwardingHeadersPassLikeCaddy() {
-        val headers = HeaderList(listOf("X-Real-IP" to "10.9.9.9", "Forwarded" to "for=10.9.9.9", "X-Forwarded-For" to "10.9.9.9", "X-Forwarded-Port" to "8443"))
-        headers.setForwarded("203.0.113.5", "https", "a.test", trusted = false)
-        assertEquals("203.0.113.5", headers["X-Forwarded-For"], "X-Forwarded-For is always Kovexy's")
-        assertEquals("10.9.9.9", headers["X-Real-IP"], "R1: passes unchanged like in Caddy")
-        assertEquals("for=10.9.9.9", headers["Forwarded"])
-        assertEquals("8443", headers["X-Forwarded-Port"])
+    fun clientIpHeadersAreKovexysUnlessATrustedProxySentThem(): Unit {
+        val forged = listOf(
+            "X-Real-IP" to "10.9.9.9", "X_Real_IP" to "10.9.9.8", "Forwarded" to "for=10.9.9.9", "True-Client-IP" to "10.9.9.9",
+            "CF-Connecting-IP" to "10.9.9.9", "X-Client-IP" to "10.9.9.9", "X-Cluster-Client-IP" to "10.9.9.9",
+            "X-Forwarded-For" to "10.9.9.9", "X-Forwarded-Port" to "8443",
+        )
+        val direct = HeaderList(forged)
+        direct.setForwarded("203.0.113.5", "203.0.113.5", "https", "a.test", trusted = false)
+        assertEquals("203.0.113.5", direct["X-Forwarded-For"], "X-Forwarded-For is always Kovexy's")
+        assertEquals(listOf("X-Real-IP" to "203.0.113.5"), direct.entries.filter { it.first.replace('_', '-').equals("X-Real-IP", ignoreCase = true) }, "X-Real-IP is the visitor, no other spelling stays")
+        listOf("Forwarded", "True-Client-IP", "CF-Connecting-IP", "X-Client-IP", "X-Cluster-Client-IP").forEach { assertNull(direct[it], "$it is removed") }
+        assertEquals("8443", direct["X-Forwarded-Port"], "Headers without an address still pass")
+
+        val viaProxy = HeaderList(forged)
+        viaProxy.setForwarded("10.0.0.1", "198.51.100.7", "https", "a.test", trusted = true)
+        assertEquals("198.51.100.7", viaProxy["X-Real-IP"], "X-Real-IP is the visitor Kovexy found behind the trusted proxy")
+        assertEquals("10.9.9.9", viaProxy["CF-Connecting-IP"], "A trusted proxy's own headers stay")
+        assertEquals("for=10.9.9.9", viaProxy["Forwarded"])
     }
 
     // R5 (no start without the admin UI) was replaced on 29.11.2026, see SelfRecoveryTest
