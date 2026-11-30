@@ -161,7 +161,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
         card("Country data", "gap-top") {
             when {
                 geo.loaded -> p { +t("{0} IP ranges loaded, data from {1}. Checked daily against sapics/ip-location-db (user-country, PDDL).", geo.rows, geo.updatedAt?.let(::formatTimestamp) ?: "-") }
-                else -> notice("warn", t("Country rules have no effect yet: no country data is loaded. {0}", geo.lastError ?: "The download is running."))
+                else -> notice("warn", t("No country data is loaded: blocked countries block nobody, allowed countries let nobody in. {0}", geo.lastError ?: "The download is running."))
             }
             geo.lastError?.takeIf { geo.loaded }?.let { p("muted small") { +t("Last check failed: {0}. The old data stays in use.", it) } }
         }

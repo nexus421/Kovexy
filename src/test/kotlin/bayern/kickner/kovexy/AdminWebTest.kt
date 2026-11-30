@@ -65,6 +65,18 @@ class AdminWebTest {
         assertEquals(401, post("/domains/new", form()).status, "Posts need a session")
     }
 
+    /** Without country data a country allow list lets nobody in by country, the status page has to say so. */
+    @Test
+    fun statusWarnsWithoutCountryDataWhenCountriesAreAllowed(): Unit = run {
+        harness.close()
+        // A file where the directory belongs: the country data can never load
+        harness = Harness(
+            """{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" }, "accessProfiles": [ { "name": "home", "allowCountries": ["DE"] } ] }""",
+            prepare = { java.io.File(it, "geo").writeText("no directory") },
+        )
+        assertTrue(get("/", login()).text.contains("No country data is loaded"), "The status page warns")
+    }
+
     @Test
     fun formsCarryHelpTexts(): Unit = run {
         val cookie = login()

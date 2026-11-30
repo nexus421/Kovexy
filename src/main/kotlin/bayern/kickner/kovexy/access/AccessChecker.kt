@@ -245,7 +245,7 @@ class BasicAuthChecker(private val clock: () -> Long = System::currentTimeMillis
  * Runs the checks of an access profile in Zoraxy's order (specification phase 2, section 1.2):
  *
  * 1. block lists (IPs always, countries only when the country is known),
- * 2. allow lists (with `allowLocal`, an unknown country passes when only countries are listed),
+ * 2. allow lists (with `allowLocal`, an unknown country is on no country list, decided on 30.11.2026),
  * 3. exploit filter and trap paths,
  * 4. rate limit,
  * 5. allowed methods,
@@ -276,10 +276,8 @@ class AccessChecker(
         // 2. Allow lists
         if (profile.allowIps.isNotEmpty() || profile.allowCountries.isNotEmpty()) {
             val byIp = profile.allowsIp(request.address)
-            val byCountry = profile.allowCountries.isNotEmpty() && when (val c = country) {
-                null -> profile.allowIps.isEmpty()
-                else -> c in profile.allowCountries
-            }
+            // Fails closed: without country data or for an address in no list the country is unknown and allows nobody
+            val byCountry = country?.let { it in profile.allowCountries } ?: false
             val byLocal = profile.allowLocal && isLocalAddress(request.address)
             if (byIp.not() && byCountry.not() && byLocal.not()) return deny(403, BlockKind.ALLOW_LIST, "not on the allow list" + (country?.let { " ($it)" } ?: ""), SecurityEventType.ACCESS_DENIED, request)
         }

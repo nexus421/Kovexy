@@ -213,7 +213,7 @@ methods, captcha, Basic Auth. A refused visitor sees a neutral page, the reason 
 | `denyIps` | `[]` | IPs and CIDR ranges that get 403 |
 | `denyCountries` | `[]` | ISO 3166 codes that get 403, only when the country of the IP is known |
 | `allowIps` | `[]` | If this or `allowCountries` is filled, only matching visitors get in. An address listed here is never banned by a trap path, and a ban does not stop it on a domain and route that use this profile |
-| `allowCountries` | `[]` | Like `allowIps`. An IP whose country is unknown gets in when only countries are listed |
+| `allowCountries` | `[]` | Like `allowIps`. An IP whose country is unknown (no country data, an address in no list, private addresses) is not on it, only `allowIps` and `allowLocal` let it in. Until 0.3.0-test it got in when only countries were listed |
 | `allowLocal` | `false` | Private and loopback addresses get in despite the allow lists |
 | `exploitFilter.commonExploits` | `false` | Patterns of Nginx Proxy Manager against query and user agent |
 | `exploitFilter.aiBots` | `false` | AI crawlers by user agent (list of ai.robots.txt) |
@@ -269,5 +269,6 @@ Visitors cannot name a user towards an app either: `X-Forwarded-User`, `X-Forwar
 Kovexy always downloads `user-country` (IPv4 and IPv6, about
 26 MB) from https://github.com/sapics/ip-location-db to `<dataDir>/geo/`, checks the published SHA-256 sums once a day
 and downloads again only when they changed. Every file is checked against its sum before it is used. While no data is
-loaded, country rules have no effect, IP rules always do. The statistics use the data as well, that is why it is
+loaded, every country is unknown: blocked countries block nobody, allowed countries let nobody in, IP rules always
+apply. The status page warns then. The statistics use the data as well, that is why it is
 loaded even without country rules (decided on 18.11.2026). It is never part of the JAR.

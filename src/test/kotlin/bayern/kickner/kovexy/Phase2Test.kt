@@ -184,6 +184,25 @@ class Phase2IntegrationTest {
         }
     }
 
+    /**
+     * A visitor without a known country (no country data, an address in no list, here loopback) is not on a country
+     * allow list: refused unless the IPs or allowLocal let it in (decided on 30.11.2026, was let in before).
+     */
+    @Test
+    fun unknownCountryIsNotOnACountryAllowList(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(config(backend.port, """{ "name": "p", "allowCountries": ["DE"] }, { "name": "open" }""")).use { h ->
+                assertEquals(403, get(h, "a.test", "/x").status, "Unknown country, only countries listed")
+                h.writeConfigByHand(config(backend.port, """{ "name": "p", "allowCountries": ["DE"], "allowLocal": true }, { "name": "open" }"""))
+                assertEquals(200, get(h, "a.test", "/x").status, "allowLocal still lets the own network in")
+                h.writeConfigByHand(config(backend.port, """{ "name": "p", "allowCountries": ["DE"], "allowIps": ["127.0.0.1"] }, { "name": "open" }"""))
+                assertEquals(200, get(h, "a.test", "/x").status, "allowIps still lets the address in")
+                h.writeConfigByHand(config(backend.port, """{ "name": "p", "denyCountries": ["DE"] }, { "name": "open" }"""))
+                assertEquals(200, get(h, "a.test", "/x").status, "A deny list only refuses known countries")
+            }
+        }
+    }
+
     @Test
     fun allowListedAddressIsNeverBanned(): Unit = runBlocking {
         TestBackend().use { backend ->

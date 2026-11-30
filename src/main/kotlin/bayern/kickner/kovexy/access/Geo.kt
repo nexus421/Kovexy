@@ -195,7 +195,8 @@ data class GeoStatus(val loaded: Boolean, val rows: Int, val updatedAt: Long?, v
  * `<dataDir>/geo/`, compares the published SHA-256 sums with GitHub once a day and downloads a file only when its sum
  * changed. Every download is checked against the published sum before it replaces the old file.
  *
- * While no data is loaded every IP has an unknown country, country rules then have no effect (like Zoraxy).
+ * While no data is loaded every IP has an unknown country: blocked countries block nobody, allowed countries let nobody
+ * in (fails closed, decided on 30.11.2026).
  *
  * @param dir `<dataDir>/geo`.
  * @param fetch Downloads a URL into a file and returns the HTTP status, replaceable in tests.
@@ -280,7 +281,7 @@ class Geo(
             if (changed) staticLog(KLogger.Level.INFO, TAG) { "Country data updated" }
         }.onFailure {
             lastError = it.message ?: it.toString()
-            staticLog(KLogger.Level.WARN, TAG) { "Country data update failed: $lastError. ${if (database == null) "Country rules have no effect until data is loaded." else "The old data stays in use."}" }
+            staticLog(KLogger.Level.WARN, TAG) { "Country data update failed: $lastError. ${if (database == null) "Until data is loaded blocked countries block nobody and allowed countries let nobody in." else "The old data stays in use."}" }
         }
     }
 

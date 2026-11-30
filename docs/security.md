@@ -132,8 +132,11 @@ turned off under Settings.
 
 ## Access profiles
 
-- Block and allow lists by IP, range and country. Without country data country rules have no effect, IP rules always
-  do. The country data is always downloaded (the statistics use it), checked against the published SHA-256 sum and
+- Block and allow lists by IP, range and country. A visitor whose country is unknown (no country data loaded, or an
+  address in no list, private addresses included) is on no country list: a blocked country does not block it, an
+  allowed country does not let it in, only `allowIps` and `allowLocal` can (fails closed, decided on 30.11.2026, it
+  was let in before). IP rules always apply. The status page warns while no data is loaded and a profile allows
+  countries. The country data is always downloaded (the statistics use it), checked against the published SHA-256 sum and
   stored as `0600`.
 - The country data files are downloaded and loaded up to 64 MiB and 1.5 million rows each, a broken file cannot fill
   the heap.

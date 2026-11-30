@@ -78,6 +78,11 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
     val servers = kovexy.backends.all().flatMap { it.servers }
     val certs = kovexy.certificates.status().filter { it.wanted }
     val certProblems = certs.count { it.lastError != null || it.notAfter == null || it.notAfter - now < EXPIRY_WARNING.inWholeMilliseconds }
+    // Country allow lists fail closed, without data they only let allowIps and allowLocal in
+    val countryProfiles = config.accessProfiles.filter { it.allowCountries.isNotEmpty() }.map { it.name }
+    if (kovexy.geo.loaded.not() && countryProfiles.isNotEmpty()) {
+        notice("error", t("No country data is loaded. The access profiles {0} allow countries and let only their allowed IPs and the own network (allowLocal) in until it is. See Access.", countryProfiles.joinToString(", ")))
+    }
 
     div("stats-grid") {
         stat("${config.domains.count { it.enabled }} / ${config.domains.size}", "Domains enabled", "/domains")

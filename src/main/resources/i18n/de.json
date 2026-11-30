@@ -215,8 +215,8 @@
  "Countries": "Länder",
  "Countries that get 403.": "Länder, die 403 bekommen.",
  "Country data": "Länderdaten",
- "Country rules have no effect yet: no country data is loaded. The download is running.": "Länderregeln wirken noch nicht: Es sind keine Länderdaten geladen. Der Download läuft.",
- "Country rules have no effect yet: no country data is loaded. {0}": "Länderregeln wirken noch nicht: Es sind keine Länderdaten geladen. {0}",
+ "No country data is loaded: blocked countries block nobody, allowed countries let nobody in. The download is running.": "Keine Länderdaten geladen: Gesperrte Länder sperren niemanden, erlaubte Länder lassen niemanden durch. Der Download läuft.",
+ "No country data is loaded: blocked countries block nobody, allowed countries let nobody in. {0}": "Keine Länderdaten geladen: Gesperrte Länder sperren niemanden, erlaubte Länder lassen niemanden durch. {0}",
  "Crawlers that fake their user agent are not caught.": "Crawler, die ihren User-Agent fälschen, werden nicht erkannt.",
  "Creates the route / and sends it to this backend. You can add more routes later.": "Legt die Route / an und schickt sie an dieses Backend. Weitere Routes kannst du später hinzufügen.",
  "Creates the route / with this backend.": "Legt die Route / mit diesem Backend an.",
@@ -854,5 +854,6 @@
  "The certificate is self signed or does not name this address. Requests fail until you tick Any certificate, only do that for a server on this host.": "Das Zertifikat ist selbst signiert oder nennt diese Adresse nicht. Anfragen schlagen fehl, bis du „Beliebiges Zertifikat“ anhakst. Mach das nur für einen Server auf diesem Host.",
  "{0} does not answer with HTTP or HTTPS.": "{0} antwortet nicht mit HTTP oder HTTPS.",
  "{0} found": "{0} gefunden",
- "{0} is not listening (any more)": "{0} lauscht nicht (mehr)"
+ "{0} is not listening (any more)": "{0} lauscht nicht (mehr)",
+ "No country data is loaded. The access profiles {0} allow countries and let only their allowed IPs and the own network (allowLocal) in until it is. See Access.": "Es sind keine Länderdaten geladen. Die Zugriffsprofile {0} erlauben Länder und lassen bis dahin nur ihre erlaubten IPs und das eigene Netz (allowLocal) durch. Siehe Zugriff."
 }
