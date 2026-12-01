@@ -53,6 +53,66 @@ The admin UI listens on `127.0.0.1:8000`. To reach it under a domain with a cert
 2. Add a domain `proxy.example.com` with the route `/` to that backend.
 3. Set Settings, Public URL to `https://proxy.example.com`.
 
+### Without an SSH tunnel
+
+The first setup needs neither the admin UI nor a tunnel. Write the same three entries into `kovexy.json` by hand,
+Kovexy picks up the file while running (see [configuration.md](configuration.md) "The config file"):
+
+1. Open the file with an editor that writes it in place, for example `sudo nano /var/lib/kovexy/kovexy.json`. A tool
+   that replaces the file (`sed -i`, a copy over it) leaves it owned by root, and the service user can no longer read
+   it.
+2. Add the backend, the domain and the public URL. Keep what is already there, under `admin` only `publicUrl` is new:
+
+```json
+"admin": {
+  "publicUrl": "https://proxy.example.com"
+},
+"backends": [
+  {
+    "name": "kovexy-admin",
+    "servers": [
+      {
+        "address": "127.0.0.1:8000"
+      }
+    ]
+  }
+],
+"domains": [
+  {
+    "names": [
+      "proxy.example.com"
+    ],
+    "routes": [
+      {
+        "path": "/",
+        "target": {
+          "type": "backend",
+          "backend": "kovexy-admin"
+        }
+      }
+    ]
+  }
+]
+```
+
+3. Check the file. A file Kovexy rejects changes nothing, the running config stays and the reason is in the journal:
+
+```bash
+sudo java -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy check
+```
+
+4. Wait for the certificate. The journal shows `Certificate for proxy.example.com issued` or, with the reason,
+   `Certificate for proxy.example.com failed`:
+
+```bash
+journalctl -u kovexy -f
+```
+
+Then open `https://proxy.example.com` and log in with the password from the journal. Until a domain is set up, every
+HTTPS request gets the self-signed fallback certificate (`kovexy-fallback`) and a page saying that no domain is set up,
+so a browser warning at that point means the route is missing, not that the firewall blocks. Without an access profile
+the admin UI is open to the whole internet with only its login in front. Add an allow list or switch to OIDC soon.
+
 Requests then reach the admin UI from `127.0.0.1`. Kovexy's proxy hands the real visitor address (after
 `trustedProxies`) to the admin UI in a header signed with a secret of the running process, so login lockouts and logs
 see the real address. `X-Forwarded-For` is never believed by the admin UI, any local process could set it. Restrict that domain with an access profile, e.g. an allow list for

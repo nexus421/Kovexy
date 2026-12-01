@@ -114,7 +114,8 @@ journalctl -u kovexy | grep "admin password"
 ```
 
 Open the admin UI on the server at `http://127.0.0.1:8000` (for example through an SSH tunnel) and log in with the
-password from the log. Then add a backend and a domain.
+password from the log. Then add a backend and a domain. Without a tunnel, put the admin domain into `kovexy.json` by
+hand first, see [Deployment](docs/deployment.md#without-an-ssh-tunnel).
 
 ## Documentation
 
