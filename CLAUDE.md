@@ -41,7 +41,9 @@ KOVEXY_PEBBLE=/path/to/pebble ./gradlew test
 The ACME integration test needs Pebble (`KOVEXY_PEBBLE` or `pebble` on the `PATH`) and is skipped without it. JUnit
 silently skips test methods that do not return `Unit`, so write `fun x(): Unit = runBlocking { ... }`.
 
-Dependencies are locked (`gradle.lockfile`). After a version change run `./gradlew dependencies --write-locks`. A
+Dependencies are locked (`gradle.lockfile`) and verified by SHA-256 (`gradle/verification-metadata.xml`). After a
+version change run `./gradlew --write-verification-metadata sha256 --write-locks dependencies`, never regenerate the
+sums after a verification failure without a version change (docs/development.md "Updating dependencies"). A
 Gradle update also needs the new `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties` (see
 docs/development.md "CI permissions"). Workflows build with `contents: read`, only a separate small job may write.
 

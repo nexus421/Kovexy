@@ -65,8 +65,8 @@ access has only a small job after a passed build: in `build.yml` the dependency 
 gets as an artifact from the build job. Actions are pinned by commit SHA. The Gradle wrapper checks the distribution
 against `distributionSha256Sum`. After a Gradle update take the sum from
 `https://services.gradle.org/distributions/gradle-<version>-bin.zip.sha256`, `./gradlew wrapper --gradle-version <version>
---gradle-distribution-sha256-sum <sum>` writes both. Checksums of the dependencies themselves (Gradle dependency
-verification) are not used yet, decided on 30.11.2026 to come before 1.0.
+--gradle-distribution-sha256-sum <sum>` writes both. Every dependency and plugin is checked against its SHA-256 sum
+in `gradle/verification-metadata.xml`, see "Updating dependencies".
 
 ## Fat JAR check
 
@@ -78,11 +78,29 @@ must print `bayern.kickner.klogger.slf4j.KloggerServiceProvider`, Jetty logs thr
 
 ## Updating dependencies
 
-Versions are pinned in `gradle.lockfile`. After changing a version in `build.gradle.kts`:
+Versions are pinned in `gradle.lockfile`, the SHA-256 sum of every file Gradle downloads (dependencies, plugins,
+their POM and module files) in `gradle/verification-metadata.xml`. A file whose sum is missing or different stops the
+build with "Dependency verification failed", so a changed file on Maven Central, the Gradle Plugin Portal or
+`maven.kickner.bayern` never reaches the JAR. After changing a version in `build.gradle.kts` (a dependency, a plugin
+or the BouncyCastle BOM), one command writes both files:
 
 ```bash
-./gradlew dependencies --write-locks
+./gradlew --write-verification-metadata sha256 --write-locks dependencies
 ```
+
+Then run the build and commit both files. Gradle only adds entries, sums of versions no longer used stay in the file
+and do no harm. After a larger update they can be cleared by deleting the `<components>` entries and running the
+command again.
+
+Three kinds of files are trusted without a sum (`<trusted-artifacts>` in the same file): `-sources.jar` and
+`-javadoc.jar`, which only the IDE downloads and which never reach the build, and
+`org.gradle:github-dependency-graph-gradle-plugin`, which `gradle/actions/dependency-submission` loads in the
+`dependency-graph` job of `build.yml`. Its version comes from the action, which is pinned by commit SHA, so a sum
+here would only break that job on every update of the action.
+
+If the build fails with "Dependency verification failed" without a version change, do not regenerate the file. Open
+the report Gradle links and compare the sum with the checksum file the repository publishes next to the file
+(`.sha256`, at least `.sha1`).
 
 htmx and its SSE extension are vendored under `src/main/resources/static/vendor/htmx`. Update them from the npm
 tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
