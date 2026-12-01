@@ -85,10 +85,12 @@ build with "Dependency verification failed", so a changed file on Maven Central,
 or the BouncyCastle BOM), one command writes both files:
 
 ```bash
-./gradlew --write-verification-metadata sha256 --write-locks dependencies
+./gradlew --refresh-dependencies --write-verification-metadata sha256 --write-locks dependencies
 ```
 
-Then run the build and commit both files. Gradle only adds entries, sums of versions no longer used stay in the file
+`--refresh-dependencies` is needed: with a warm cache Gradle does not read the BOM and parent POM files of the plugins
+again and leaves them out, the build then passes locally but fails on a fresh cache like in CI (happened on
+01.12.2026 with 17 such files). Then run the build and commit both files. Gradle only adds entries, sums of versions no longer used stay in the file
 and do no harm. After a larger update they can be cleared by deleting the `<components>` entries and running the
 command again.
 
@@ -98,9 +100,11 @@ Three kinds of files are trusted without a sum (`<trusted-artifacts>` in the sam
 `dependency-graph` job of `build.yml`. Its version comes from the action, which is pinned by commit SHA, so a sum
 here would only break that job on every update of the action.
 
-If the build fails with "Dependency verification failed" without a version change, do not regenerate the file. Open
-the report Gradle links and compare the sum with the checksum file the repository publishes next to the file
-(`.sha256`, at least `.sha1`).
+If the build fails with "Dependency verification failed" without a version change, open the report Gradle links. A
+file with a **different** sum: do not regenerate, compare it with the checksum file the repository publishes next to
+the file (`.sha256`, at least `.sha1`) and find out why it changed. A file with **no** sum yet (usually a BOM or
+parent POM that a warm cache skipped): run the update command above, then compare each new sum with the file
+downloaded directly from Maven Central before committing.
 
 htmx and its SSE extension are vendored under `src/main/resources/static/vendor/htmx`. Update them from the npm
 tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
