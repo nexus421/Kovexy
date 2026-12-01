@@ -77,6 +77,19 @@ class AdminWebTest {
         assertTrue(get("/", login()).text.contains("No country data is loaded"), "The status page warns")
     }
 
+    /** The folds of an access profile count their entries in singular and plural. */
+    @Test
+    fun accessProfileFoldsCountEntries(): Unit = run {
+        harness.close()
+        harness = Harness(
+            """{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
+                 "accessProfiles": [ { "name": "p", "denyCountries": ["KP"], "allowIps": ["10.0.0.0/8"], "allowCountries": ["DE"] } ] }""",
+        )
+        val page = get("/access/p", login()).text
+        assertTrue(page.contains("<span class=\"fold-state\">1 entry</span>"), "One block list entry")
+        assertTrue(page.contains("<span class=\"fold-state\">2 entries</span>"), "Two allow list entries")
+    }
+
     @Test
     fun formsCarryHelpTexts(): Unit = run {
         val cookie = login()

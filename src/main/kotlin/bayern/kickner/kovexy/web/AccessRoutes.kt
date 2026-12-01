@@ -342,12 +342,12 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
             form(action = action, method = FormMethod.post, classes = "form") {
                 versionField(version)
                 textField("Name", "name", profile.name, help = "profile.name", hint = t("Domains and routes refer to the profile by this name. Renaming updates them."))
-                fold("Block list", (profile.denyIps.size + profile.denyCountries.size).let { if (it == 0) "empty" else t("{0} entries", it) }, open = problems.isNotEmpty()) {
+                fold("Block list", (profile.denyIps.size + profile.denyCountries.size).let(::entriesState), open = problems.isNotEmpty()) {
                     p("muted small") { +t("Matching visitors get 403. Countries only count when the country of the IP is known.") }
                     textAreaField("IPs and ranges", "denyIps", profile.denyIps.joinToString("\n"), rows = 2, hint = t("One per line, e.g. 203.0.113.7 or 198.51.100.0/24"))
                     countrySelect("Countries", "denyCountries", profile.denyCountries)
                 }
-                fold("Allow list", (profile.allowIps.size + profile.allowCountries.size).let { if (it == 0) "empty" else t("{0} entries", it) }, open = problems.isNotEmpty()) {
+                fold("Allow list", (profile.allowIps.size + profile.allowCountries.size).let(::entriesState), open = problems.isNotEmpty()) {
                     p("muted small") { +t("If one of the lists is filled, only matching visitors get in. An IP whose country is unknown gets in when only countries are listed.") }
                     textAreaField("IPs and ranges", "allowIps", profile.allowIps.joinToString("\n"), rows = 2)
                     countrySelect("Countries", "allowCountries", profile.allowCountries)
@@ -475,4 +475,11 @@ private fun FlowContent.countrySelect(label: String, name: String, selected: Lis
             }
         }
     }
+}
+
+/** The state of a list fold: `empty`, `1 entry` or `n entries`. */
+private fun entriesState(count: Int): String = when (count) {
+    0 -> "empty"
+    1 -> t("1 entry")
+    else -> t("{0} entries", count)
 }

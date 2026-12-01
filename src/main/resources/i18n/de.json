@@ -836,6 +836,7 @@
  "{0} IP ranges loaded, data from {1}. Checked daily against sapics/ip-location-db (user-country, PDDL).": "{0} IP-Bereiche geladen, Daten von {1}. Täglich gegen sapics/ip-location-db geprüft (user-country, PDDL).",
  "{0} available": "{0} verfügbar",
  "{0} entries": "{0} Einträge",
+ "1 entry": "1 Eintrag",
  "{0} ms": "{0} ms",
  "{0} of {1}": "{0} von {1}",
  "{0} on {1}": "{0} unter {1}",
