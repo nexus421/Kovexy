@@ -26,8 +26,34 @@ import java.util.*
 import javax.net.ssl.*
 import kotlin.time.Duration.Companion.seconds
 
-/** A free TCP port on loopback. */
-fun freePort(): Int = ServerSocket(0).use { it.localPort }
+/**
+ * Lowest port the operating system hands out by itself (`bind` to port 0, outgoing connections): the start of
+ * `/proc/sys/net/ipv4/ip_local_port_range` on Linux, 32768 elsewhere (Linux default, macOS and Windows start higher).
+ */
+val EPHEMERAL_LOW: Int = runCatching { File("/proc/sys/net/ipv4/ip_local_port_range").readText().trim().split(Regex("\\s+")).first().toInt() }.getOrDefault(32768)
+
+/** Lowest port [freePort] picks, below it are well-known services. */
+private const val FREE_PORT_LOW = 10_000
+
+/** Every port [freePort] handed out in this test run. */
+private val handedOutPorts: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+/**
+ * A free TCP port on loopback that this test run never handed out before, below [EPHEMERAL_LOW]. Port 0 would be
+ * simpler, but the operating system hands a port it just released out again (`bind` to 0 gave one of three just
+ * released ports in 14 of 50000 tries on 01.12.2026): the probe port, a backend or a second call took the port before
+ * Kovexy bound it.
+ */
+fun freePort(): Int {
+    val high = maxOf(EPHEMERAL_LOW, FREE_PORT_LOW + 1000)
+    repeat(10_000) {
+        val port = Random().nextInt(FREE_PORT_LOW, high)
+        if (handedOutPorts.add(port).not()) return@repeat
+        val free = runCatching { ServerSocket(port, 50, java.net.InetAddress.getLoopbackAddress()).close() }.isSuccess
+        if (free) return port
+    }
+    error("No free port between $FREE_PORT_LOW and $high")
+}
 
 /**
  * Accepts every certificate, the tests inspect the certificate themselves. An extended manager, because the JDK wraps a
