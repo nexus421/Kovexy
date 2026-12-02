@@ -136,6 +136,25 @@ class DyndnsTest {
         }
     }
 
+    /**
+     * The update URL of the FRITZ!Box guide, end to end over HTTPS: `myip=<ipaddr>,<ip6lanprefix>` with the IPv4 address
+     * and the IPv6 prefix of the home network, both land on the allow list, the prefix with its host bits cleared.
+     */
+    @Test
+    fun fritzBoxReportsAddressAndIpv6Prefix(): Unit {
+        Harness(endpointConfig).use { h ->
+            val answer = h.https("dyn.test", "/nic/update?hostname=dyn.test&myip=1.2.3.4,2003:d5:df4a:a5ff::1/56", headers = listOf(basic("secret")))
+            assertEquals(200, answer.status, answer.text)
+            assertTrue(answer.text.startsWith("good"), answer.text)
+            val report = h.kovexy.dyndns.lastReport("home")!!
+            assertEquals("1.2.3.4/32", report.ipv4)
+            assertEquals("2003:d5:df4a:a500::/56", report.ipv6)
+            val allowed = h.kovexy.routing.profile("p")!!.allowIps
+            assertTrue("1.2.3.4/32" in allowed && "2003:d5:df4a:a500::/56" in allowed, allowed.toString())
+            assertTrue(h.https("dyn.test", "/nic/update?myip=1.2.3.4,2003:d5:df4a:a5ff::1/56", headers = listOf(basic("secret"))).text.startsWith("nochg"), "the same report again changes nothing")
+        }
+    }
+
     @Test
     fun adminPage(): Unit {
         Harness(endpointConfig).use { h ->
