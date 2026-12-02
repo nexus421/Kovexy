@@ -236,6 +236,7 @@
  "Data visitors sent, for example uploads.": "Von Besuchern gesendete Daten, zum Beispiel Uploads.",
  "Down: {0}": "Ausgefallen: {0}",
  "Every request Kovexy answered.": "Jede Anfrage, die Kovexy beantwortet hat.",
+ "Expired: {0}": "Abgelaufen: {0}",
  "Failing: {0}": "Scheitert: {0}",
  "Half of the requests were faster.": "Die Hälfte der Anfragen war schneller.",
  "Highest": "Höchstwert",

@@ -242,19 +242,25 @@ internal fun FlowContent.backendTile(backends: List<Pair<String, Boolean>>) {
     stat("${backends.size - down.size} / ${backends.size}", "Backends up", "/backends", note, level)
 }
 
-/** Certificates: red when one fails, yellow when one expires within 14 days or is still being issued. */
+/**
+ * Certificates: red when one expired or its issuing fails, yellow when one expires within 14 days or is still being
+ * issued. The value counts the certificates that work now, a failed renewal does not end a certificate before it expires.
+ */
 internal fun FlowContent.certificateTile(certs: List<CertState>, now: Long) {
-    val failing = certs.filter { it.failing }
+    val valid = certs.count { it.notAfter != null && it.notAfter > now }
+    val expired = certs.filter { it.notAfter != null && it.notAfter <= now }
+    val failing = certs.filter { it.failing && it !in expired }
     val pending = certs.filter { it.failing.not() && it.notAfter == null }
-    val expiring = certs.filter { it.failing.not() && it.notAfter != null && it.notAfter - now < EXPIRY_WARNING.inWholeMilliseconds }.sortedBy { it.notAfter }
+    val expiring = certs.filter { it.failing.not() && it.notAfter != null && it.notAfter > now && it.notAfter - now < EXPIRY_WARNING.inWholeMilliseconds }.sortedBy { it.notAfter }
     val (level, note) = when {
         certs.isEmpty() -> null to t("No certificates yet.")
+        expired.isNotEmpty() -> StatLevel.ERROR to t("Expired: {0}", expired.joinToString(", ") { it.domain })
         failing.isNotEmpty() -> StatLevel.ERROR to t("Failing: {0}", failing.joinToString(", ") { it.domain })
         expiring.isNotEmpty() -> StatLevel.WARN to expiring.first().let { t("{0} expires in {1} days", it.domain, (it.notAfter!! - now) / 86_400_000L) }
         pending.isNotEmpty() -> StatLevel.WARN to t("Being issued: {0}", pending.joinToString(", ") { it.domain })
         else -> StatLevel.OK to t("All valid.")
     }
-    stat("${certs.size - failing.size - pending.size} / ${certs.size}", "Certificates valid", "/certificates", note, level)
+    stat("$valid / ${certs.size}", "Certificates valid", "/certificates", note, level)
 }
 
 /** Share of server errors from which the tile turns red, in percent of the requests of the day. */

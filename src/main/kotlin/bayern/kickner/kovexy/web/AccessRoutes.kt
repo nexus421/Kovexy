@@ -520,7 +520,9 @@ private const val FREQUENT_USER_AGENT_DAYS = 7
 private fun FlowContent.frequentUserAgents(kovexy: Kovexy) {
     val now = kovexy.clock()
     val from = kovexy.accessLog.dayStart(now - (FREQUENT_USER_AGENT_DAYS - 1) * 86_400_000L)
-    val agents = kovexy.storage.topLists(from, null, FREQUENT_USER_AGENTS)[TopKind.USER_AGENT].orEmpty().filter { it.first != TOP_KEY_NO_USER_AGENT }
+    // One more than shown, requests without user agent may take a place before they are left out
+    val agents = kovexy.storage.topLists(from, null, FREQUENT_USER_AGENTS + 1)[TopKind.USER_AGENT].orEmpty()
+        .filter { it.first != TOP_KEY_NO_USER_AGENT }.take(FREQUENT_USER_AGENTS)
     details("gap-top") {
         summary { +t("Most frequent user agents, last {0} days ({1})", FREQUENT_USER_AGENT_DAYS, agents.size) }
         p("muted small") { +t("Copy a user agent and put the part that names the client, for example the bot name, into Also block.") }
