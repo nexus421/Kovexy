@@ -20,7 +20,7 @@ class TranslationsTest {
     private val password = "test password 123"
 
     private val config = """
-        { "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
+        { "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" }, "language": "de",
           "accessProfiles": [ { "name": "p", "denyIps": ["10.0.0.0/8"], "allowIps": ["127.0.0.1"], "exploitFilter": { "commonExploits": true, "aiBots": true },
                                 "trapPaths": { "enabled": true }, "rateLimit": { "requestsPerSecond": 5 }, "allowedMethods": ["GET"] } ],
           "backends": [ { "name": "app", "address": "127.0.0.1:9", "healthCheck": { "path": "/health" } } ],
@@ -40,16 +40,23 @@ class TranslationsTest {
     @Test
     fun everyPageIsTranslated(): Unit {
         val missing = sortedSetOf<String>()
+        val bodies = mutableListOf<Pair<String, String>>()
         Harness(config).use { harness ->
+            // Traffic for the statistics and the access log: an unreachable backend, a deny route, a trap path, no user
+            // agent and an address without country, so top lists, charts and reasons have values to show
+            repeat(100) { if (harness.kovexy.keyManager.certificateOf("a.test") == null) Thread.sleep(50) }
+            listOf("/", "/no", "/wp-login.php").forEach { path -> runCatching { harness.https("a.test", path) } }
+            // The writer holds a batch for up to a second
+            repeat(50) { if (harness.kovexy.accessLog.latest().size < 3) Thread.sleep(100) }
             val origin = "http://127.0.0.1:${harness.adminPort}"
             val host = "127.0.0.1:${harness.adminPort}"
             fun post(path: String, body: ByteArray, cookie: String? = null) = rawRequest(
                 harness.adminPort, host, path, method = "POST", body = body,
                 headers = listOfNotNull("Content-Type" to "application/x-www-form-urlencoded", "Origin" to origin, cookie?.let { "Cookie" to it }),
-            )
+            ).also { bodies += path to it.text }
             val login = post("/login", form("password" to password))
             val cookie = login.headerAll("Set-Cookie").first { it.startsWith("__Host-kovexy-session=") }.substringBefore(';')
-            fun get(path: String) = rawRequest(harness.adminPort, host, path, headers = listOf("Cookie" to cookie))
+            fun get(path: String) = rawRequest(harness.adminPort, host, path, headers = listOf("Cookie" to cookie)).also { bodies += path to it.text }
 
             val before = I18n.language
             val sourceBefore = listeningSource
@@ -63,6 +70,9 @@ class TranslationsTest {
                     "/security", "/audit", "/webhooks", "/webhooks/new", "/webhooks/w", "/dyndns", "/dyndns/new", "/dyndns/c", "/dyndns/none", "/settings", "/domains/99", "/backends/none", "/access/none", "/webhooks/none",
                 ) + flashMessages.keys.map { "/?done=$it" }
                 pages.forEach { path -> get(path) }
+                // The charts are SVG images of their own, their legends are texts too
+                bodies.filter { it.first.startsWith("/statistics") }.flatMap { (_, body) -> Regex("src=\"(/statistics/chart\\.svg[^\"]*)\"").findAll(body).map { it.groupValues[1].replace("&amp;", "&") }.toList() }
+                    .distinct().forEach { get(it) }
                 // The login page and an error page without a session
                 rawRequest(harness.adminPort, host, "/login")
                 rawRequest(harness.adminPort, host, "/nothing-here")
@@ -103,6 +113,24 @@ class TranslationsTest {
             Regex(value.split(Regex("\\{\\d+\\}")).joinToString(".+?") { Regex.escape(it) })
         }
         missing.removeAll { text -> templates.any { it.matches(text) } }
+        // An English text that has a translation but shows up as it is was printed without t(...): this finds what
+        // onMissing cannot see, because it never passed through the translation
+        val raw = sortedSetOf<String>()
+        val translatable = I18n.dictionary("de").filter { (english, german) -> english != german && english.any { it.isLetter() } }.keys
+        val sentences = translatable.filter { it.length >= 30 && it.count { c -> c == ' ' } >= 4 }
+        // A text right before a "nowrap" span is the first part of a label whose last word stays with its help button
+        val node = Regex(">([^<]+)<(?!span class=\"nowrap\")|(?:aria-label|placeholder|title)=\"([^\"]*)\"")
+        bodies.forEach { (path, body) ->
+            node.findAll(body).forEach { match ->
+                val text = (match.groups[1] ?: match.groups[2])!!.value
+                    .replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").trim()
+                if (text in translatable) raw += "$path: $text"
+                // A whole sentence glued to a translated one, for example +t("First. ") +"Second."
+                else sentences.firstOrNull { it in text }?.let { raw += "$path: $it" }
+            }
+        }
+        assertTrue(bodies.any { (path, body) -> path.startsWith("/statistics") && "top-key" in body }, "Precondition: the top lists have entries")
+        assertEquals(emptySet<String>(), raw.toSet(), "These texts show in English in the German admin UI, they need t(...)")
         val target = System.getenv("KOVEXY_COLLECT_TEXTS")
         if (target != null) {
             File(target).writeText(missing.joinToString("\n"))
@@ -122,12 +150,13 @@ class TranslationsTest {
     @Test
     fun everyWrappedTextHasATranslation(): Unit {
         val dictionary = I18n.dictionary("de")
-        val call = Regex("""(?<![A-Za-z0-9_.])t\("((?:[^"\\]|\\.)*)"""")
+        // t("...") and the legends of the charts, which chartSvg translates
+        val call = Regex("""(?<![A-Za-z0-9_.])(?:t|Series)\("((?:[^"\\]|\\.)*)"""")
         val missing = sortedSetOf<String>()
         File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.forEach { file ->
             call.findAll(file.readText()).forEach { match ->
                 val text = match.groupValues[1].replace("\\\"", "\"").replace("\\\\", "\\").replace("\\n", "\n")
-                if (text !in dictionary) missing += text
+                if (text !in dictionary && Regex("[1-5]xx").matches(text).not()) missing += text
             }
         }
         assertEquals(emptySet<String>(), missing.toSet(), "Texts in t(...) without a German translation")

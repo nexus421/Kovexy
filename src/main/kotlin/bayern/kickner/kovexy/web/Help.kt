@@ -263,7 +263,7 @@ private val HELP: Map<String, HelpText> = mapOf(
     ),
     "allowCountries" to HelpText(
         "Only visitors from these countries may get in.",
-        "An address whose country is unknown gets in when only countries are listed.",
+        "An address whose country is unknown (no country data loaded, private addresses) does not get in, unless it is one of the allowed IPs or Always allow private and loopback addresses covers it.",
     ),
     "allowLocal" to HelpText(
         "Addresses of your own network, like 192.168.x.x, 10.x.x.x and 127.0.0.1, pass the allow list even when they are not listed.",
@@ -352,7 +352,7 @@ private val HELP: Map<String, HelpText> = mapOf(
     ),
     "template" to HelpText(
         "The body of the POST request. Placeholders: {{event}}, {{subject}}, {{body}}, {{time}} and {{domain}}.",
-        "Values are escaped for JSON strings. Empty sends every placeholder as JSON.",
+        "Values are escaped for JSON strings. A new webhook starts with every placeholder as JSON.",
     ),
     "webhook.events" to HelpText("Which events are sent to this webhook.", "Events marked bundled arrive as one message when they come in quickly."),
     // Access log and statistics: filters
@@ -387,6 +387,21 @@ fun helpFor(key: String): HelpText? = HELP[key]
 
 /** Every key with a help text, for the test that checks the texts. */
 fun helpKeys(): Set<String> = HELP.keys
+
+/**
+ * The translated [label] with its help button. The last word and the question mark stay on one line, so a long label
+ * never leaves the question mark alone on a line of its own.
+ */
+fun FlowContent.labelWithHelp(label: String, key: String) {
+    val text = t(label)
+    if (helpFor(key) == null) return +text
+    val cut = text.lastIndexOf(' ')
+    if (cut > 0) +text.substring(0, cut + 1)
+    span("nowrap") {
+        +text.substring(cut + 1)
+        helpButton(key, label)
+    }
+}
 
 /**
  * A small question mark next to a label. Hover or keyboard focus (a tap on a phone) shows the text of [key], nothing is

@@ -150,7 +150,7 @@ private suspend fun ApplicationCall.clientForm(kovexy: Kovexy, name: String?, cl
                 versionField(version)
                 if (name == null) textField("Client name", "name", client.name, hint = t("The user name in the router. Letters, digits, dots, underscores and hyphens."), help = "dyndns.client")
                 fieldSet {
-                    legend { +t("Access profiles"); helpButton("dyndns.profiles", "Access profiles") }
+                    legend { labelWithHelp("Access profiles", "dyndns.profiles") }
                     val profiles = kovexy.config.accessProfiles
                     if (profiles.isEmpty()) p("muted") { +t("No access profiles yet. Add one under Access first.") }
                     profiles.forEach { profile ->

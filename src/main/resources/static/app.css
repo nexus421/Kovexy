@@ -477,3 +477,33 @@ form:has(input[name=loginMode][value=PASSWORD]:checked) .oidc-fields { display: 
 .help-line + .help-line { margin-top: 6px; }
 .help-lead { font-weight: 650; }
 legend .help { margin-left: 4px; }
+
+/* Form grids: every field spans three rows (label, input, hint) shared with its neighbours, so the inputs of one row
+   line up even when a label wraps or a field has no hint */
+.form .grid-2 > * { grid-row: span 3; align-self: start; }
+.form .grid-2 > .field { display: grid; grid-template-rows: subgrid; row-gap: 6px; align-self: stretch; }
+.form .grid-2 > .field > span:first-child { align-self: end; }
+.nowrap { white-space: nowrap; }
+
+/* The file picker looks like the other buttons, the browser still shows the chosen file name */
+input[type=file] {
+  width: 100%;
+  padding: 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+input[type=file]::file-selector-button {
+  margin-right: 10px;
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+input[type=file]::file-selector-button:hover { background: var(--surface-2); }

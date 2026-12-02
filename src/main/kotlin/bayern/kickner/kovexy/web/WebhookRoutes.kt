@@ -153,7 +153,7 @@ private suspend fun ApplicationCall.webhookForm(kovexy: Kovexy, name: String?, h
                 textAreaField("Template", "template", hook.template, rows = 4, required = true,
                     hint = t("Placeholders: {{event}}, {{subject}}, {{body}}, {{time}}, {{domain}}. Values are escaped for JSON strings."))
                 fieldSet {
-                    legend { +t("Events"); helpButton("webhook.events", "Events") }
+                    legend { labelWithHelp("Events", "webhook.events") }
                     WebhookEvent.entries.forEach { event ->
                         checkField(event.label, "event.${event.key}", event in hook.events, if (event in BUNDLED_EVENTS) "bundled" else null)
                     }

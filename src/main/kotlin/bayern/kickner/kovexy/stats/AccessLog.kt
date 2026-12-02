@@ -87,6 +87,12 @@ enum class TopKind(val label: String) {
     BLOCK_KIND("Blocked by"), BLOCK_REASON("Refusals by reason"),
 }
 
+/** Key of the country top list for an address without known country. */
+const val TOP_KEY_UNKNOWN_COUNTRY = "unknown"
+
+/** Key of the user agent top list for a request without user agent. */
+const val TOP_KEY_NO_USER_AGENT = "none"
+
 /** Entries kept per top list, domain and day (Zoraxy limits its lists too). */
 const val TOP_LIST_SIZE = 100
 
@@ -126,9 +132,9 @@ fun formatLatencyBound(bound: Long?): String = when {
 /** The keys a record adds to the top lists. Refusal reasons only count for answers of 400 and above. */
 private fun topKeys(r: AccessRecord): List<Pair<TopKind, String>> = listOfNotNull(
     TopKind.IP to r.clientIp,
-    TopKind.COUNTRY to r.country.ifEmpty { "unknown" },
+    TopKind.COUNTRY to r.country.ifEmpty { TOP_KEY_UNKNOWN_COUNTRY },
     TopKind.PATH to r.path,
-    TopKind.USER_AGENT to r.userAgent.ifEmpty { "none" },
+    TopKind.USER_AGENT to r.userAgent.ifEmpty { TOP_KEY_NO_USER_AGENT },
     r.referer.takeIf { it.isNotEmpty() }?.let { TopKind.REFERER to it },
     TopKind.METHOD to r.method,
     r.block.takeIf { it.isNotEmpty() }?.let { TopKind.BLOCK_KIND to it },

@@ -95,7 +95,7 @@ private suspend fun ApplicationCall.certificatePage(kovexy: Kovexy, problems: Li
         card("ACME", "gap-top") {
             p("muted") {
                 +t("Using ACME means agreeing to the terms of service of the CA, for Let's Encrypt at letsencrypt.org/repository. ")
-                +"Port 80 must be reachable from the internet for the domains."
+                +t("Port 80 must be reachable from the internet for the domains.")
             }
             form(action = "/certificates/acme", method = FormMethod.post, classes = "form") {
                 versionField(version)

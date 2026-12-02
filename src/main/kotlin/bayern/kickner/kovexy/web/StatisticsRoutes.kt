@@ -5,6 +5,8 @@ import bayern.kickner.kovexy.Kovexy
 import bayern.kickner.kovexy.formatTimestamp
 import bayern.kickner.kovexy.stats.sumHistograms
 import bayern.kickner.kovexy.stats.StatsRow
+import bayern.kickner.kovexy.stats.TOP_KEY_NO_USER_AGENT
+import bayern.kickner.kovexy.stats.TOP_KEY_UNKNOWN_COUNTRY
 import bayern.kickner.kovexy.stats.TOP_LIST_SIZE
 import bayern.kickner.kovexy.stats.TopKind
 import bayern.kickner.kovexy.stats.histogramQuantile
@@ -130,7 +132,7 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
                             tbody {
                                 entries.forEach { (key, count) ->
                                     tr {
-                                        td("top-key") { +(if (kind == TopKind.BLOCK_KIND) blockLabel(key) else key) }
+                                        td("top-key") { +topKeyLabel(kind, key) }
                                         td("num") { +count.toString() }
                                     }
                                 }
@@ -151,8 +153,8 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
         fun sum(selector: (StatsRow) -> Long) = buckets.map { b -> rows[b].orEmpty().sumOf(selector).toDouble() }
         val svg = when (params["metric"]) {
             "duration" -> chartSvg(buckets, listOf(
-                Series("mean", "avg", buckets.map { b -> rows[b].orEmpty().let { l -> val r = l.sumOf { it.requests }; if (r == 0L) 0.0 else l.sumOf { it.durationSum }.toDouble() / r } }),
-                Series("highest", "max", buckets.map { b -> rows[b].orEmpty().maxOfOrNull { it.durationMax }?.toDouble() ?: 0.0 }),
+                Series("Mean", "avg", buckets.map { b -> rows[b].orEmpty().let { l -> val r = l.sumOf { it.requests }; if (r == 0L) 0.0 else l.sumOf { it.durationSum }.toDouble() / r } }),
+                Series("Highest", "max", buckets.map { b -> rows[b].orEmpty().maxOfOrNull { it.durationMax }?.toDouble() ?: 0.0 }),
             ), stacked = false, hourly = range.hourly, unit = "ms")
             "percentiles" -> {
                 val histograms = kovexy.storage.latencyHistograms(buckets.first(), domain)
@@ -162,10 +164,10 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
                 }
                 // Above the last bound the chart shows the last bound, the line stays readable
                 fun q(value: Double) = perBucket.map { (histogramQuantile(it, value) ?: 0L).coerceAtMost(LATENCY_BOUNDS.last()).toDouble() }
-                chartSvg(buckets, listOf(Series("median", "p50", q(0.5)), Series("95th", "p95", q(0.95)), Series("99th", "p99", q(0.99))), stacked = false, hourly = range.hourly, unit = "ms")
+                chartSvg(buckets, listOf(Series("Median", "p50", q(0.5)), Series("95th percentile", "p95", q(0.95)), Series("99th percentile", "p99", q(0.99))), stacked = false, hourly = range.hourly, unit = "ms")
             }
-            "blocked" -> chartSvg(buckets, listOf(Series("blocked", "blk", sum { it.blocked })), stacked = true, hourly = range.hourly)
-            "traffic" -> chartSvg(buckets, listOf(Series("received", "in", sum { it.bytesIn }), Series("sent", "out", sum { it.bytesOut })), stacked = true, hourly = range.hourly, unit = "B")
+            "blocked" -> chartSvg(buckets, listOf(Series("Blocked", "blk", sum { it.blocked })), stacked = true, hourly = range.hourly)
+            "traffic" -> chartSvg(buckets, listOf(Series("Received", "in", sum { it.bytesIn }), Series("Sent", "out", sum { it.bytesOut })), stacked = true, hourly = range.hourly, unit = "B")
             else -> chartSvg(buckets, listOf(
                 Series("2xx", "s2", sum { it.status2xx }), Series("3xx", "s3", sum { it.status3xx }),
                 Series("4xx", "s4", sum { it.status4xx }), Series("5xx", "s5", sum { it.status5xx }),
@@ -198,4 +200,12 @@ fun bytes(value: Long): String = when {
     value >= 1L shl 20 -> String.format(Locale.ROOT, "%.1f MiB", value / (1L shl 20).toDouble())
     value >= 1L shl 10 -> String.format(Locale.ROOT, "%.1f KiB", value / (1L shl 10).toDouble())
     else -> "$value B"
+}
+
+/** How a top list shows [key]: block kinds by their label, the placeholders for no country and no user agent translated. */
+private fun topKeyLabel(kind: TopKind, key: String): String = when {
+    kind == TopKind.BLOCK_KIND -> blockLabel(key)
+    kind == TopKind.COUNTRY && key == TOP_KEY_UNKNOWN_COUNTRY -> t("unknown")
+    kind == TopKind.USER_AGENT && key == TOP_KEY_NO_USER_AGENT -> t("none")
+    else -> key
 }

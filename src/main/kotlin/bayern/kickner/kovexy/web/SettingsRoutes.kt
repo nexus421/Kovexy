@@ -239,7 +239,7 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                 form(action = "/settings/login", method = FormMethod.post, classes = "form") {
                     versionField(version)
                     fieldSet {
-                        legend { +t("Login mode"); helpButton("loginMode", "Login mode") }
+                        legend { labelWithHelp("Login mode", "loginMode") }
                         listOf(
                             LoginMode.PASSWORD to "Password only",
                             LoginMode.OIDC to "OIDC only",
@@ -262,7 +262,7 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                         div("grid-2") {
                             textField("Client ID", "clientId", v("clientId", oidc?.clientId.orEmpty()), required = false)
                             label("field") {
-                                span { +t("Client secret"); helpButton("clientSecret", "Client secret") }
+                                span { labelWithHelp("Client secret", "clientSecret") }
                                 input(InputType.password, name = "clientSecret") {
                                     attributes["autocomplete"] = "new-password"
                                     attributes["aria-label"] = t("Client secret")

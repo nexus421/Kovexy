@@ -358,7 +358,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                     countrySelect("Countries", "denyCountries", profile.denyCountries)
                 }
                 fold("Allow list", (profile.allowIps.size + profile.allowCountries.size).let(::entriesState), open = problems.isNotEmpty()) {
-                    p("muted small") { +t("If one of the lists is filled, only matching visitors get in. An IP whose country is unknown gets in when only countries are listed.") }
+                    p("muted small") { +t("If one of the lists is filled, only matching visitors get in. An IP whose country is unknown does not get in.") }
                     textAreaField("IPs and ranges", "allowIps", profile.allowIps.joinToString("\n"), rows = 2)
                     countrySelect("Countries", "allowCountries", profile.allowCountries)
                     checkField("Always allow private and loopback addresses", "allowLocal", profile.allowLocal)
@@ -436,7 +436,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                     div("grid-2") {
                         textField("reCAPTCHA site key", "siteKey", captcha?.siteKey.orEmpty(), required = false)
                         label("field") {
-                            span { +t("reCAPTCHA secret key"); helpButton("secretKey", "reCAPTCHA secret key") }
+                            span { labelWithHelp("reCAPTCHA secret key", "secretKey") }
                             input(InputType.password, name = "secretKey") {
                                 attributes["autocomplete"] = "off"
                                 placeholder = if (captcha?.secretKey.isNullOrEmpty()) t("secret key") else t("unchanged")
@@ -461,7 +461,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
  * summary current, without it the list still works.
  */
 private fun FlowContent.countrySelect(label: String, name: String, selected: List<String>) = div("field") {
-    span { +label; helpButton(name, label) }
+    span { labelWithHelp(label, name) }
     div("country-picker") {
         attributes["data-country-picker"] = "true"
         attributes["data-none"] = t("None selected")
@@ -470,7 +470,7 @@ private fun FlowContent.countrySelect(label: String, name: String, selected: Lis
             summary("country-summary") { +(if (selected.isEmpty()) t("None selected") else t("{0} selected: {1}", selected.size, selected.joinToString(", "))) }
             input(type = InputType.search, classes = "country-filter") {
                 attributes["placeholder"] = t("Filter countries")
-                attributes["aria-label"] = t("Filter {0}", label)
+                attributes["aria-label"] = t("Filter {0}", t(label))
             }
             div("country-list") {
                 countries().forEach { (code, country) ->
