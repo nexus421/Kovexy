@@ -31,6 +31,7 @@ fun Route.accessLogRoutes(kovexy: Kovexy) {
         val status = params["status"]?.toIntOrNull()?.takeIf { it in 1..5 }
         val search = params["q"]?.trim()?.take(200)
         val entries = kovexy.accessLog.latest(domain, status, search, PAGE_SIZE, blockedOnly, redirectsOnly)
+        val own = call.ownAddress
         call.page("Access log", call.session, Nav.ACCESS_LOG) {
             pageHeader("Access log", t("One line per request, newest first. The query string is never stored, it often holds tokens. Kept {0}.", kovexy.config.retention.accessLog))
             card {
@@ -51,7 +52,11 @@ fun Route.accessLogRoutes(kovexy: Kovexy) {
                             entries.forEach { e ->
                                 tr {
                                     td("nowrap") { attributes["data-label"] = t("Time"); +formatTimestamp(e.time) }
-                                    td { attributes["data-label"] = t("Client"); +e.clientIp }
+                                    td {
+                                        attributes["data-label"] = t("Client")
+                                        +e.clientIp
+                                        if (isOwnAddress(own, e.clientIp)) pill("me", "you")
+                                    }
                                     td {
                                         attributes["data-label"] = t("Request")
                                         span("break") { +"${e.method} ${e.host}${e.path}" }

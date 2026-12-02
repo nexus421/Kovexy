@@ -13,19 +13,21 @@ The language of the admin UI (English or German) is set under Settings, Admin UI
 
 | Page | What it does |
 |---|---|
-| Status | Domains, backend servers with their state, certificates with expiry, requests, blocked requests (with the reason), HTTPS redirects and 5xx answers today, latest errors. Updates every 5 seconds over Server-Sent Events |
+| Status | Domains, backends with their state, certificates with expiry, requests, blocked requests (with the reason, rate limit, exploit filter, AI crawlers and methods link to their security events: address, domain, path), HTTPS redirects and 5xx answers today, latest errors. Updates every 5 seconds over Server-Sent Events |
 | Domains | Domains with their names and routes, each route with target and headers. The button "Add security headers" adds HSTS, `nosniff` and a referrer policy as response headers |
 | Backends | The servers behind the proxy, one address each, with health check |
 | Fallback | Answer for unknown domains |
 | Certificates | Every domain with state, expiry and issuer, "Renew now", ACME settings |
 | Statistics | Charts per domain for 24 hours, 7, 30 and 365 days: requests by status class, blocked requests, response time with median, 95th and 99th percentile, traffic, and daily top lists of IPs, countries, paths, user agents, referers, methods, backend servers and refusals by reason |
-| Access log | The latest requests, filtered by domain, status class (or only blocked requests, or only HTTPS redirects) and text. A blocked request shows why it was blocked |
-| Access | Access profiles: IP and country rules, exploit filter, trap paths, rate limit, methods, captcha, Basic Auth, the state of the country data, and changes to the AI crawler list for every profile |
+| Access log | The latest requests, filtered by domain, status class (or only blocked requests, or only HTTPS redirects) and text. A blocked request shows why it was blocked. The address of the admin looking at the page is marked "you", also in the IP top list of the statistics (not through an SSH tunnel, there every local process would match) |
+| Access | Access profiles: IP and country rules, exploit filter, trap paths, rate limit, methods, captcha, Basic Auth, the state of the country data, and changes to the AI crawler list for every profile. A name on that list blocks every user agent that contains it, upper or lower case does not matter. Below it the most frequent user agents of the last 7 days, each to copy, the ones the list blocks already marked |
 | DynDNS | Clients such as a router that report their current IP, each with its own password and access profiles. See [DynDNS](#dyndns) |
 | Webhooks | Targets with template and events, the KNot preset and a test message |
 | Security | Active bans with "Lift", the latest security events by kind |
 | Audit | Who changed what and when, config changes with a diff, secrets as `***` |
 | Settings | Login mode and OIDC provider, password, sessions, admin address, trusted proxies, limits, retention, update check, backup and restore |
+
+Lists (IPs, paths, domain names, AI crawlers, subjects, trusted proxies) show their entries as chips: Enter adds one, × removes it. Headers of webhooks and routes are rows of name and value. Without JavaScript these are plain text fields with one entry per line, the server reads the same text either way.
 
 Every save is checked, applied at once and logged. If the configuration changed in the meantime (another tab or an
 edit of the file), the save is refused and the page asks to reload. As long as only the password protects the admin

@@ -509,3 +509,21 @@ input[type=file]::file-selector-button {
 input[type=file]::file-selector-button:hover { background: var(--surface-2); }
 .stat .note { color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 4px; }
 .copy-label { margin: 12px 0 4px; font-weight: 550; font-size: 14px; }
+/* The admin's own address in lists, accent and not a status color */
+.pill.me { margin-left: 6px; background: var(--accent-soft); color: var(--accent); }
+
+/* List editors of app.js over a text area: chips for entries, rows for headers */
+.list-editor { display: grid; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips:empty { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 4px 3px 10px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); font-family: var(--mono); font-size: 13px; }
+.chip > span { overflow-wrap: anywhere; }
+.chip-remove { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.chip-remove:hover { background: var(--error-soft); color: var(--error); }
+.kv-rows { display: grid; gap: 6px; }
+.kv-rows:empty { display: none; }
+.kv-row { display: flex; gap: 6px; align-items: center; }
+.kv-row select { width: auto; flex: 0 0 auto; }
+.kv-row input { flex: 1 1 0; min-width: 0; }
+.list-add { display: flex; gap: 6px; align-items: center; }
+.list-add input { flex: 1 1 auto; }

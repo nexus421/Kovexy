@@ -149,7 +149,7 @@ private suspend fun ApplicationCall.webhookForm(kovexy: Kovexy, name: String?, h
                     textField("URL", "url", hook.url, placeholder = "https://knot.example.com/hook", help = "webhook.url")
                 }
                 textAreaField("Headers", "headers", hook.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }, rows = 2, help = "webhook.headers",
-                    hint = t("One per line, Name: value. Without Content-Type Kovexy sends application/json."))
+                    hint = t("One per line, Name: value. Without Content-Type Kovexy sends application/json."), editor = ListEditor.HEADERS)
                 textAreaField("Template", "template", hook.template, rows = 4, required = true,
                     hint = t("Placeholders: {{event}}, {{subject}}, {{body}}, {{time}}, {{domain}}. Values are escaped for JSON strings."))
                 fieldSet {

@@ -238,7 +238,7 @@ private suspend fun ApplicationCall.domainForm(kovexy: Kovexy, index: Int?, doma
         card("Domain") {
             form(action = if (index == null) "/domains/new" else "/domains/$index", method = FormMethod.post, classes = "form") {
                 versionField(version)
-                textAreaField("Domain names", "names", domain.names.joinToString("\n"), rows = 3, hint = t("One per line, exact names like example.com and www.example.com. No wildcards."), required = true)
+                textAreaField("Domain names", "names", domain.names.joinToString("\n"), rows = 3, hint = t("One per line, exact names like example.com and www.example.com. No wildcards."), required = true, editor = ListEditor.ENTRIES)
                 checkField("Enabled", "enabled", domain.enabled, help = "domain.enabled")
                 checkField("Write requests to the access log", "accessLog", domain.accessLog)
                 checkField("Use for DynDNS", "dyndns", domain.dyndns, hint = "answers only /nic/update, no routes", help = "domain.dyndns")
@@ -413,8 +413,8 @@ private suspend fun ApplicationCall.routeForm(kovexy: Kovexy, domain: Int, index
                 }
                 val headerCount = form.requestHeaders.lines().count { it.isNotBlank() } + form.responseHeaders.lines().count { it.isNotBlank() }
                 fold("Headers", if (headerCount == 0) "none" else t("{0} rules", headerCount), open = headerCount > 0 || problems.isNotEmpty()) {
-                    textAreaField("Request headers to the backend", "requestHeaders", form.requestHeaders, rows = 3, hint = t("One per line: set Name: value, add Name: value, remove Name"))
-                    textAreaField("Response headers to the visitor", "responseHeaders", form.responseHeaders, rows = 4, hint = t("Same format. Remove only works for backend answers."))
+                    textAreaField("Request headers to the backend", "requestHeaders", form.requestHeaders, rows = 3, hint = t("One per line: set Name: value, add Name: value, remove Name"), editor = ListEditor.HEADER_RULES)
+                    textAreaField("Response headers to the visitor", "responseHeaders", form.responseHeaders, rows = 4, hint = t("Same format. Remove only works for backend answers."), editor = ListEditor.HEADER_RULES)
                 }
                 div("btn-row sticky-save") {
                     submit("Save route", name = "action", value = "save")

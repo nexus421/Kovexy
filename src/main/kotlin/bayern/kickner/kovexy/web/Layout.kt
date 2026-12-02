@@ -358,8 +358,17 @@ fun FlowContent.passwordField(label: String, name: String, autocomplete: String,
     if (hint != null) span("hint") { +t(hint) }
 }
 
-/** A labeled multi-line input. */
-fun FlowContent.textAreaField(label: String, name: String, value: String = "", rows: Int = 4, hint: String? = null, required: Boolean = false, help: String? = null) =
+/** A labeled multi-line input. [editor] lets app.js show the lines as chips or rows, the posted text stays the same. */
+fun FlowContent.textAreaField(
+    label: String,
+    name: String,
+    value: String = "",
+    rows: Int = 4,
+    hint: String? = null,
+    required: Boolean = false,
+    help: String? = null,
+    editor: ListEditor? = null,
+) =
     label("field") {
         span { labelWithHelp(label, help ?: name) }
         textArea(rows = rows.toString()) {
@@ -368,10 +377,35 @@ fun FlowContent.textAreaField(label: String, name: String, value: String = "", r
             attributes["aria-label"] = t(label)
             attributes["spellcheck"] = "false"
             attributes["autocomplete"] = "off"
+            if (editor != null) {
+                // app.js builds the editor and writes the lines back into this field, the server sees the same text
+                attributes["data-list"] = editor.mode
+                attributes["data-add"] = t("Add")
+                attributes["data-remove"] = t("Remove")
+                attributes["data-entry"] = t("New entry, Enter adds it")
+                attributes["data-name"] = t("Name")
+                attributes["data-value"] = t("Value")
+            }
             +value
         }
         if (hint != null) span("hint") { +t(hint) }
     }
+
+/**
+ * How app.js edits the lines of a [textAreaField], without JavaScript it stays a plain text field.
+ *
+ * @property mode Value of `data-list`.
+ */
+enum class ListEditor(val mode: String) {
+    /** One entry per line as removable chips, Enter adds one. */
+    ENTRIES("entries"),
+
+    /** `Name: value` lines as rows of name and value. */
+    HEADERS("headers"),
+
+    /** `set Name: value`, `add Name: value` and `remove Name` lines as rows with an action. */
+    HEADER_RULES("header-rules"),
+}
 
 /** A checkbox with its label text. */
 fun FlowContent.checkField(label: String, name: String, checked: Boolean, hint: String? = null, help: String? = null) = label("check") {

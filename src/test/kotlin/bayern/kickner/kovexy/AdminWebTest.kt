@@ -142,6 +142,18 @@ class AdminWebTest {
         assertTrue(harness.store.backupDir.listFiles()!!.isNotEmpty(), "Every save keeps a copy of the previous file")
     }
 
+    /** The OIDC provider section folds away once it is set up, it is opened only while missing. */
+    @Test
+    fun oidcSectionFoldsAwayWhenSetUp(): Unit = runBlocking {
+        val cookie = login()
+        val fold = Regex("<details class=\"fold\"( open=\"open\")?><summary class=\"fold-title\"><span class=\"fold-name\">OIDC provider")
+        assertEquals(" open=\"open\"", fold.find(get("/settings", cookie).text)?.groupValues?.get(1), "Open while not set up")
+        harness.kovexy.configStore.update { it.copy(admin = it.admin.copy(oidc = bayern.kickner.kovexy.config.OidcConfig("https://id.example.com", "kovexy", "secret"))) }
+        val page = get("/settings", cookie).text
+        assertEquals("", fold.find(page)?.groupValues?.get(1), "Folded once set up")
+        assertTrue("id.example.com</span>" in page, "The folded section names the provider")
+    }
+
     /** The CA select picks Let's Encrypt or its test servers, a CA set in kovexy.json is only shown and kept. */
     @Test
     fun acmeCaSelectKeepsOwnCa(): Unit = runBlocking {

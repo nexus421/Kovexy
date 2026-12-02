@@ -6,7 +6,11 @@ import bayern.kickner.kovexy.Kovexy
 import bayern.kickner.kovexy.auth.RECOMMENDED_PASSWORD_LENGTH
 import bayern.kickner.kovexy.auth.hashBcrypt
 import bayern.kickner.kovexy.config.AccessProfile
+import bayern.kickner.kovexy.access.matchAiBot
 import bayern.kickner.kovexy.access.shippedAiBotNames
+import bayern.kickner.kovexy.stats.TOP_KEY_NO_USER_AGENT
+import bayern.kickner.kovexy.stats.TopKind
+import bayern.kickner.kovexy.stats.topLists
 import bayern.kickner.kovexy.config.AiCrawlersConfig
 import bayern.kickner.kovexy.config.BasicAuthConfig
 import bayern.kickner.kovexy.config.BasicAuthException
@@ -56,8 +60,12 @@ import kotlinx.html.thead
 import kotlinx.html.tr
 import java.util.Locale
 
-/** Empty Basic Auth rows below the existing users. */
-private const val EMPTY_USER_ROWS = 2
+/**
+ * Empty Basic Auth rows below the existing users. One: after saving a new empty row shows up for the next user. A
+ * button that adds rows without saving would show the form again without the passwords typed so far, they are never
+ * sent back to the browser.
+ */
+private const val EMPTY_USER_ROWS = 1
 
 /** HTTP methods offered as checkboxes. */
 private val METHODS = listOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
@@ -183,8 +191,9 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
             form(action = "/access/ai-crawlers", method = FormMethod.post, classes = "form") {
                 versionField(version)
                 div("grid-2") {
-                    textAreaField("Also block", "add", config.aiCrawlers.add.joinToString("\n"), rows = 4, hint = t("One user agent part per line, e.g. MyScraper"))
-                    textAreaField("Do not block", "ignore", config.aiCrawlers.ignore.joinToString("\n"), rows = 4, hint = t("Names from the list below, one per line"))
+                    textAreaField("Also block", "add", config.aiCrawlers.add.joinToString("\n"), rows = 4,
+                        hint = t("One part per line, e.g. MyScraper. It does not have to be the whole user agent: every user agent that contains the part is blocked, upper or lower case does not matter."), editor = ListEditor.ENTRIES)
+                    textAreaField("Do not block", "ignore", config.aiCrawlers.ignore.joinToString("\n"), rows = 4, hint = t("Names from the list below, one per line"), editor = ListEditor.ENTRIES)
                 }
                 div("btn-row") { submit("Save AI crawler list") }
             }
@@ -198,6 +207,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
                     }
                 }
             }
+            frequentUserAgents(kovexy)
         }
     }
 }
@@ -357,12 +367,12 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                 }
                 fold("Block list", (profile.denyIps.size + profile.denyCountries.size).let(::entriesState), open = problems.isNotEmpty()) {
                     p("muted small") { +t("Matching visitors get 403. Countries only count when the country of the IP is known.") }
-                    textAreaField("IPs and ranges", "denyIps", profile.denyIps.joinToString("\n"), rows = 2, hint = t("One per line, e.g. 203.0.113.7 or 198.51.100.0/24"))
+                    textAreaField("IPs and ranges", "denyIps", profile.denyIps.joinToString("\n"), rows = 2, hint = t("One per line, e.g. 203.0.113.7 or 198.51.100.0/24"), editor = ListEditor.ENTRIES)
                     countrySelect("Countries", "denyCountries", profile.denyCountries)
                 }
                 fold("Allow list", (profile.allowIps.size + profile.allowCountries.size).let(::entriesState), open = problems.isNotEmpty()) {
                     p("muted small") { +t("If one of the lists is filled, only matching visitors get in. An IP whose country is unknown does not get in.") }
-                    textAreaField("IPs and ranges", "allowIps", profile.allowIps.joinToString("\n"), rows = 2)
+                    textAreaField("IPs and ranges", "allowIps", profile.allowIps.joinToString("\n"), rows = 2, editor = ListEditor.ENTRIES)
                     countrySelect("Countries", "allowCountries", profile.allowCountries)
                     checkField("Always allow private and loopback addresses", "allowLocal", profile.allowLocal)
                 }
@@ -376,7 +386,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                 fold("Trap paths", if (profile.trapPaths.enabled) "on" else "off", open = problems.isNotEmpty()) {
                     checkField("Ban whoever calls a trap path", "trapsEnabled", profile.trapPaths.enabled, "the ban counts for all domains")
                     textAreaField("Paths", "trapPaths", profile.trapPaths.paths.joinToString("\n"), rows = 5,
-                        hint = t("Path prefixes, one per line. A route with match exact for exactly that path still works. Default: {0} typical scanner targets.", DEFAULT_TRAP_PATHS.size))
+                        hint = t("Path prefixes, one per line. A route with match exact for exactly that path still works. Default: {0} typical scanner targets.", DEFAULT_TRAP_PATHS.size), editor = ListEditor.ENTRIES)
                     textField("Ban duration", "banDuration", profile.trapPaths.banDuration.toString())
                 }
                 fold("Rate limit", profile.rateLimit?.let { t("{0} per second", it.requestsPerSecond) } ?: "off", open = problems.isNotEmpty()) {
@@ -433,7 +443,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                     textField("Valid for", "captchaDuration", (captcha?.sessionDuration ?: CaptchaConfig().sessionDuration).toString(), required = false,
                         hint = t("Then the visitor is asked again. Solved captchas live in memory, a restart asks once more."))
                     textAreaField("Only these paths", "captchaPaths", captcha?.protectedPaths.orEmpty().joinToString("\n"), rows = 2,
-                        hint = t("Path prefixes, one per line. Empty protects the whole domain."))
+                        hint = t("Path prefixes, one per line. Empty protects the whole domain."), editor = ListEditor.ENTRIES)
                     textAreaField("Exceptions", "captchaExceptions", exceptionsText(captcha?.exceptions.orEmpty()), rows = 2,
                         hint = t("No captcha for: path /api or cidr 192.168.1.0/24, one per line."))
                     div("grid-2") {
@@ -495,4 +505,32 @@ private fun entriesState(count: Int): String = when (count) {
     0 -> "empty"
     1 -> t("1 entry")
     else -> t("{0} entries", count)
+}
+
+/** User agents in the list of the most frequent ones, enough to spot a strange one. */
+private const val FREQUENT_USER_AGENTS = 20
+
+/** Days the list of the most frequent user agents covers. */
+private const val FREQUENT_USER_AGENT_DAYS = 7
+
+/**
+ * The most frequent user agents of the last days over all domains, from the statistics. Each one can be copied, the
+ * part worth blocking goes into "Also block" by hand. A user agent the current list blocks already is marked.
+ */
+private fun FlowContent.frequentUserAgents(kovexy: Kovexy) {
+    val now = kovexy.clock()
+    val from = kovexy.accessLog.dayStart(now - (FREQUENT_USER_AGENT_DAYS - 1) * 86_400_000L)
+    val agents = kovexy.storage.topLists(from, null, FREQUENT_USER_AGENTS)[TopKind.USER_AGENT].orEmpty().filter { it.first != TOP_KEY_NO_USER_AGENT }
+    details("gap-top") {
+        summary { +t("Most frequent user agents, last {0} days ({1})", FREQUENT_USER_AGENT_DAYS, agents.size) }
+        p("muted small") { +t("Copy a user agent and put the part that names the client, for example the bot name, into Also block.") }
+        if (agents.isEmpty()) p("muted") { +t("None.") }
+        else agents.forEach { (agent, count) ->
+            p("copy-label") {
+                +t("{0} requests", count)
+                matchAiBot(agent, kovexy.config.aiCrawlers)?.let { pill("warn", t("blocked as {0}", it)) }
+            }
+            copyBlock(agent)
+        }
+    }
 }

@@ -255,8 +255,10 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                         }
                         p("muted small") { +t("OIDC needs the public URL below. In an emergency the command line switches back: java -jar kovexy.jar login-mode=password") }
                     }
-                    div("oidc-fields") { fieldSet {
-                        legend { +t("OIDC provider") }
+                    // Set up once and rarely touched again: folded away while it is complete, open while it is not set up or after a
+                    // refused save of this form
+                    val oidcState = oidc?.issuer?.let { runCatching { java.net.URI(it).host }.getOrNull() ?: it } ?: "not set up"
+                    div("oidc-fields") { fold("OIDC provider", oidcState, open = oidc == null || (problems.isNotEmpty() && form?.contains("issuer") == true)) {
                         textField("Issuer", "issuer", v("issuer", oidc?.issuer.orEmpty()), required = false, placeholder = "https://id.example.com",
                             hint = t("Exactly as the provider reports it. Callback URL to register: {0}/auth/callback", config.admin.publicUrl.ifEmpty { "<public URL>" }))
                         div("grid-2") {
@@ -271,7 +273,7 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                             }
                         }
                         textAreaField("Allowed subjects", "allowedSubjects", v("allowedSubjects", oidc?.allowedSubjects.orEmpty().joinToString("\n")), rows = 2,
-                            hint = t("sub claims that may log in, one per line. Empty: everybody the provider lets through, then restrict the client to a group at the provider."))
+                            hint = t("sub claims that may log in, one per line. Empty: everybody the provider lets through, then restrict the client to a group at the provider."), editor = ListEditor.ENTRIES)
                         textField("Scopes", "scopes", v("scopes", (oidc?.scopes ?: listOf("openid", "profile")).joinToString(" ")), required = false)
                         checkField("Ask for a fresh sign in every time", "forceReauth", c("forceReauth", "issuer", oidc?.forceReauth ?: true))
                     } }
@@ -323,7 +325,7 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                 }
                 fold("Proxy and limits", state = null, open = problems.isNotEmpty()) {
                     textAreaField("Trusted proxies", "trustedProxies", v("trustedProxies", config.trustedProxies.joinToString("\n")), rows = 2,
-                        hint = t("IPs or ranges like 192.168.1.0/24 whose X-Forwarded-For is believed. Usually empty."))
+                        hint = t("IPs or ranges like 192.168.1.0/24 whose X-Forwarded-For is believed. Usually empty."), editor = ListEditor.ENTRIES)
                     div("grid-2") {
                         textField("Backend connect timeout", "backendConnectTimeout", v("backendConnectTimeout", config.limits.backendConnectTimeout.toString()))
                         textField("Backend keep-alive", "backendKeepAlive", v("backendKeepAlive", config.limits.backendKeepAlive.toString()))

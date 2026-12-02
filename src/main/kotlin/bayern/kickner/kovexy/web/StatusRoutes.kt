@@ -4,6 +4,7 @@ import bayern.kickner.kovexy.i18n.t
 import bayern.kickner.kovexy.Kovexy
 import bayern.kickner.kovexy.formatTimestamp
 import bayern.kickner.kovexy.access.BlockKind
+import bayern.kickner.kovexy.audit.SecurityEventType
 import bayern.kickner.kovexy.stats.AccessLogTable
 import bayern.kickner.kovexy.stats.TopKind
 import bayern.kickner.kovexy.stats.topLists
@@ -151,7 +152,11 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
             tbody {
                 reasons.forEach { (key, count) ->
                     tr {
-                        td("top-key") { +blockLabel(key) }
+                        td("top-key") {
+                            // Who it was (address, domain, path) is in the security events of the same kind
+                            val events = securityEventsOf(key)
+                            if (events == null) +blockLabel(key) else a(href = "/security?type=${events.name}") { +blockLabel(key) }
+                        }
                         td("num") { +count.toString() }
                     }
                 }
@@ -217,3 +222,12 @@ fun domainLabel(key: String): String = if (key == FALLBACK_KEY) t("Fallback") el
 
 /** Encodes a name for a URL path segment. */
 fun urlPart(name: String): String = java.net.URLEncoder.encode(name, Charsets.UTF_8).replace("+", "%20")
+
+/** The kind of security event Kovexy records for every request blocked as [blockKind], `null` if there is none. */
+private fun securityEventsOf(blockKind: String): SecurityEventType? = when (BlockKind.entries.firstOrNull { it.name == blockKind }) {
+    BlockKind.RATE_LIMIT -> SecurityEventType.RATE_LIMITED
+    BlockKind.EXPLOIT -> SecurityEventType.EXPLOIT_BLOCKED
+    BlockKind.AI_CRAWLER -> SecurityEventType.AI_BOT_BLOCKED
+    BlockKind.METHOD -> SecurityEventType.METHOD_DENIED
+    else -> null
+}

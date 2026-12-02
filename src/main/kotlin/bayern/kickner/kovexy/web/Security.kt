@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.web
 
+import bayern.kickner.kovexy.config.parseIpLiteral
 import bayern.kickner.kovexy.config.plainAddress
 import bayern.kickner.kovexy.proxy.ADMIN_RELAY_HEADER
 import bayern.kickner.kovexy.proxy.ADMIN_RELAY_SECRET
@@ -79,6 +80,16 @@ val ApplicationCall.adminClientIp: String
         if (relay.substringBefore(' ') != ADMIN_RELAY_SECRET) return peer
         return relay.substringAfter(' ', "").ifEmpty { peer }
     }
+
+/**
+ * The address of the admin who looks at the page, as bytes, to mark it in lists. `null` when it is loopback (an SSH
+ * tunnel): then every local process would look like the admin.
+ */
+val ApplicationCall.ownAddress: ByteArray?
+    get() = adminClientIp.takeIf { isLoopbackHost(it).not() }?.let(::parseIpLiteral)
+
+/** Whether [ip] is [own], the address of the admin who looks at the page. */
+fun isOwnAddress(own: ByteArray?, ip: String): Boolean = own != null && parseIpLiteral(ip)?.contentEquals(own) == true
 
 /**
  * Security checks before routing, for every admin request:

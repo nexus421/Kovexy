@@ -55,6 +55,7 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
         val domain = call.request.queryParameters["domain"]?.takeIf { it in domains }
         val (buckets, rows) = kovexy.loadRange(range, domain)
         val query = "range=${range.key}" + (domain?.let { "&domain=${urlPart(it)}" } ?: "")
+        val own = call.ownAddress
         call.page("Statistics", call.session, Nav.STATISTICS) {
             pageHeader("Statistics", t("Requests, status codes, traffic and response times. Hourly values are kept {0}, daily values forever.", kovexy.config.retention.hourlyStats))
             card {
@@ -133,7 +134,10 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
                             tbody {
                                 entries.forEach { (key, count) ->
                                     tr {
-                                        td("top-key") { +topKeyLabel(kind, key) }
+                                        td("top-key") {
+                                            +topKeyLabel(kind, key)
+                                            if (kind == TopKind.IP && isOwnAddress(own, key)) pill("me", "you")
+                                        }
                                         td("num") { +count.toString() }
                                     }
                                 }

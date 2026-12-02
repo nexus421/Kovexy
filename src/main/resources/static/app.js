@@ -75,6 +75,156 @@
     help.addEventListener('focusin', place);
   });
 
+  // List editors over a text area (<textarea data-list="entries|headers|header-rules">). The text area stays the form
+  // field: it is hidden and gets the lines back on every change, so the server reads the same text as without
+  // JavaScript. A text that does not parse keeps the plain text area, nothing typed is lost.
+  document.querySelectorAll('textarea[data-list]').forEach(function (area) {
+    const mode = area.dataset.list;
+    const text = function (key, fallback) { return area.dataset[key] || fallback; };
+    const lines = area.value.split('\n').map(function (line) { return line.trim(); }).filter(function (line) { return line !== ''; });
+    const actions = ['set', 'add', 'remove'];
+    function parse(line) {
+      if (mode === 'entries') return { value: line };
+      let action = null;
+      let rest = line;
+      if (mode === 'header-rules') {
+        action = line.split(/\s+/)[0].toLowerCase();
+        if (actions.indexOf(action) < 0) return null;
+        rest = line.substring(line.indexOf(' ') + 1).trim();
+        if (action === 'remove') return { action: action, name: rest, value: '' };
+      }
+      const colon = rest.indexOf(':');
+      if (colon <= 0) return null;
+      return { action: action, name: rest.substring(0, colon).trim(), value: rest.substring(colon + 1).trim() };
+    }
+    const items = lines.map(parse);
+    if (items.some(function (item) { return item === null; })) return;
+
+    const box = document.createElement('div');
+    box.className = 'list-editor';
+    const list = document.createElement('div');
+    list.className = mode === 'entries' ? 'chips' : 'kv-rows';
+    box.appendChild(list);
+
+    function write() {
+      area.value = Array.prototype.map.call(list.children, function (row) {
+        if (mode === 'entries') return row.dataset.value;
+        const name = row.querySelector('.kv-name').value.trim();
+        if (name === '') return '';
+        const action = row.querySelector('select') ? row.querySelector('select').value : null;
+        const value = row.querySelector('.kv-value').value.trim();
+        if (action === 'remove') return 'remove ' + name;
+        return (action ? action + ' ' : '') + name + ': ' + value;
+      }).filter(function (line) { return line !== ''; }).join('\n');
+    }
+    function removeButton(row) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'chip-remove';
+      button.textContent = '×';
+      button.setAttribute('aria-label', text('remove', 'Remove'));
+      button.addEventListener('click', function () { row.remove(); write(); });
+      return button;
+    }
+    function addChip(value) {
+      value = value.trim();
+      if (value === '') return;
+      const exists = Array.prototype.some.call(list.children, function (chip) { return chip.dataset.value === value; });
+      if (exists) return;
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.dataset.value = value;
+      const label = document.createElement('span');
+      label.textContent = value;
+      chip.appendChild(label);
+      chip.appendChild(removeButton(chip));
+      list.appendChild(chip);
+    }
+    function addRow(item) {
+      const row = document.createElement('div');
+      row.className = 'kv-row';
+      let select = null;
+      if (mode === 'header-rules') {
+        select = document.createElement('select');
+        actions.forEach(function (action) {
+          const option = document.createElement('option');
+          option.value = action;
+          option.textContent = action;
+          select.appendChild(option);
+        });
+        select.value = item.action || 'set';
+        row.appendChild(select);
+      }
+      const name = document.createElement('input');
+      name.type = 'text';
+      name.className = 'kv-name';
+      name.placeholder = text('name', 'Name');
+      name.setAttribute('aria-label', text('name', 'Name'));
+      name.value = item.name || '';
+      const value = document.createElement('input');
+      value.type = 'text';
+      value.className = 'kv-value';
+      value.placeholder = text('value', 'Value');
+      value.setAttribute('aria-label', text('value', 'Value'));
+      value.value = item.value || '';
+      [name, value].forEach(function (input) {
+        input.setAttribute('autocomplete', 'off');
+        input.setAttribute('spellcheck', 'false');
+        input.addEventListener('input', write);
+        // Enter must not save the whole form from a row
+        input.addEventListener('keydown', function (event) { if (event.key === 'Enter') event.preventDefault(); });
+      });
+      function showValue() { value.hidden = select !== null && select.value === 'remove'; }
+      if (select) select.addEventListener('change', function () { showValue(); write(); });
+      showValue();
+      row.appendChild(name);
+      row.appendChild(value);
+      row.appendChild(removeButton(row));
+      list.appendChild(row);
+      return name;
+    }
+
+    const add = document.createElement('div');
+    add.className = 'list-add';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn sm';
+    button.textContent = text('add', 'Add');
+    if (mode === 'entries') {
+      items.forEach(function (item) { addChip(item.value); });
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.placeholder = text('entry', 'New entry');
+      input.setAttribute('aria-label', area.getAttribute('aria-label') || '');
+      input.setAttribute('autocomplete', 'off');
+      input.setAttribute('spellcheck', 'false');
+      function take() {
+        // A pasted list adds one chip per line
+        input.value.split('\n').forEach(addChip);
+        input.value = '';
+        write();
+      }
+      input.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        take();
+      });
+      button.addEventListener('click', function () { take(); input.focus(); });
+      // Typed but not added yet still counts when the form is saved
+      if (area.form) area.form.addEventListener('submit', take);
+      add.appendChild(input);
+    } else {
+      items.forEach(addRow);
+      button.addEventListener('click', function () { addRow({}).focus(); });
+    }
+    add.appendChild(button);
+    box.appendChild(add);
+
+    area.required = false;
+    area.hidden = true;
+    area.parentNode.insertBefore(box, area.nextSibling);
+  });
+
   // Selects that submit their form on change: <select data-autosubmit>
   document.querySelectorAll('select[data-autosubmit]').forEach(function (select) {
     select.addEventListener('change', function () { if (select.form) select.form.requestSubmit(); });

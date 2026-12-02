@@ -23,7 +23,7 @@ country data refused on a wrong checksum. Phase 3: reCAPTCHA end to end against 
 answer, scope per profile and domain, cookie not forwarded), no captcha way past the exploit filter, the rate limit on
 `/.kovexy/`, forged identity headers dropped, no login paths of Kovexy on a domain, top lists with the space saving limit,
 percentiles, retention of top IPs, IPv6 peers without brackets. After the Phase 2 decisions: expired certificates of
-unused domains removed, Basic Auth passwords of any length with hint, AI crawler list changed live.
+unused domains removed, Basic Auth passwords of any length with hint, AI crawler list changed live, the own address marked, the frequent user agents, links from blocked kinds to security events.
 
 ### ACME with Pebble
 
