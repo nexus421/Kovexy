@@ -267,11 +267,11 @@ internal fun FlowContent.certificateTile(certs: List<CertState>, now: Long) {
 private const val ERROR_SHARE_RED_PERCENT = 1.0
 
 /** Server errors: green without any, yellow with some, red from [ERROR_SHARE_RED_PERCENT] of the requests. */
-internal fun FlowContent.errorTile(errors: Long, requests: Long, label: String = "Server errors today (5xx)") {
+internal fun FlowContent.errorTile(errors: Long, requests: Long, label: String = "Server errors today (5xx)", href: String = "/access-log?status=5") {
     val (level, note) = when {
         errors == 0L -> StatLevel.OK to t("No server errors.")
         requests > 0 && errors * 100.0 / requests >= ERROR_SHARE_RED_PERCENT -> StatLevel.ERROR to t("{0} of {1} requests", errors, requests)
         else -> StatLevel.WARN to t("{0} of {1} requests", errors, requests)
     }
-    stat(errors.toString(), label, "/access-log?status=5", note, level)
+    stat(errors.toString(), label, href, note, level)
 }

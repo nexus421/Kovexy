@@ -98,7 +98,8 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
             div("stats-grid four gap-top") {
                 stat(requests.toString(), "Requests", note = "Every request Kovexy answered.")
                 stat(totals.sumOf { it.blocked }.toString(), "Blocked", note = "Stopped by an access profile or a ban.")
-                errorTile(totals.sumOf { it.status5xx }, requests, "Server errors (5xx)")
+                // The access log with the same domain, it has no time range
+                errorTile(totals.sumOf { it.status5xx }, requests, "Server errors (5xx)", "/access-log?status=5" + (domain?.let { "&domain=${urlPart(it)}" } ?: ""))
                 stat(formatLatencyBound(histogramQuantile(histogram, 0.5)), "Median", note = "Half of the requests were faster.")
             }
             div("gap-top") {

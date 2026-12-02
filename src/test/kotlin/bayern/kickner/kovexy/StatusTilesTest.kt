@@ -44,6 +44,26 @@ class StatusTilesTest {
         }
     }
 
+    /** The server error tile of the statistics keeps the domain filter when it leads to the access log. */
+    @Test
+    fun statisticsErrorTileKeepsTheDomain(): Unit = runBlocking {
+        Harness(
+            """{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
+                "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""",
+        ).use { h ->
+            repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+            h.https("a.test", "/")
+            repeat(50) { if (h.kovexy.accessLog.latest().isEmpty()) delay(100) }
+            val host = "127.0.0.1:${h.adminPort}"
+            val cookie = rawRequest(
+                h.adminPort, host, "/login", method = "POST", body = "password=${URLEncoder.encode(password, Charsets.UTF_8)}".toByteArray(),
+                headers = listOf("Content-Type" to "application/x-www-form-urlencoded", "Origin" to "http://$host"),
+            ).headerAll("Set-Cookie").first { it.startsWith("__Host-kovexy-session=") }.substringBefore(';')
+            val page = rawRequest(h.adminPort, host, "/statistics?domain=a.test", headers = listOf("Cookie" to cookie)).text
+            assertTrue("href=\"/access-log?status=5&amp;domain=a.test\"" in page, "Filtered like the statistics")
+        }
+    }
+
     @Test
     fun everythingFineIsGreen(): Unit = runBlocking {
         TestBackend().use { backend ->

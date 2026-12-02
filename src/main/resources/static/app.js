@@ -199,11 +199,19 @@
       input.setAttribute('autocomplete', 'off');
       input.setAttribute('spellcheck', 'false');
       function take() {
-        // A pasted list adds one chip per line
-        input.value.split('\n').forEach(addChip);
+        addChip(input.value);
         input.value = '';
         write();
       }
+      // A text field drops the line breaks of pasted text, a pasted list would become one glued entry. So a paste with
+      // several lines adds one chip per line instead.
+      input.addEventListener('paste', function (event) {
+        const pasted = event.clipboardData ? event.clipboardData.getData('text') : '';
+        if (pasted.indexOf('\n') < 0) return;
+        event.preventDefault();
+        pasted.split(/\r?\n/).forEach(addChip);
+        write();
+      });
       input.addEventListener('keydown', function (event) {
         if (event.key !== 'Enter') return;
         event.preventDefault();

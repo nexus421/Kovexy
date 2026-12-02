@@ -141,6 +141,27 @@ class AccessUnitTest {
         dir.deleteRecursively()
     }
 
+    /** Data gone or unreadable at the start: checked at once, the last check on disk does not delay it a week. */
+    @Test
+    fun missingCountryDataIsFetchedAtTheStart() {
+        val dir = Files.createTempDirectory("kovexy-geo").toFile()
+        val files = mapOf("user-country-ipv4.csv" to "5.0.0.0,5.255.255.255,DE\n", "user-country-ipv6.csv" to "2001:db8::,2001:db8::ffff,NL\n")
+        val fetch = { url: String, target: java.io.File ->
+            val name = url.substringAfterLast('/')
+            if (name.endsWith(".sha256")) target.writeText(sha256(files.getValue(name.removeSuffix(".sha256")).toByteArray())) else target.writeText(files.getValue(name))
+            200
+        }
+        var now = 1_000_000_000_000L
+        Geo(dir, fetch = fetch, clock = { now }).round()
+        // The files are deleted, the last check is one day old
+        dir.listFiles()!!.filter { it.name.endsWith(".csv") || it.name.endsWith(".csv.sha256") }.forEach { it.delete() }
+        now += 86_400_000L
+        val restarted = Geo(dir, fetch = fetch, clock = { now })
+        restarted.round()
+        assertTrue(restarted.loaded, "Downloaded again at once")
+        dir.deleteRecursively()
+    }
+
     /** Weekly with jitter, a restart does not check again, "Update now" checks at once. */
     @Test
     fun countryDataIsCheckedWeeklyAcrossRestarts() {

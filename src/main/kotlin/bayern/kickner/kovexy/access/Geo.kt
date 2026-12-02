@@ -293,13 +293,18 @@ class Geo(
     /** Unix milliseconds of the next planned check, `null` before the first round. */
     val nextCheckAt: Long? get() = nextCheck
 
-    /** One round: load from disk, check GitHub when due or asked for. Public for tests. */
+    /**
+     * One round: load from disk, check GitHub when due or asked for. Public for tests. Without data on disk (deleted or
+     * unreadable) the first round checks at once, the stored last check would otherwise delay it up to a week, a failed
+     * check is then repeated after [GEO_RETRY_INTERVAL].
+     */
     fun round() {
         loadStored()
         val now = clock()
         val next = nextCheck ?: storedLastCheck()?.let { it + plannedWait() } ?: now
         nextCheck = next
-        if (forced || now >= next) {
+        val missingAtStart = database == null && lastCheck == null
+        if (forced || now >= next || missingAtStart) {
             forced = false
             update(now)
         }
