@@ -86,6 +86,12 @@ fun Route.accessRoutes(kovexy: Kovexy) {
         call.accessPage(kovexy, problems, params["version"])
     }
 
+    // Checks the country data against GitHub at once, in the background, the result shows on the page
+    post("/access/geo-check") {
+        kovexy.geo.checkNow()
+        call.respondRedirect("/access?done=geo-check-started")
+    }
+
     get("/access/new") { call.profileForm(kovexy, null, AccessProfile(""), emptyList(), null) }
     post("/access/new") {
         val params = call.receiveForm()
@@ -160,10 +166,14 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
         }
         card("Country data", "gap-top") {
             when {
-                geo.loaded -> p { +t("{0} IP ranges loaded, data from {1}. Checked daily against sapics/ip-location-db (user-country, PDDL).", geo.rows, geo.updatedAt?.let(::formatTimestamp) ?: "-") }
+                geo.loaded -> p { +t("{0} IP ranges loaded, data from {1}. Checked weekly against sapics/ip-location-db (user-country, PDDL).", geo.rows, geo.updatedAt?.let(::formatTimestamp) ?: "-") }
                 else -> notice("warn", t("No country data is loaded: blocked countries block nobody, allowed countries let nobody in. {0}", geo.lastError ?: "The download is running."))
             }
             geo.lastError?.takeIf { geo.loaded }?.let { p("muted small") { +t("Last check failed: {0}. The old data stays in use.", it) } }
+            p("muted small") {
+                +t("Last check: {0}. Next check: {1}.", geo.lastCheck?.let(::formatTimestamp) ?: t("none yet"), geo.nextCheck?.let(::formatTimestamp) ?: t("soon"))
+            }
+            postButton("/access/geo-check", "Update now", "sm")
         }
         card("AI crawlers", "gap-top") {
             val shipped = shippedAiBotNames

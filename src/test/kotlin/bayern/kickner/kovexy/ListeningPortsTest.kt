@@ -1,7 +1,6 @@
 package bayern.kickner.kovexy
 
 import bayern.kickner.kovexy.config.BackendConfig
-import bayern.kickner.kovexy.config.BackendServerConfig
 import bayern.kickner.kovexy.host.ListeningSocket
 import bayern.kickner.kovexy.host.PortRow
 import bayern.kickner.kovexy.host.parseProcNetTcp
@@ -46,7 +45,7 @@ class ListeningPortsTest {
     fun rowsHideOwnPortsAndSshMergeAnyAddressesAndMarkUsedPorts(): Unit {
         val sockets = parseProcNetTcp(tcp) + parseProcNetTcp(tcp6) +
             listOf(ListeningSocket("0.0.0.0", 443, 0), ListeningSocket("::", 9000, 0), ListeningSocket("0.0.0.0", 9000, 0))
-        val backends = listOf(BackendConfig("app", listOf(BackendServerConfig("localhost:8080"))))
+        val backends = listOf(BackendConfig("app", "localhost:8080"))
         val rows = portRows(sockets, hidden = setOf(22, 443), backends = backends, users = mapOf(1000 to "marvin"))
         assertEquals(
             listOf(

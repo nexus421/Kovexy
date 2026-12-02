@@ -73,8 +73,8 @@ private val HELP: Map<String, HelpText> = mapOf(
         "Empty if visitors reach Kovexy directly.",
     ),
     "backendConnectTimeout" to HelpText(
-        "How long Kovexy waits to connect to a backend server.",
-        "A longer time makes visitors wait longer when a server is down.",
+        "How long Kovexy waits to connect to a backend.",
+        "A longer time makes visitors wait longer when a backend is down.",
         "3s.",
     ),
     "backendKeepAlive" to HelpText(
@@ -83,7 +83,7 @@ private val HELP: Map<String, HelpText> = mapOf(
         "2m, and below the keep-alive time of your backend.",
     ),
     "backendResponseTimeout" to HelpText(
-        "How long a backend server may take to start its answer after it received the request. Then the visitor gets 504. Downloads, server-sent events and WebSockets that already run are never cut.",
+        "How long a backend may take to start its answer after it received the request. Then the visitor gets 504. Downloads, server-sent events and WebSockets that already run are never cut.",
         "A backend that hangs holds the visitor and a connection until this time is over. Too short a time cuts slow but working requests, for example long polling or large exports.",
         "10m. Raise it for a service that computes longer. 0s turns it off.",
     ),
@@ -124,7 +124,7 @@ private val HELP: Map<String, HelpText> = mapOf(
         "As short as you need.",
     ),
     "retentionHourly" to HelpText(
-        "How long the hourly statistics are kept. They feed the charts for 24 hours and 7 days. Daily statistics are kept forever.",
+        "How long the hourly statistics are kept. They feed the charts for 24 hours and 7 days and the median and percentiles of the response time, those reach back only this far. Daily statistics are kept forever.",
     ),
     "retentionAudit" to HelpText("How long the audit log of changes is kept."),
     "retentionSecurity" to HelpText("How long security events like bans, blocks and failed logins are kept."),
@@ -224,24 +224,23 @@ private val HELP: Map<String, HelpText> = mapOf(
     ),
     // Backends
     "backend.name" to HelpText("The name routes and the fallback use for this backend.", "Renaming updates every place that uses it."),
-    "servers" to HelpText(
-        "The servers behind this backend. Kovexy spreads requests over them.",
-        "Weight sets the share of requests, 0 makes a backup server that only gets requests when no other server is up. Max connections limits the requests a server handles at once, more wait, 0 is unlimited. HTTPS makes Kovexy speak TLS to the server. Any certificate accepts every certificate, for example a self-signed one, and turns the certificate check off.",
-        "Use Any certificate only for servers on a network you trust.",
+    "backend.address" to HelpText(
+        "Where the backend listens, as host:port, an IPv6 address in brackets.",
+        "When you add a backend, Kovexy lists the ports in use on this machine below the form, Take fills one in.",
     ),
-    "sticky" to HelpText(
-        "Sends a visitor to the same server again, using a cookie.",
-        "Useful for apps that keep the session in the memory of one server. If that server is down, the visitor gets another one.",
-        "Off, unless the app needs it.",
+    "backend.tls" to HelpText("Kovexy speaks HTTPS to the backend.", recommended = "Off for an app on the same host, it gets plain HTTP."),
+    "backend.skipCertVerify" to HelpText(
+        "Accepts every certificate of the backend, for example a self-signed one. This turns the certificate check off.",
+        recommended = "Only for a backend on a network you trust.",
     ),
     "healthPath" to HelpText(
-        "A path Kovexy requests from every server regularly.",
-        "Without a path servers are only checked passively: a connection error marks a server down and it is tried again every 30 seconds. With a path Kovexy also notices a server that answers wrongly.",
+        "A path Kovexy requests from the backend regularly.",
+        "Without a path the backend is only checked passively: a connection error marks it down and it is tried again every 30 seconds. With a path Kovexy also notices a backend that answers wrongly. Requests go to the backend either way, the state shows on the status page and goes out as webhook.",
         "The health page of your app, if it has one.",
     ),
-    "expectStatus" to HelpText("The status code a healthy server answers with.", recommended = "200."),
-    "interval" to HelpText("How often the servers are checked.", recommended = "30s."),
-    "timeout" to HelpText("How long a check may take before the server counts as down.", recommended = "5s."),
+    "expectStatus" to HelpText("The status code a healthy backend answers with.", recommended = "200."),
+    "interval" to HelpText("How often the backend is checked.", recommended = "30s."),
+    "timeout" to HelpText("How long a check may take before the backend counts as down.", recommended = "5s."),
     // Fallback
     "fallback.type" to HelpText(
         "What visitors get when they ask for a name that no domain serves: static files, a backend, a redirect, a 404 page or an empty answer that closes the connection.",
@@ -338,13 +337,12 @@ private val HELP: Map<String, HelpText> = mapOf(
     "recaptchaVersion" to HelpText("v2 shows a checkbox. v3 is invisible and rates every visitor with a score."),
     "recaptchaScore" to HelpText("The lowest v3 score that passes, from 0 to 1.", recommended = "0.5, as Google suggests."),
     // Certificates
-    "staging" to HelpText(
-        "Uses the test servers of Let's Encrypt.",
-        "Their certificates are not trusted by browsers, but the rate limits are generous.",
-        "Only while you test a setup.",
+    "acme.ca" to HelpText(
+        "Where the certificates come from. Let's Encrypt is free and trusted by every browser.",
+        "Let's Encrypt (test) uses its test servers: browsers do not trust these certificates, but the rate limits are generous. Switching back renews every certificate at once. Another CA without external account binding can be set as acme.directory in kovexy.json.",
+        "Let's Encrypt. The test servers only while you test a setup.",
     ),
     "email" to HelpText("An optional contact address for the certificate authority.", "Let's Encrypt can warn you there about certificates that are about to expire."),
-    "acme.directory" to HelpText("The ACME directory URL. Empty means Let's Encrypt production."),
     // Webhooks
     "webhook.name" to HelpText("A name to tell your webhooks apart."),
     "webhook.url" to HelpText("The address Kovexy sends the POST request to."),

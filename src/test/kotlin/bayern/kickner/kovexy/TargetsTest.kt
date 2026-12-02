@@ -9,86 +9,49 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Load balancing, health checks, static files and the fallback. */
+/** Backends with their health checks, static files and the fallback. */
 class TargetsTest {
 
     private fun domain(target: String, domain: String = "a.test") =
         """{ "names": ["$domain"], "routes": [ { "path": "/", "target": $target } ] }"""
 
     @Test
-    fun weightedBackupAndPassiveHealth(): Unit = runBlocking {
-        val one = TestBackend(name = "one")
-        val two = TestBackend(name = "two")
-        val backupPort = freePort()
-        val backup = TestBackend(backupPort, name = "backup")
-        val config = """
-            { "admin": { "port": ADMIN_PORT },
-              "backends": [ { "name": "app", "servers": [
-                { "address": "127.0.0.1:${one.port}", "weight": 3 },
-                { "address": "127.0.0.1:${two.port}", "weight": 1 },
-                { "address": "127.0.0.1:$backupPort", "weight": 0 } ] } ],
-              "domains": [ ${domain("""{ "type": "backend", "backend": "app" }""")} ] }
-        """.trimIndent()
-        Harness(config).use { h ->
-            val counts = (1..200).map { h.https("a.test", "/x").header("X-Backend") }.groupingBy { it }.eachCount()
-            assertEquals(null, counts["backup"], "A backup server gets nothing while others are up")
-            assertTrue((counts["one"] ?: 0) > (counts["two"] ?: 0) * 2, "Weight 3 to 1: $counts")
-
-            // Both weighted servers fail: the first failed request marks them down, then the backup answers
-            one.close()
-            two.close()
-            repeat(6) { runCatching { h.https("a.test", "/x") } }
-            assertEquals("backup", h.https("a.test", "/x").header("X-Backend"))
-            val states = h.kovexy.backends.group("app")!!.servers.associate { it.address.port to it.healthy }
-            assertEquals(false, states[one.port])
-            assertEquals(true, states[backupPort])
-        }
-        backup.close()
-    }
-
-    @Test
     fun singleServerIsUsedEvenWhenDownAndAnswers502(): Unit = runBlocking {
         val port = freePort()
-        Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:$port" } ] } ],
+        Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:$port" } ],
             "domains": [ ${domain("""{ "type": "backend", "backend": "app" }""")} ] }""").use { h ->
             assertEquals(502, h.https("a.test", "/").status)
+            assertEquals(false, h.kovexy.backends.backend("app")!!.healthy, "A connection error marks the backend down")
             val backend = TestBackend(port)
-            // Zoraxy: a group with one server always tries it, so the backend is back at once after a restart
+            // Like Zoraxy with one server: the backend is always tried, so it is back at once after a restart
             assertEquals(200, h.https("a.test", "/").status)
             backend.close()
         }
     }
 
+    /** A backend the active check marks down still gets the requests, the state is only shown and reported. */
     @Test
-    fun activeHealthCheckAndStickySession(): Unit = runBlocking {
+    fun activeHealthCheckOnlyReports(): Unit = runBlocking {
         val one = TestBackend(name = "one")
-        val two = TestBackend(name = "two")
         fun config(check: String) = """
             { "admin": { "port": ADMIN_PORT },
-              "backends": [ { "name": "app", "stickySession": true, $check
-                "servers": [ { "address": "127.0.0.1:${one.port}" }, { "address": "127.0.0.1:${two.port}" } ] } ],
+              "backends": [ { "name": "app", $check "address": "127.0.0.1:${one.port}" } ],
               "domains": [ ${domain("""{ "type": "backend", "backend": "app" }""")} ] }
         """.trimIndent()
         Harness(config("")).use { h ->
-            val first = h.https("a.test", "/x")
-            val cookie = first.header("Set-Cookie")
-            assertNotNull(cookie)
-            assertTrue(cookie.contains("HttpOnly") && cookie.contains("Path=/"))
-            val value = cookie.substringBefore(';')
-            val sameServer = (1..20).map { h.https("a.test", "/x", headers = listOf("Cookie" to value)).header("X-Backend") }.toSet()
-            assertEquals(setOf(first.header("X-Backend")), sameServer)
+            assertEquals("one", h.https("a.test", "/x").header("X-Backend"))
+            assertTrue(h.https("a.test", "/x").header("Set-Cookie").isNullOrEmpty(), "No sticky cookie any more")
 
             h.writeConfigByHand(config(""" "healthCheck": { "path": "/status/503", "interval": "1s", "expectStatus": 200 }, """))
-            // /status/503 never answers 200: the active check marks both servers down within a few seconds
+            // /status/503 never answers 200: the active check marks the backend down within a few seconds
             repeat(50) {
-                if (h.kovexy.backends.group("app")!!.servers.none { it.healthy }) return@repeat
+                if (h.kovexy.backends.backend("app")!!.healthy.not()) return@repeat
                 delay(100)
             }
-            assertTrue(h.kovexy.backends.group("app")!!.servers.none { it.healthy })
-            assertEquals(502, h.https("a.test", "/x").status)
+            assertEquals(false, h.kovexy.backends.backend("app")!!.healthy)
+            assertEquals(200, h.https("a.test", "/x").status, "Requests still go to the backend")
         }
         one.close()
-        two.close()
     }
 
     @Test

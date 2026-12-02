@@ -15,7 +15,7 @@ The language of the admin UI (English or German) is set under Settings, Admin UI
 |---|---|
 | Status | Domains, backend servers with their state, certificates with expiry, requests, blocked requests (with the reason), HTTPS redirects and 5xx answers today, latest errors. Updates every 5 seconds over Server-Sent Events |
 | Domains | Domains with their names and routes, each route with target and headers. The button "Add security headers" adds HSTS, `nosniff` and a referrer policy as response headers |
-| Backends | Groups of servers with weights, backups, sticky sessions and health check |
+| Backends | The servers behind the proxy, one address each, with health check |
 | Fallback | Answer for unknown domains |
 | Certificates | Every domain with state, expiry and issuer, "Renew now", ACME settings |
 | Statistics | Charts per domain for 24 hours, 7, 30 and 365 days: requests by status class, blocked requests, response time with median, 95th and 99th percentile, traffic, and daily top lists of IPs, countries, paths, user agents, referers, methods, backend servers and refusals by reason |
@@ -53,17 +53,14 @@ In this order:
 
 ## Backends
 
-- Requests are spread by weight at random (Zoraxy). Servers with weight 0 only get requests when no other server is
-  up.
-- A backend with a single server always tries it, even when it is marked down, so a restarting service is reachable
-  again at once.
-- A connection error marks a server down (passive check). Without an active check it is tried again with a TCP
+- A backend is one server with one address. Load balancing over several servers (weights, backup servers, sticky
+  sessions, fail over) was removed on 02.12.2026, a home server does not need it.
+- Requests always go to the backend, even when it is marked down, so a restarting service is reachable again at once.
+  When it cannot be connected, the visitor gets a neutral 502 page.
+- A connection error marks the backend down (passive check). Without an active check it is tried again with a TCP
   connect every 30 seconds.
 - With `healthCheck.path` Kovexy sends a `GET` every `interval` (Caddy). A status other than `expectStatus` marks the
-  server down, one good answer marks it up.
-- A request without body whose server cannot be connected goes to another server of the backend that is up (nothing reached
-  the backend yet, so repeating it is safe). Requests with a body and failures after the connection are never
-  repeated. When no server is left, the visitor gets a neutral 502 page.
+  backend down, one good answer marks it up. The state shows on the status page and goes to the webhooks.
 - A backend that sends no response headers within `limits.backendResponseTimeout` (10 minutes by default) gets the visitor a
   neutral 504 page. The time starts once the request body is sent, a running download or stream has no limit. The visitor's
   idle timeout (`limits.clientIdleTimeout`) does not cut this wait, it still ends a body that stalls once it has started.
@@ -76,8 +73,8 @@ In this order:
 - "Add backend" lists the ports that listen on this host ("Listening ports on this host", read from
   `/proc/net/tcp` and `tcp6`, no root needed): address, owning user, and either "Take" or the backend that already
   uses the port. Kovexy's own ports and SSH (22) are hidden, a socket on `0.0.0.0` or `::` is offered as
-  `127.0.0.1` or `[::1]`. "Take" checks what answers there (HTTPS first, then HTTP, with the page title) and fills the
-  first empty server row, HTTPS ticked when the port speaks it. Nothing is saved until "Save backend". A self signed
+  `127.0.0.1` or `[::1]`. "Take" checks what answers there (HTTPS first, then HTTP, with the page title) and fills in
+  the address, HTTPS ticked when the port speaks it. Nothing is saved until "Save backend". A self signed
   certificate gets a warning, Kovexy never ticks "Any certificate" itself. Incus containers show up when a proxy
   device forwards their port to the host (`incus config device add ... proxy`), not with `nat=true` and not by their
   container address. The edit page of a backend has no list.

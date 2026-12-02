@@ -52,11 +52,13 @@ fun main() {
               ],
               "acme": { "staging": true },
               "backends": [
-                { "name": "demo", "servers": [ { "address": "127.0.0.1:${first.port}" }, { "address": "127.0.0.1:${second.port}", "weight": 2 } ] }
+                { "name": "demo", "address": "127.0.0.1:${first.port}" },
+                { "name": "demo-two", "address": "127.0.0.1:${second.port}" }
               ],
               "domains": [
                 { "names": ["app.localhost"], "access": "demo-protection", "routes": [
                   { "path": "/", "target": { "type": "backend", "backend": "demo" } },
+                  { "path": "/two", "target": { "type": "backend", "backend": "demo-two" } },
                   { "path": "/.git", "target": { "type": "deny", "status": 404 } }
                 ] }
               ]

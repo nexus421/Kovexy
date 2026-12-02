@@ -51,7 +51,7 @@ class GoogleCaptchaTest {
             { "name": "ai", "exploitFilter": { "aiBots": true }, "captcha": { "siteKey": "domain-v2", "secretKey": "the secret" } },
             { "name": "limited", "rateLimit": { "requestsPerSecond": 2 }, "captcha": { "siteKey": "domain-v2", "secretKey": "the secret" } }
           ],
-          "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:$backend" } ] } ],
+          "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
           "domains": [
             { "names": ["a.test"], "access": "v2", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
             { "names": ["b.test"], "access": "ai", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
@@ -163,7 +163,7 @@ class GoogleCaptchaTest {
 class NoAppLoginTest {
     private val config = """
         { "admin": { "port": ADMIN_PORT },
-          "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:BACKEND" } ] } ],
+          "backends": [ { "name": "app", "address": "127.0.0.1:BACKEND" } ],
           "domains": [ { "names": ["app.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
     """.trimIndent()
 

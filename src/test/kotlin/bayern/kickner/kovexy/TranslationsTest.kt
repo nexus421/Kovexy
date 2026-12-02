@@ -23,7 +23,7 @@ class TranslationsTest {
         { "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
           "accessProfiles": [ { "name": "p", "denyIps": ["10.0.0.0/8"], "allowIps": ["127.0.0.1"], "exploitFilter": { "commonExploits": true, "aiBots": true },
                                 "trapPaths": { "enabled": true }, "rateLimit": { "requestsPerSecond": 5 }, "allowedMethods": ["GET"] } ],
-          "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:9" } ], "healthCheck": { "path": "/health" } } ],
+          "backends": [ { "name": "app", "address": "127.0.0.1:9", "healthCheck": { "path": "/health" } } ],
           "domains": [ { "names": ["a.test"], "access": "p", "routes": [
               { "path": "/", "target": { "type": "backend", "backend": "app" } },
               { "path": "/files", "target": { "type": "static", "root": "/tmp" } },
@@ -87,7 +87,7 @@ class TranslationsTest {
                     }
                     get("/backends/new")
                     listOf("127.0.0.1:${listening.port}", "127.0.0.1:$closed", "127.0.0.1:1").forEach { target ->
-                        post("/backends/new/take", form("version" to harness.store.current.version, "serverCount" to "0", "take" to target), cookie)
+                        post("/backends/new/take", form("version" to harness.store.current.version, "take" to target), cookie)
                     }
                     listeningSource = { bayern.kickner.kovexy.ResultOf2.Failure("/proc/net/tcp cannot be read") }
                     get("/backends/new")

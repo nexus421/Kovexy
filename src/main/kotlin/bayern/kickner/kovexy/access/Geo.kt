@@ -8,9 +8,12 @@ import bayern.kickner.kovexy.ensurePrivateDir
 import bayern.kickner.kovexy.setPermissions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import java.io.File
 import java.net.InetAddress
 import java.net.URI
@@ -21,6 +24,8 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.HexFormat
+import kotlin.random.Random
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -34,11 +39,21 @@ const val GEO_DOWNLOAD_BASE = "https://github.com/sapics/ip-location-db/releases
 /** The two files Kovexy uses, IPv4 and IPv6. */
 val GEO_FILES = listOf("user-country-ipv4.csv", "user-country-ipv6.csv")
 
-/** Time between two checks of the published checksums. */
-val GEO_CHECK_INTERVAL = 24.hours
+/**
+ * Time between two checks of the published checksums. The data changes almost daily, but countries of address ranges
+ * change slowly: a week old copy is as good for blocking and statistics and spares GitHub a 26 MB download a day
+ * (decided on 02.12.2026).
+ */
+val GEO_CHECK_INTERVAL = 7.days
+
+/** Each check comes up to this much later at random, so not every installation asks GitHub at the same time. */
+val GEO_CHECK_JITTER = 6.hours
 
 /** After a failed check the next one comes sooner. */
 val GEO_RETRY_INTERVAL = 1.hours
+
+/** File in the geo directory with the Unix milliseconds of the last good check. */
+private const val LAST_CHECK_FILE = "last-check"
 
 /** Largest file accepted, the real ones are about 10 and 17 MB. */
 private const val MAX_GEO_FILE_BYTES = 64L * 1024 * 1024
@@ -186,14 +201,17 @@ class GeoDatabase private constructor(
  * @property rows Number of ranges.
  * @property updatedAt Unix milliseconds of the data in use (file time).
  * @property lastCheck Unix milliseconds of the last check against GitHub.
+ * @property nextCheck Unix milliseconds of the next planned check, `null` before the first round.
  * @property lastError Message of the last failed check or load.
  */
-data class GeoStatus(val loaded: Boolean, val rows: Int, val updatedAt: Long?, val lastCheck: Long?, val lastError: String?)
+data class GeoStatus(val loaded: Boolean, val rows: Int, val updatedAt: Long?, val lastCheck: Long?, val nextCheck: Long?, val lastError: String?)
 
 /**
  * The country data, always loaded because the statistics show countries too (decided on 18.11.2026): Kovexy reads
- * `<dataDir>/geo/`, compares the published SHA-256 sums with GitHub once a day and downloads a file only when its sum
- * changed. Every download is checked against the published sum before it replaces the old file.
+ * `<dataDir>/geo/`, compares the published SHA-256 sums with GitHub once a week ([GEO_CHECK_INTERVAL] plus up to
+ * [GEO_CHECK_JITTER]) and downloads a file only when its sum changed. The time of the last good check is kept in
+ * `last-check`, so a restart does not check again. [checkNow] checks at once. Every download is checked against the
+ * published sum before it replaces the old file.
  *
  * While no data is loaded every IP has an unknown country: blocked countries block nobody, allowed countries let nobody
  * in (fails closed, decided on 30.11.2026).
@@ -201,12 +219,23 @@ data class GeoStatus(val loaded: Boolean, val rows: Int, val updatedAt: Long?, v
  * @param dir `<dataDir>/geo`.
  * @param fetch Downloads a URL into a file and returns the HTTP status, replaceable in tests.
  * @param clock Unix milliseconds.
+ * @param random Picks the extra wait of each check.
  */
 class Geo(
     private val dir: File,
     private val fetch: (url: String, target: File) -> Int = ::download,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val random: Random = Random.Default,
 ) {
+    private val wakeUp = Channel<Unit>(Channel.CONFLATED)
+
+    @Volatile
+    private var forced = false
+
+    /** Unix milliseconds of the next check, `null` until the first round decided it. */
+    @Volatile
+    private var nextCheck: Long? = null
+
     @Volatile
     private var database: GeoDatabase? = null
 
@@ -227,7 +256,8 @@ class Geo(
         loaded = database != null,
         rows = database?.rows ?: 0,
         updatedAt = GEO_FILES.map { File(dir, it) }.filter { it.isFile }.maxOfOrNull { it.lastModified() },
-        lastCheck = lastCheck,
+        lastCheck = lastCheck ?: storedLastCheck(),
+        nextCheck = nextCheck,
         lastError = lastError,
     )
 
@@ -240,23 +270,45 @@ class Geo(
     }
 
     /** Starts the update loop in [scope]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun start(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
         while (true) {
             runCatching { round() }.onFailure {
                 lastError = it.message ?: it.toString()
                 staticLog(KLogger.Level.ERROR, TAG) { "Country data round failed: ${it.stackTraceToString()}" }
             }
-            delay(10.minutes)
+            select {
+                wakeUp.onReceive { }
+                onTimeout(10.minutes) { }
+            }
         }
     }
 
-    /** One round: load from disk, check GitHub when due. Public for tests. */
+    /** Checks GitHub at once, in the background, the admin UI's "Update now". */
+    fun checkNow() {
+        forced = true
+        wakeUp.trySend(Unit)
+    }
+
+    /** Unix milliseconds of the next planned check, `null` before the first round. */
+    val nextCheckAt: Long? get() = nextCheck
+
+    /** One round: load from disk, check GitHub when due or asked for. Public for tests. */
     fun round() {
         loadStored()
         val now = clock()
-        val due = lastCheck?.let { last -> now - last >= (if (lastError == null) GEO_CHECK_INTERVAL else GEO_RETRY_INTERVAL).inWholeMilliseconds } ?: true
-        if (due) update(now)
+        val next = nextCheck ?: storedLastCheck()?.let { it + plannedWait() } ?: now
+        nextCheck = next
+        if (forced || now >= next) {
+            forced = false
+            update(now)
+        }
     }
+
+    /** The interval plus a random part of the jitter, in milliseconds. */
+    private fun plannedWait(): Long = GEO_CHECK_INTERVAL.inWholeMilliseconds + random.nextLong(GEO_CHECK_JITTER.inWholeMilliseconds + 1)
+
+    private fun storedLastCheck(): Long? = runCatching { File(dir, LAST_CHECK_FILE).readText().trim().toLong() }.getOrNull()
 
     private fun update(now: Long) {
         lastCheck = now
@@ -285,10 +337,13 @@ class Geo(
         }
         result.onSuccess {
             lastError = null
+            nextCheck = now + plannedWait()
+            runCatching { writeAtomically(File(dir, LAST_CHECK_FILE), now.toString()) }
             if (changed || database == null) loadFromDisk()
             if (changed) staticLog(KLogger.Level.INFO, TAG) { "Country data updated" }
         }.onFailure {
             lastError = it.message ?: it.toString()
+            nextCheck = now + GEO_RETRY_INTERVAL.inWholeMilliseconds
             staticLog(KLogger.Level.WARN, TAG) { "Country data update failed: $lastError. ${if (database == null) "Until data is loaded blocked countries block nobody and allowed countries let nobody in." else "The old data stays in use."}" }
         }
     }
@@ -339,7 +394,7 @@ private val geoHttp: HttpClient by lazy {
 }
 
 /** Downloads [url] into [target], at most [MAX_GEO_FILE_BYTES]. */
-private fun download(url: String, target: File): Int {
+internal fun download(url: String, target: File): Int {
     val request = HttpRequest.newBuilder(URI(url)).timeout(5.minutes.toJavaDuration()).GET().build()
     val response = geoHttp.send(request, HttpResponse.BodyHandlers.ofInputStream())
     check(response.uri().scheme == "https") { "Redirected to a non https address" }

@@ -41,7 +41,7 @@ class PebbleAcmeTest {
         SSLContext.setDefault(trustAllContext)
 
         val harness = Harness(
-            """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:${backend.port}" } ] } ],
+            """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
                 "domains": [ { "names": ["$domain"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }"""
         )
         val acmePort = freePort()

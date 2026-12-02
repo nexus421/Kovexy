@@ -27,7 +27,7 @@ class ListeningPortsWebTest {
     fun setUp() {
         harness = Harness(
             """{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
-                 "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:${used.port}" } ] } ] }""",
+                 "backends": [ { "name": "app", "address": "127.0.0.1:${used.port}" } ] }""",
         )
     }
 
@@ -55,8 +55,7 @@ class ListeningPortsWebTest {
     private fun take(cookie: String, target: String) = rawRequest(
         harness.adminPort, "127.0.0.1:${harness.adminPort}", "/backends/new/take", method = "POST",
         body = form(
-            "version" to harness.store.current.version, "name" to "web", "serverCount" to "2",
-            "s0.address" to "", "s0.weight" to "1", "s0.max" to "0", "s1.address" to "", "s1.weight" to "1", "s1.max" to "0",
+            "version" to harness.store.current.version, "name" to "web", "address" to "",
             "healthPath" to "/hc", "interval" to "30s", "timeout" to "5s", "expectStatus" to "200", "take" to target,
         ),
         headers = listOf("Content-Type" to "application/x-www-form-urlencoded", "Origin" to origin, "Cookie" to cookie),
@@ -83,8 +82,8 @@ class ListeningPortsWebTest {
         assertEquals(200, taken.status, taken.text)
         assertTrue(taken.text.contains("value=\"web\""), "The typed name stays")
         assertTrue(taken.text.contains("value=\"/hc\""), "The typed health check stays")
-        assertTrue(taken.text.contains("name=\"s0.address\" value=\"127.0.0.1:${free.port}\""), "The first empty row gets the address")
-        assertFalse(Regex("name=\"s0\\.tls\"[^>]*checked").containsMatchIn(taken.text), "Plain HTTP leaves HTTPS off")
+        assertTrue(taken.text.contains("name=\"address\" value=\"127.0.0.1:${free.port}\""), "The address is filled in")
+        assertFalse(Regex("name=\"tls\"[^>]*checked").containsMatchIn(taken.text), "Plain HTTP leaves HTTPS off")
         assertTrue(taken.text.contains("HTTP 200"), "The probe result shows")
         assertEquals(listOf("app"), harness.kovexy.config.backends.map { it.name }, "Nothing was saved")
     }
@@ -108,7 +107,7 @@ class ListeningPortsWebTest {
             val refused = take(login(), "127.0.0.1:${server.localPort}")
             assertEquals(400, refused.status)
             assertTrue(refused.text.contains("127.0.0.1:${server.localPort} is not listening (any more)"), refused.text)
-            assertFalse(refused.text.contains("name=\"s0.address\" value=\"127.0.0.1:${server.localPort}\""), "Nothing is taken")
+            assertFalse(refused.text.contains("name=\"address\" value=\"127.0.0.1:${server.localPort}\""), "Nothing is taken")
             Thread.sleep(200)
             assertEquals(0, accepted.get(), "No connection to a port that is not listed")
         }

@@ -38,7 +38,7 @@ class LiveChangeTest {
         {
           "admin": { "port": ADMIN_PORT },
           $extra
-          "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:${backend.port}" } ] } ],
+          "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
           "domains": [ { "names": ["a.test", "b.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ]
         }
     """.trimIndent()
@@ -137,7 +137,7 @@ class LiveChangeTest {
             "Upgrade" to "websocket", "Connection" to "Upgrade", "Sec-WebSocket-Version" to "13", "Sec-WebSocket-Key" to "dGhlIHNhbXBsZSBub25jZQ==",
         ))
         assertEquals(403, response.status, "The visitor sees why the backend refused")
-        assertTrue(harness.kovexy.backends.group("app")!!.servers.single().healthy, "A refusal is no connection error")
+        assertTrue(harness.kovexy.backends.backend("app")!!.healthy, "A refusal is no connection error")
     }
 
     @Test

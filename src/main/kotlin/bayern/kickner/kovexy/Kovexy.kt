@@ -57,6 +57,7 @@ import bayern.kickner.kovexy.dyndns.withDyndnsAllowIps
 import bayern.kickner.kovexy.access.BanStore
 import bayern.kickner.kovexy.access.BasicAuthChecker
 import bayern.kickner.kovexy.access.Geo
+import bayern.kickner.kovexy.access.download
 import bayern.kickner.kovexy.access.RateLimiter
 import bayern.kickner.kovexy.audit.Actor
 import bayern.kickner.kovexy.audit.AuditAction
@@ -162,7 +163,7 @@ class Kovexy internal constructor(
         val effective = withDyndnsAllowIps(config, dyndns)
         backends.reconcile(effective.backends)
         // Clients of hosts that no backend uses any more (an edited address) go away
-        clients.current.retainHosts(backends.all().flatMap { group -> group.servers.map { it.address.host } }.toSet())
+        clients.current.retainHosts(backends.all().map { it.address.host }.toSet())
         routing = RoutingTable(effective)
         certificates.setWanted(routing.tlsDomains())
     }
@@ -287,8 +288,8 @@ class Kovexy internal constructor(
     fun stop() {
         configStore.stopWatching()
         runCatching { server.stop() }
-        // The last second of access log and security events is still queued
-        runBlocking { runCatching { accessLog.flush() }; runCatching { security.flush() } }
+        // Access log and security events still queued or held by their writers are written before the scope ends
+        runBlocking { runCatching { accessLog.close() }; runCatching { security.close() } }
         scope.cancel()
         clients.close()
     }
@@ -348,6 +349,7 @@ class Kovexy internal constructor(
  * @param googleSiteverify Google's reCAPTCHA verification endpoint, tests pass a fake.
  * @param clock Unix milliseconds for every part.
  * @param adminRetryInterval Time between two attempts to open the admin UI, only tests change it.
+ * @param geoFetch Downloads the country data, tests replace it so they never reach GitHub.
  */
 fun createKovexy(
     configStore: ConfigStore,
@@ -357,6 +359,7 @@ fun createKovexy(
     googleSiteverify: String = GOOGLE_SITEVERIFY,
     clock: () -> Long = System::currentTimeMillis,
     adminRetryInterval: kotlin.time.Duration = ADMIN_RETRY_INTERVAL,
+    geoFetch: (url: String, target: File) -> Int = ::download,
 ): Kovexy {
     val dataDir = configStore.dataDir
     prepareDataDir(dataDir)
@@ -373,7 +376,7 @@ fun createKovexy(
         if (event.type == WebhookEvent.CERT_ISSUED) audit.record(Actor.SYSTEM, AuditAction.CERT_ISSUED, event.domain)
     }
     // Always loaded, the statistics show countries too (decided on 18.11.2026)
-    val geo = Geo(File(dataDir, "geo"), clock = clock)
+    val geo = Geo(File(dataDir, "geo"), fetch = geoFetch, clock = clock)
     val captcha = CaptchaService(GoogleVerifier(googleSiteverify), clock)
     val webSockets = WebSocketRegistry()
     // A banned address also loses the WebSockets it already has

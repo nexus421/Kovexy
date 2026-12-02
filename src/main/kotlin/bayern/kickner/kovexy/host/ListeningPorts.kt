@@ -90,12 +90,10 @@ private fun targetOf(socket: ListeningSocket): String = when (socket.address) {
     else -> HostPort(socket.address, socket.port)
 }.toString()
 
-/** The first backend with a server on the port of [socket] at a loopback address, `localhost` or its own address. */
+/** The first backend on the port of [socket] at a loopback address, `localhost` or its own address. */
 private fun usedBy(socket: ListeningSocket, backends: List<BackendConfig>): String? = backends.firstOrNull { backend ->
-    backend.servers.any { server ->
-        val address = HostPort.parse(server.address) ?: return@any false
-        address.port == socket.port && (address.host.equals("localhost", ignoreCase = true) || address.host == socket.address || isLoopback(address.host))
-    }
+    val address = HostPort.parse(backend.address) ?: return@firstOrNull false
+    address.port == socket.port && (address.host.equals("localhost", ignoreCase = true) || address.host == socket.address || isLoopback(address.host))
 }?.name
 
 /** Whether [host] is an IP literal in the loopback range, never a DNS lookup. */

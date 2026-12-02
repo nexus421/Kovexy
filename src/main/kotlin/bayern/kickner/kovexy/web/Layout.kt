@@ -127,6 +127,7 @@ internal val flashMessages = mapOf(
     "default-saved" to "Fallback saved and applied.",
     "acme-saved" to "ACME settings saved.",
     "renew-started" to "Renewal started, the result shows here in a moment.",
+    "geo-check-started" to "Check started, the result shows here in a moment.",
     "webhook-saved" to "Webhook saved.",
     "webhook-deleted" to "Webhook deleted.",
     "webhook-tested" to "Test message delivered.",

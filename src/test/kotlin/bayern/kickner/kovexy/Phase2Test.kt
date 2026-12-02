@@ -140,6 +140,42 @@ class AccessUnitTest {
         assertNull(retry.country(InetAddress.getByName("9.9.9.9")))
         dir.deleteRecursively()
     }
+
+    /** Weekly with jitter, a restart does not check again, "Update now" checks at once. */
+    @Test
+    fun countryDataIsCheckedWeeklyAcrossRestarts() {
+        val dir = Files.createTempDirectory("kovexy-geo").toFile()
+        val files = mapOf("user-country-ipv4.csv" to "5.0.0.0,5.255.255.255,DE\n", "user-country-ipv6.csv" to "2001:db8::,2001:db8::ffff,NL\n")
+        var checks = 0
+        val fetch = { url: String, target: java.io.File ->
+            val name = url.substringAfterLast('/')
+            if (name.endsWith(".sha256")) {
+                checks++
+                target.writeText(sha256(files.getValue(name.removeSuffix(".sha256")).toByteArray()))
+            } else target.writeText(files.getValue(name))
+            200
+        }
+        var now = 1_000_000_000_000L
+        val day = 86_400_000L
+        val first = Geo(dir, fetch = fetch, clock = { now }, random = kotlin.random.Random(1))
+        first.round()
+        assertEquals(2, checks, "The first start checks both files")
+        now += 6 * day
+        first.round()
+        assertEquals(2, checks, "Not again within a week")
+
+        val restarted = Geo(dir, fetch = fetch, clock = { now }, random = kotlin.random.Random(1))
+        restarted.round()
+        assertEquals(2, checks, "A restart remembers the last check")
+        assertTrue(restarted.status().nextCheck!! in (now + day)..(now + day + 6 * 3_600_000L), "One week plus up to 6 hours after the last check")
+        restarted.checkNow()
+        restarted.round()
+        assertEquals(4, checks, "Update now checks at once")
+        now += 7 * day + 6 * 3_600_000L
+        restarted.round()
+        assertEquals(6, checks, "Due after a week and the jitter")
+        dir.deleteRecursively()
+    }
 }
 
 /** Access profiles, bans, OIDC and audit with real ports. */
@@ -148,7 +184,7 @@ class Phase2IntegrationTest {
     private fun config(backend: Int, profiles: String, domainAccess: String = "\"access\": \"p\",", extra: String = "") = """
         { "admin": { "port": ADMIN_PORT }, $extra
           "accessProfiles": [ $profiles ],
-          "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:$backend" } ] } ],
+          "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
           "domains": [
             { "names": ["a.test"], $domainAccess "routes": [
               { "path": "/", "target": { "type": "backend", "backend": "app" } },
@@ -307,8 +343,8 @@ class Phase2IntegrationTest {
             TestBackend(name = "default").use { fallback ->
                 val config = """
                     { "admin": { "port": ADMIN_PORT },
-                      "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:${backend.port}" } ] },
-                                     { "name": "fallback", "servers": [ { "address": "127.0.0.1:${fallback.port}" } ] } ],
+                      "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" },
+                                     { "name": "fallback", "address": "127.0.0.1:${fallback.port}" } ],
                       "fallback": { "type": "backend", "backend": "fallback" },
                       "domains": [ { "names": ["tls.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
                 """.trimIndent()

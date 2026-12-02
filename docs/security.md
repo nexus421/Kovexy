@@ -210,4 +210,4 @@ can do one thing: add reported addresses to the allow lists of the profiles of t
   shows as `***` and a changed secret is only named.
 - Security events record bans, blocked requests by kind, failed Basic Auth and admin logins. Rate limit events are
   recorded at most once per address, domain and minute.
-- Both live in SQLite and are kept 90 days by default.
+- Both live in SQLite and are kept 60 days by default.

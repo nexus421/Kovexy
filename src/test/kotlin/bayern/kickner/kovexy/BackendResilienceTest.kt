@@ -18,23 +18,15 @@ class BackendResilienceTest {
     private lateinit var backend: TestBackend
     private lateinit var harness: Harness
 
-    /** A port nobody listens on. */
-    private val deadPort = freePort()
-
     private fun config(backendPort: Int) = """
         {
           "admin": { "port": ADMIN_PORT },
           "limits": { "backendResponseTimeout": "1s" },
           "backends": [
-            { "name": "app", "servers": [ { "address": "127.0.0.1:$backendPort" } ] },
-            { "name": "pair", "servers": [
-              { "address": "127.0.0.1:$deadPort", "weight": 1 },
-              { "address": "127.0.0.1:$backendPort", "weight": 0 }
-            ] }
+            { "name": "app", "address": "127.0.0.1:$backendPort" }
           ],
           "domains": [
-            { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
-            { "names": ["b.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "pair" } } ] }
+            { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
           ]
         }
     """.trimIndent()
@@ -44,7 +36,7 @@ class BackendResilienceTest {
         backend = TestBackend()
         harness = Harness(config(backend.port))
         runBlocking {
-            listOf("a.test", "b.test").forEach { domain ->
+            listOf("a.test").forEach { domain ->
                 repeat(100) {
                     if (harness.kovexy.keyManager.certificateOf(domain) != null) return@forEach
                     delay(50)
@@ -98,23 +90,6 @@ class BackendResilienceTest {
     fun theTimeoutCanBeTurnedOff(): Unit = runBlocking {
         harness.writeConfigByHand(config(backend.port).replace("\"backendResponseTimeout\": \"1s\"", "\"backendResponseTimeout\": \"0s\""))
         assertEquals(200, harness.https("a.test", "/slow/1500").status)
-    }
-
-    @Test
-    fun anUnreachableServerHandsTheRequestToAnother(): Unit = runBlocking {
-        // The live server is a backup (weight 0), so the dead one is always picked first, without fail over that is 502
-        val response = harness.https("b.test", "/first")
-        assertEquals(200, response.status)
-        val dead = harness.kovexy.backends.group("pair")!!.servers.first { it.address.port == deadPort }
-        assertEquals(false, dead.healthy, "The dead server must be marked down")
-        repeat(5) { assertEquals(200, harness.https("b.test", "/again").status) }
-    }
-
-    @Test
-    fun aRequestWithBodyIsNotRepeated(): Unit = runBlocking {
-        // The dead server is picked first, a request with body must not be repeated on the backup
-        val response = harness.https("b.test", "/upload", method = "POST", body = "data".toByteArray())
-        assertEquals(502, response.status)
     }
 
     /** A harness with a visitor idle timeout of 1 second, shorter than the backend's work. */

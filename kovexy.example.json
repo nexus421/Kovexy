@@ -87,17 +87,7 @@
   "backends": [
     {
       "name": "app",
-      "servers": [
-        {
-          "address": "127.0.0.1:8080",
-          "weight": 1
-        },
-        {
-          "address": "127.0.0.1:8081",
-          "weight": 0
-        }
-      ],
-      "stickySession": false,
+      "address": "127.0.0.1:8080",
       "healthCheck": {
         "path": "/health",
         "interval": "30s",
@@ -107,21 +97,13 @@
     },
     {
       "name": "kovexy-admin",
-      "servers": [
-        {
-          "address": "127.0.0.1:8000"
-        }
-      ]
+      "address": "127.0.0.1:8000"
     },
     {
       "name": "nas",
-      "servers": [
-        {
-          "address": "192.168.1.20:5001",
-          "tls": true,
-          "skipCertVerify": true
-        }
-      ]
+      "address": "192.168.1.20:5001",
+      "tls": true,
+      "skipCertVerify": true
     }
   ],
   "domains": [
@@ -270,10 +252,10 @@
     "maxAcceptsPerSecond": 0
   },
   "retention": {
-    "accessLog": "90d",
-    "hourlyStats": "90d",
-    "audit": "90d",
-    "securityEvents": "90d"
+    "accessLog": "60d",
+    "hourlyStats": "30d",
+    "audit": "60d",
+    "securityEvents": "60d"
   },
   "updateCheck": true,
   "webSocketCloseDelay": "0s"

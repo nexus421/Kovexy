@@ -78,7 +78,7 @@ class ConfigTest {
      */
     @Test
     fun adminDomainHasNoAppRoutes(): Unit {
-        fun backend(name: String, address: String) = bayern.kickner.kovexy.config.BackendConfig(name, listOf(bayern.kickner.kovexy.config.BackendServerConfig(address)))
+        fun backend(name: String, address: String) = bayern.kickner.kovexy.config.BackendConfig(name, address)
         fun config(vararg routes: RouteConfig) = KovexyConfig(
             backends = listOf(backend("admin", "127.0.0.1:8000"), backend("local", "localhost:8000"), backend("app", "127.0.0.1:3000"), backend("remote", "192.168.1.20:8000")),
             domains = listOf(DomainConfig(listOf("kovexy.test"), routes = routes.toList())),
@@ -105,6 +105,16 @@ class ConfigTest {
         assertTrue(section.value.single().contains("incus"), section.value.single())
         val event = parseConfig("""{ "webhooks": [ { "name": "w", "url": "https://hook.test/x", "events": ["incusDetected"] } ] }""")
         assertIs<ResultOf2.Failure<List<String>>>(event)
+    }
+
+    /** Since 02.12.2026 a backend is one server: the old list of servers with weights is refused, not guessed. */
+    @Test
+    fun backendServerListIsRefused(): Unit = run {
+        val old = parseConfig("""{ "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:8080", "weight": 1 } ], "stickySession": true } ] }""")
+        assertIs<ResultOf2.Failure<List<String>>>(old)
+        assertTrue(old.value.joinToString().contains("servers"), old.value.joinToString())
+        val new = parseConfig("""{ "backends": [ { "name": "app", "address": "127.0.0.1:8080" } ] }""")
+        assertIs<ResultOf2.Success<*>>(new)
     }
 
     @Test

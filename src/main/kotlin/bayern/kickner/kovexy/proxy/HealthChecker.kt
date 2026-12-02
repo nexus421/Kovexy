@@ -17,19 +17,19 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 
-/** Time between two passive checks of a server that is down, like Zoraxy. */
+/** Time between two passive checks of a backend that is down, like Zoraxy. */
 val PASSIVE_RECHECK_INTERVAL = 30.seconds
 
 /** Time a passive check may take to connect. */
 private val PASSIVE_CHECK_TIMEOUT = 5.seconds
 
 /**
- * Checks backend servers:
+ * Checks backends:
  *
- * - **active** (Caddy) only for groups with `healthCheck.path`: a `GET` to every server every `interval`, a status
- *   other than `expectStatus` or no answer within `timeout` marks it down, one good answer marks it up again,
- * - **passive** (Zoraxy) for everything: a connection error during a request marks the server down (done by the
- *   proxy), a server that is down and has no active check is tried with a TCP connect every
+ * - **active** (Caddy) only for backends with `healthCheck.path`: a `GET` every `interval`, a status other than
+ *   `expectStatus` or no answer within `timeout` marks it down, one good answer marks it up again,
+ * - **passive** (Zoraxy) for everything: a connection error during a request marks the backend down (done by the
+ *   proxy), a backend that is down and has no active check is tried with a TCP connect every
  *   [PASSIVE_RECHECK_INTERVAL] and marked up when it accepts.
  *
  * @param pool The backends.
@@ -43,37 +43,34 @@ class HealthChecker(
     private val events: EventSink,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    /** Next due time per server, by identity. */
-    private val due = ConcurrentHashMap<BackendServer, Long>()
-    private val running = ConcurrentHashMap.newKeySet<BackendServer>()
+    /** Next due time per backend, by identity. */
+    private val due = ConcurrentHashMap<Backend, Long>()
+    private val running = ConcurrentHashMap.newKeySet<Backend>()
 
     /** Starts the check loop in [scope]. */
     fun start(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
         while (isActive) {
             val now = clock()
             val current = pool.all()
-            val alive = current.flatMap { it.servers }.toSet()
-            due.keys.retainAll(alive)
-            current.forEach { group ->
-                val check = group.config.healthCheck
-                group.servers.forEach { server ->
-                    val active = check.path.isNotEmpty()
-                    if (active.not() && server.healthy) {
-                        due.remove(server)
-                        return@forEach
-                    }
-                    // A server that just went down is tried again only after the passive interval
-                    val next = due[server] ?: if (active) null else ((server.changedAt ?: now) + PASSIVE_RECHECK_INTERVAL.inWholeMilliseconds).also { due[server] = it }
-                    if (next != null && now < next) return@forEach
-                    if (running.add(server).not()) return@forEach
-                    val interval = if (active) check.interval else PASSIVE_RECHECK_INTERVAL
-                    due[server] = now + interval.inWholeMilliseconds
-                    launch {
-                        try {
-                            if (active) activeCheck(group, server) else passiveCheck(server)
-                        } finally {
-                            running.remove(server)
-                        }
+            due.keys.retainAll(current.toSet())
+            current.forEach { server ->
+                val check = server.config.healthCheck
+                val active = check.path.isNotEmpty()
+                if (active.not() && server.healthy) {
+                    due.remove(server)
+                    return@forEach
+                }
+                // A backend that just went down is tried again only after the passive interval
+                val next = due[server] ?: if (active) null else ((server.changedAt ?: now) + PASSIVE_RECHECK_INTERVAL.inWholeMilliseconds).also { due[server] = it }
+                if (next != null && now < next) return@forEach
+                if (running.add(server).not()) return@forEach
+                val interval = if (active) check.interval else PASSIVE_RECHECK_INTERVAL
+                due[server] = now + interval.inWholeMilliseconds
+                launch {
+                    try {
+                        if (active) activeCheck(server) else passiveCheck(server)
+                    } finally {
+                        running.remove(server)
                     }
                 }
             }
@@ -81,8 +78,8 @@ class HealthChecker(
         }
     }
 
-    private suspend fun activeCheck(group: BackendGroup, server: BackendServer) {
-        val check = group.config.healthCheck
+    private suspend fun activeCheck(server: Backend) {
+        val check = server.config.healthCheck
         val scheme = if (server.config.tls) "https" else "http"
         val result = runCatching {
             withTimeout(check.timeout) {
@@ -101,7 +98,7 @@ class HealthChecker(
         server.markHealth(up, reason, clock(), events)
     }
 
-    private fun passiveCheck(server: BackendServer) {
+    private fun passiveCheck(server: Backend) {
         val up = canConnect(server.address)
         if (up) server.markHealth(true, null, clock(), events)
     }

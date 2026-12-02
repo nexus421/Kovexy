@@ -43,8 +43,8 @@
 
 | | |
 |---|---|
-| ![Domains with their routes](docs/images/domains.png) | ![Backends with load balancing and health state](docs/images/backends.png) |
-| **Domains.** Routes by path to backends, static files, redirects or a block. | **Backends.** Weights, backup servers, sticky sessions and health checks. |
+| ![Domains with their routes](docs/images/domains.png) | ![Backends with their health state](docs/images/backends.png) |
+| **Domains.** Routes by path to backends, static files, redirects or a block. | **Backends.** One address each, with active and passive health checks. |
 | ![Access profile with exploit filter, trap paths and rate limit](docs/images/access.png) | ![Access log with status, duration and backend](docs/images/access-log.png) |
 | **Access profiles.** Block and allow lists, exploit filter, trap paths, rate limit. | **Access log.** Every request with status, duration and the backend that answered. |
 
@@ -54,7 +54,7 @@ Light mode, phone width and German are included.
 
 **Routing**
 - Routing by domain and path. The most specific route wins, a prefix only matches at path boundaries.
-- Load balancing with weights, backup servers, sticky sessions, active and passive health checks.
+- Backends with active and passive health checks.
 - Static files, redirects, blocked paths and a fallback for unknown domains.
 - Request and response headers per route, with a template for security headers.
 - HTTP/2, WebSockets, streaming of large bodies in both directions.

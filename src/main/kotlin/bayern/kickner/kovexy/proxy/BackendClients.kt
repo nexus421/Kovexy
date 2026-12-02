@@ -108,10 +108,10 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
         fun create(limits: LimitsConfig): BackendClients = BackendClients(build(limits, null), limits)
 
         /**
-         * Connections a client may open, in total and per server address. Ktor's defaults (1000 and 100) let one
+         * Connections a client may open, in total and per backend address. Ktor's defaults (1000 and 100) let one
          * visitor with 100 slow requests make other domains wait for the pool, and a wait for the pool ended as connect
-         * timeout and marked the server down (audit run-2). The proxy ports already limit connections
-         * (`limits.maxConnections`), a server's own `maxConnections` limits per server.
+         * timeout and marked the backend down (audit run-2). The proxy ports already limit connections
+         * (`limits.maxConnections`).
          */
         private const val POOL_CONNECTIONS = 100_000
 

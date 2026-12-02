@@ -3,16 +3,12 @@ package bayern.kickner.kovexy.audit
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.stats.AuditTable
+import bayern.kickner.kovexy.stats.BatchQueue
 import bayern.kickner.kovexy.stats.SecurityEventTable
 import bayern.kickner.kovexy.stats.Storage
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.less
@@ -22,6 +18,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 
 private const val TAG = "Audit"
@@ -139,8 +136,14 @@ data class SecurityEvent(val time: Long, val type: SecurityEventType, val ip: St
  * @param clock Unix milliseconds.
  */
 class SecurityEvents(private val storage: Storage, private val clock: () -> Long = System::currentTimeMillis) {
-    private val queue = Channel<SecurityEvent>(10_000, BufferOverflow.DROP_LATEST)
+    private val queue = BatchQueue<SecurityEvent>(10_000, 500, 1000, "Security events") { write(it) }
     private val rateLimited = ConcurrentHashMap<String, Long>()
+
+    /** Events dropped because the queue was full, the writer did not keep up with the database. */
+    val dropped: AtomicLong get() = queue.dropped
+
+    /** Events lost because writing them to the database failed. */
+    val failed: AtomicLong get() = queue.failed
 
     /** Queues an event, returns at once. */
     fun record(type: SecurityEventType, ip: String, domain: String = "", detail: String = "") {
@@ -150,24 +153,17 @@ class SecurityEvents(private val storage: Storage, private val clock: () -> Long
             if (rateLimited.put("$ip|$domain", minute) == minute) return
             if (rateLimited.size > 10_000) rateLimited.clear()
         }
-        queue.trySend(SecurityEvent(now, type, ip, domain, detail))
+        queue.offer(SecurityEvent(now, type, ip, domain, detail))
     }
 
     /** Starts the writer in [scope]. */
-    fun start(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
-        while (true) {
-            val batch = mutableListOf(queue.receive())
-            withTimeoutOrNull(1000) { while (batch.size < 500) batch += queue.receive() }
-            runCatching { write(batch) }.onFailure { staticLog(KLogger.Level.ERROR, TAG) { "Writing security events failed: ${it.message}" } }
-        }
-    }
+    fun start(scope: CoroutineScope): Job = queue.start(scope)
 
     /** Writes everything still queued, for tests. */
-    suspend fun flush() {
-        val batch = mutableListOf<SecurityEvent>()
-        while (true) batch += queue.tryReceive().getOrNull() ?: break
-        if (batch.isNotEmpty()) write(batch)
-    }
+    suspend fun flush() = queue.flush()
+
+    /** Stops taking events and writes everything still queued, for the shutdown. */
+    suspend fun close() = queue.close()
 
     private suspend fun write(batch: List<SecurityEvent>) = storage.writeLock.withLock {
         storage.tx {

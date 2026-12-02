@@ -49,7 +49,7 @@ With `DynamicUser` systemd makes the file system read only (`ProtectSystem=stric
 
 The admin UI listens on `127.0.0.1:8000`. To reach it under a domain with a certificate, like Zoraxy:
 
-1. Add a backend `kovexy-admin` with the server `127.0.0.1:8000`.
+1. Add a backend `kovexy-admin` with the address `127.0.0.1:8000`.
 2. Add a domain `proxy.example.com` with the route `/` to that backend.
 3. Set Settings, Public URL to `https://proxy.example.com`.
 
@@ -70,11 +70,7 @@ Kovexy picks up the file while running (see [configuration.md](configuration.md)
 "backends": [
   {
     "name": "kovexy-admin",
-    "servers": [
-      {
-        "address": "127.0.0.1:8000"
-      }
-    ]
+    "address": "127.0.0.1:8000"
   }
 ],
 "domains": [
@@ -121,7 +117,7 @@ your home network.
 That domain belongs to the admin UI alone. A domain with a route to the admin UI may also have redirects and deny
 routes, but no route to another backend and no static files: an app or a page on the same origin could call the
 admin UI with your login. The configuration check refuses such a domain (since 30.11.2026). A backend counts as the admin UI when
-one of its servers uses the admin port on `127.0.0.1`, `::1`, `localhost` or the admin address. Reached through the
+its address uses the admin port on `127.0.0.1`, `::1`, `localhost` or the admin address. Reached through the
 LAN address of the own host instead, Kovexy does not recognize it, so use loopback as above.
 
 ## Ports
@@ -136,7 +132,7 @@ Kovexy only connects to the outside for:
 
 - the ACME CA (Let's Encrypt by default),
 - `api.github.com` for the update check (can be turned off),
-- `github.com` for the country data, only while an access profile uses countries,
+- `github.com` for the country data, once a week (the statistics use it too),
 - the OIDC provider, when OIDC is set up,
 - webhook targets.
 

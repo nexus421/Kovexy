@@ -121,7 +121,7 @@ class AdminWebTest {
         val cookie = login()
         val version = harness.store.current.version
         val created = post("/backends/new", form(
-            "version" to version, "name" to "app", "serverCount" to "1", "s0.address" to "127.0.0.1:9", "s0.weight" to "1", "s0.max" to "0",
+            "version" to version, "name" to "app", "address" to "127.0.0.1:9",
             "healthPath" to "", "expectStatus" to "200", "interval" to "30s", "timeout" to "5s",
         ), cookie)
         assertEquals(302, created.status, created.text)
@@ -142,12 +142,32 @@ class AdminWebTest {
         assertTrue(harness.store.backupDir.listFiles()!!.isNotEmpty(), "Every save keeps a copy of the previous file")
     }
 
+    /** The CA select picks Let's Encrypt or its test servers, a CA set in kovexy.json is only shown and kept. */
+    @Test
+    fun acmeCaSelectKeepsOwnCa(): Unit = runBlocking {
+        val cookie = login()
+        fun save(ca: String) = assertEquals(302, post("/certificates/acme", form("version" to harness.store.current.version, "ca" to ca, "email" to ""), cookie).status)
+        save("staging")
+        assertEquals(bayern.kickner.kovexy.config.LETS_ENCRYPT_STAGING, harness.kovexy.config.acme.effectiveDirectory)
+        save("production")
+        assertEquals(bayern.kickner.kovexy.config.LETS_ENCRYPT_PRODUCTION, harness.kovexy.config.acme.effectiveDirectory)
+
+        val own = "https://ca.example.com/directory"
+        harness.kovexy.configStore.update { it.copy(acme = it.acme.copy(directory = own)) }
+        val page = get("/certificates", cookie).text
+        assertTrue(page.contains(own), "The own CA is shown")
+        assertTrue(page.contains("name=\"ca\"").not(), "No select that would replace it")
+        assertEquals(302, post("/certificates/acme", form("version" to harness.store.current.version, "email" to "admin@example.com"), cookie).status)
+        assertEquals(own, harness.kovexy.config.acme.directory, "Saving the form keeps the own CA")
+        assertEquals("admin@example.com", harness.kovexy.config.acme.email)
+    }
+
     @Test
     fun backupRoundTrip(): Unit = runBlocking {
         val cookie = login()
         post("/backends/new", form(
-            "version" to harness.store.current.version, "name" to "keep", "serverCount" to "1", "s0.address" to "127.0.0.1:9", "s0.weight" to "1",
-            "s0.max" to "0", "expectStatus" to "200", "interval" to "30s", "timeout" to "5s",
+            "version" to harness.store.current.version, "name" to "keep", "address" to "127.0.0.1:9",
+            "expectStatus" to "200", "interval" to "30s", "timeout" to "5s",
         ), cookie)
         harness.kovexy.bans.ban(java.net.InetAddress.getByName("203.0.113.9"), kotlin.time.Duration.parse("1h"), "test", "x")
         // Bans are written in the background
@@ -158,10 +178,10 @@ class AdminWebTest {
         val zip = download.body
 
         harness.kovexy.configStore.update { it.copy(backends = emptyList()) }
-        assertNull(harness.kovexy.backends.group("keep"))
+        assertNull(harness.kovexy.backends.backend("keep"))
         assertTrue(harness.kovexy.bans.lift("203.0.113.9"))
         assertNull(harness.kovexy.restoreBackup(zip.toTempFile()))
-        assertNotNull(harness.kovexy.backends.group("keep"), "Restored and applied")
+        assertNotNull(harness.kovexy.backends.backend("keep"), "Restored and applied")
         assertNotNull(harness.kovexy.bans.banOf(java.net.InetAddress.getByName("203.0.113.9")), "Bans of the restored database are enforced at once")
         assertTrue(harness.store.backupDir.listFiles()!!.any { it.name.startsWith("restore-") })
         // The backup holds the session of this login, a restore must not bring sessions back (audit run-2)

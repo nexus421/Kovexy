@@ -18,7 +18,7 @@ class ProxyIntegrationTest {
     private fun config(backendPort: Int) = """
         {
           "admin": { "port": ADMIN_PORT },
-          "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:$backendPort" } ] } ],
+          "backends": [ { "name": "app", "address": "127.0.0.1:$backendPort" } ],
           "domains": [
             {
               "names": ["a.test", "www.a.test"],

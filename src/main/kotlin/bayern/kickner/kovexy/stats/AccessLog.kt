@@ -1,17 +1,9 @@
 package bayern.kickner.kovexy.stats
 
-import bayern.kickner.klogger.KLogger
 import bayern.kickner.kovexy.access.REASON_HTTPS_REDIRECT
-import bayern.kickner.klogger.staticLog
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.exposed.v1.core.LikePattern
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -33,8 +25,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
-
-private const val TAG = "AccessLog"
 
 /** Requests that may wait for the writer. More are dropped and counted, the proxy never waits for SQLite. */
 private const val QUEUE_CAPACITY = 20_000
@@ -62,7 +52,7 @@ const val FALLBACK_KEY = ""
  * @property durationMs Time until the response was complete.
  * @property domain First domain of the domain, [FALLBACK_KEY] for the fallback.
  * @property route Path of the route, empty if none.
- * @property backend Address of the backend server, empty if none.
+ * @property backend Name of the backend that answered, empty if none.
  * @property userAgent The visitor's `User-Agent`.
  * @property reason Why the request was refused or failed, empty otherwise.
  * @property block [bayern.kickner.kovexy.access.BlockKind] name if Kovexy blocked the request, empty otherwise.
@@ -94,7 +84,7 @@ data class AccessRecord(
 /** Kinds of the daily top lists. */
 enum class TopKind(val label: String) {
     IP("IPs"), COUNTRY("Countries"), PATH("Paths"), USER_AGENT("User agents"), REFERER("Referers"), METHOD("Methods"),
-    BACKEND("Backend servers"), BLOCK_KIND("Blocked by"), BLOCK_REASON("Refusals by reason"),
+    BLOCK_KIND("Blocked by"), BLOCK_REASON("Refusals by reason"),
 }
 
 /** Entries kept per top list, domain and day (Zoraxy limits its lists too). */
@@ -141,7 +131,6 @@ private fun topKeys(r: AccessRecord): List<Pair<TopKind, String>> = listOfNotNul
     TopKind.USER_AGENT to r.userAgent.ifEmpty { "none" },
     r.referer.takeIf { it.isNotEmpty() }?.let { TopKind.REFERER to it },
     TopKind.METHOD to r.method,
-    r.backend.takeIf { it.isNotEmpty() }?.let { TopKind.BACKEND to it },
     r.block.takeIf { it.isNotEmpty() }?.let { TopKind.BLOCK_KIND to it },
     r.reason.takeIf { it.isNotEmpty() && r.status >= 400 }?.let { TopKind.BLOCK_REASON to it },
 ).map { it.first to it.second.take(512) }
@@ -177,36 +166,25 @@ private class Counter(
  * @param zone Time zone of the daily statistics.
  */
 class AccessLog(private val storage: Storage, private val zone: ZoneId = ZoneId.systemDefault()) {
-    private val queue = Channel<AccessRecord>(QUEUE_CAPACITY, BufferOverflow.DROP_LATEST) { dropped.incrementAndGet() }
+    private val queue = BatchQueue<AccessRecord>(QUEUE_CAPACITY, BATCH_SIZE, FLUSH_MILLIS, "Access log") { write(it) }
 
-    /** Records dropped because the queue was full. */
-    val dropped = AtomicLong()
+    /** Records dropped because the queue was full, the writer did not keep up with the database. */
+    val dropped: AtomicLong get() = queue.dropped
+
+    /** Records lost because writing them to the database failed. */
+    val failed: AtomicLong get() = queue.failed
 
     /** Hands a record to the writer, returns at once. */
-    fun record(record: AccessRecord) {
-        if (queue.trySend(record).isFailure) dropped.incrementAndGet()
-    }
+    fun record(record: AccessRecord) = queue.offer(record)
 
     /** Starts the writer in [scope]. */
-    fun start(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
-        while (isActive) {
-            val first = queue.receive()
-            val batch = mutableListOf(first)
-            withTimeoutOrNull(FLUSH_MILLIS) {
-                while (batch.size < BATCH_SIZE) batch += queue.receive()
-            }
-            runCatching { write(batch) }.onFailure {
-                staticLog(KLogger.Level.ERROR, TAG) { "Writing ${batch.size} access records failed: ${it.message}" }
-            }
-        }
-    }
+    fun start(scope: CoroutineScope): Job = queue.start(scope)
 
-    /** Writes everything still queued, for tests and the shutdown. */
-    suspend fun flush() {
-        val batch = mutableListOf<AccessRecord>()
-        while (true) batch += queue.tryReceive().getOrNull() ?: break
-        if (batch.isNotEmpty()) write(batch)
-    }
+    /** Writes everything still queued, for tests. */
+    suspend fun flush() = queue.flush()
+
+    /** Stops taking records and writes everything still queued, for the shutdown. */
+    suspend fun close() = queue.close()
 
     private suspend fun write(batch: List<AccessRecord>) = storage.writeLock.withLock {
         val hourly = HashMap<Pair<String, Long>, Counter>()

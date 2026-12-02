@@ -402,8 +402,8 @@ class ProxyHandler(
         // 7. to 9. Target with its headers
         when (val target = route.target) {
             is Target.Backend -> {
-                val group = pool.group(target.backend)
-                if (group == null) {
+                val backend = pool.backend(target.backend)
+                if (backend == null) {
                     trace.reason = "unknown backend"
                     respondText(call, trace, badGatewayPage(), ContentType.Text.Html, HttpStatusCode.BadGateway)
                 } else {
@@ -412,7 +412,7 @@ class ProxyHandler(
                     val ownCredential = isKovexyBasicCredential(
                         call.request.headers[HttpHeaders.Authorization], (listOf(domain.config.access) + domain.config.routes.map { it.access }).map { it?.let(table::profile) },
                     )
-                    forward(call, table, group, route, rawUri, rawPath, path, peer, trace, basicAuthUser != null || ownCredential)
+                    forward(call, table, backend, route, rawUri, rawPath, path, peer, trace, basicAuthUser != null || ownCredential)
                 }
             }
 
@@ -487,10 +487,10 @@ class ProxyHandler(
             }
 
             is Fallback.Backend -> {
-                val group = pool.group(fallback.backend)
+                val backend = pool.backend(fallback.backend)
                 val root = RouteConfig("/", target = Target.Backend(fallback.backend))
-                if (group == null) respondText(call, trace, badGatewayPage(), ContentType.Text.Html, HttpStatusCode.BadGateway)
-                else forward(call, table, group, root, rawUri, rawPath, path, peer, trace)
+                if (backend == null) respondText(call, trace, badGatewayPage(), ContentType.Text.Html, HttpStatusCode.BadGateway)
+                else forward(call, table, backend, root, rawUri, rawPath, path, peer, trace)
             }
 
             is Fallback.Redirect -> {
@@ -523,17 +523,15 @@ class ProxyHandler(
     }
 
     /**
-     * Forwards to a server of [group], HTTP or WebSocket.
+     * Forwards to [server], HTTP or WebSocket.
      *
      * @param dropAuthorization Removes the `Authorization` header, after Kovexy's own Basic Auth let the request in, so
      *   the password does not reach the backend.
-     * @param exclude Servers that could not be connected for this request. A request without body that finds its
-     *   server unreachable goes to another server that is up (like Caddy, nothing was sent yet).
      */
     private suspend fun forward(
         call: ApplicationCall,
         table: RoutingTable,
-        group: BackendGroup,
+        server: Backend,
         route: RouteConfig,
         rawUri: String,
         rawPath: String,
@@ -541,76 +539,50 @@ class ProxyHandler(
         peer: String,
         trace: Trace,
         dropAuthorization: Boolean = false,
-        exclude: Set<BackendServer> = emptySet(),
     ) {
-        val stickyIn = if (group.config.stickySession) call.request.cookies[group.stickyCookie] else null
-        val server = group.pick(stickyIn, exclude)
-        if (server == null) {
-            trace.reason = "no backend up"
-            respondText(call, trace, badGatewayPage(), ContentType.Text.Html, HttpStatusCode.BadGateway)
-            return
-        }
-        trace.backend = server.address.toString()
-        val stickyOut = if (group.config.stickySession && stickyIn != server.stickyId) {
-            val secure = if (call.request.local.scheme == "https") "; Secure" else ""
-            "${group.stickyCookie}=${server.stickyId}; Path=/; Max-Age=$STICKY_COOKIE_MAX_AGE_SECONDS; HttpOnly; SameSite=Lax$secure"
-        } else null
-
-        val semaphore = server.semaphore()
-        semaphore?.acquire()
-        server.active.incrementAndGet()
-        val failOver = try {
-            val isWebSocket = call.request.httpMethod == HttpMethod.Get &&
-                call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)
-            val headers = backendHeaders(call, table, server, route, peer, trace.clientIp)
-            if (dropAuthorization) headers.remove(HttpHeaders.Authorization)
-            val path = if (route.stripPrefix) stripPrefix(route, rawPath, normalizedPath) else rawPath
-            val query = rawUri.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" }
-            val client = clients().forServer(server.config.skipCertVerify, server.address.host)
-            val clientKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it)) }
-            val tag = WebSocketTag(clientKey)
-            if (isWebSocket) {
-                // Each WebSocket can make Kovexy hold one visitor frame, the number of them bounds the memory
-                val webSocketKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it), WEBSOCKET_IPV6_PREFIX) }
-                if (webSockets.reserve(webSocketKey).not()) {
-                    trace.reason = "too many websockets"
-                    trace.block = BlockKind.RATE_LIMIT
-                    respondText(call, trace, neutralPage(503, "Service Unavailable", "Too many open connections, please try again later."), ContentType.Text.Html, HttpStatusCode.ServiceUnavailable)
-                    return
-                }
-                val scheme = if (server.config.tls) "wss" else "ws"
-                val traffic = WebSocketTraffic()
-                try {
-                    call.proxyWebSocket(client, "$scheme://${server.address}$path$query", headers, headers["Host"] ?: server.address.toString(), webSockets, traffic, tag)
-                    trace.status = 101
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: WebSocketRefusedException) {
-                    trace.reason = "websocket refused by backend"
-                    respondText(call, trace, neutralPage(e.status.value, e.status.description, "The service refused the connection."), ContentType.Text.Html, e.status)
-                } catch (e: Throwable) {
-                    if (trace.status == 0) backendFailed(call, server, e, trace)
-                } finally {
-                    webSockets.release(webSocketKey)
-                    trace.bytesIn.set(traffic.toBackend.get())
-                    trace.bytesOut.set(traffic.toVisitor.get())
-                }
+        trace.backend = server.name
+        val isWebSocket = call.request.httpMethod == HttpMethod.Get &&
+            call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)
+        val headers = backendHeaders(call, table, server, route, peer, trace.clientIp)
+        if (dropAuthorization) headers.remove(HttpHeaders.Authorization)
+        val path = if (route.stripPrefix) stripPrefix(route, rawPath, normalizedPath) else rawPath
+        val query = rawUri.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" }
+        val client = clients().forServer(server.config.skipCertVerify, server.address.host)
+        val clientKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it)) }
+        val tag = WebSocketTag(clientKey)
+        if (isWebSocket) {
+            // Each WebSocket can make Kovexy hold one visitor frame, the number of them bounds the memory
+            val webSocketKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it), WEBSOCKET_IPV6_PREFIX) }
+            if (webSockets.reserve(webSocketKey).not()) {
+                trace.reason = "too many websockets"
+                trace.block = BlockKind.RATE_LIMIT
+                respondText(call, trace, neutralPage(503, "Service Unavailable", "Too many open connections, please try again later."), ContentType.Text.Html, HttpStatusCode.ServiceUnavailable)
                 return
             }
-            val canFailOver = group.servers.any { it != server && it !in exclude && it.healthy }
-            forwardHttp(call, client, server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, route, stickyOut, trace, tag, canFailOver)
-        } finally {
-            server.active.decrementAndGet()
-            semaphore?.release()
+            val scheme = if (server.config.tls) "wss" else "ws"
+            val traffic = WebSocketTraffic()
+            try {
+                call.proxyWebSocket(client, "$scheme://${server.address}$path$query", headers, headers["Host"] ?: server.address.toString(), webSockets, traffic, tag)
+                trace.status = 101
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WebSocketRefusedException) {
+                trace.reason = "websocket refused by backend"
+                respondText(call, trace, neutralPage(e.status.value, e.status.description, "The service refused the connection."), ContentType.Text.Html, e.status)
+            } catch (e: Throwable) {
+                if (trace.status == 0) backendFailed(call, server, e, trace)
+            } finally {
+                webSockets.release(webSocketKey)
+                trace.bytesIn.set(traffic.toBackend.get())
+                trace.bytesOut.set(traffic.toVisitor.get())
+            }
+            return
         }
-        if (failOver) {
-            staticLog(KLogger.Level.DEBUG, TAG) { "Backend ${server.address} unreachable, trying another server of ${group.config.name}" }
-            forward(call, table, group, route, rawUri, rawPath, normalizedPath, peer, trace, dropAuthorization, exclude + server)
-        }
+        forwardHttp(call, client, server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, route, trace, tag)
     }
 
     /** The request headers for the backend: hop-by-hop removed, `X-Forwarded-*` and `X-Real-IP` set, route rules applied. */
-    private fun backendHeaders(call: ApplicationCall, table: RoutingTable, server: BackendServer, route: RouteConfig, peer: String, clientIp: String): HeaderList {
+    private fun backendHeaders(call: ApplicationCall, table: RoutingTable, server: Backend, route: RouteConfig, peer: String, clientIp: String): HeaderList {
         val headers = HeaderList(call.request.headers.entries().flatMap { (name, values) -> values.map { name to it } })
         headers.removeHopByHop()
         headers.remove(ADMIN_RELAY_HEADER)
@@ -637,15 +609,13 @@ class ProxyHandler(
     private suspend fun forwardHttp(
         call: ApplicationCall,
         client: io.ktor.client.HttpClient,
-        server: BackendServer,
+        server: Backend,
         url: String,
         headers: HeaderList,
         route: RouteConfig,
-        stickyOut: String?,
         trace: Trace,
         tag: WebSocketTag,
-        canFailOver: Boolean,
-    ): Boolean {
+    ) {
         val method = call.request.httpMethod
         val length = headers["Content-Length"]?.toLongOrNull()
         // HTTP/2 has no Transfer-Encoding, a streamed body there comes without Content-Length
@@ -687,7 +657,7 @@ class ProxyHandler(
                 val exchange = async {
                     statement.execute { response ->
                         headersArrived.set(true)
-                        relayResponse(call, response, method, route, stickyOut, trace, tag)
+                        relayResponse(call, response, method, route, trace, tag)
                     }
                 }
                 val watchdog = if (timeout.isPositive()) launch {
@@ -705,33 +675,27 @@ class ProxyHandler(
                 }
             }
         }
-        val error = responded.exceptionOrNull() ?: return false
+        val error = responded.exceptionOrNull() ?: return
         if (timedOut.get()) {
             trace.reason = "backend timeout"
             staticLog(KLogger.Level.DEBUG, TAG) { "Backend ${server.address} sent no answer within $timeout" }
             runCatching { respondText(call, trace, neutralPage(504, "Gateway Timeout", "The service did not answer in time."), ContentType.Text.Html, HttpStatusCode.GatewayTimeout) }
-            return false
+            return
         }
         if (error.isVisitorGone()) {
             // The visitor went away, the backend did nothing wrong (nginx logs 499)
             trace.status = STATUS_CLIENT_GONE
             trace.reason = "client gone"
-            return false
+            return
         }
         if (error is CancellationException) throw error
         if (trace.status != 0) {
             // The response had started, the visitor sees a cut off body
             trace.reason = "backend aborted"
             staticLog(KLogger.Level.DEBUG, TAG) { "Backend ${server.address} aborted: ${error.reason()}" }
-            return false
-        }
-        // Nothing was sent to the backend and nothing to the visitor, another server can take the request
-        if (canFailOver && hasBody.not() && error.isConnectError()) {
-            server.markHealth(false, "connection failed: ${error.reason()}", clock(), events)
-            return true
+            return
         }
         backendFailed(call, server, error, trace)
-        return false
     }
 
     /** Relays the backend's [response] to the visitor with the route's header rules. */
@@ -740,7 +704,6 @@ class ProxyHandler(
         response: io.ktor.client.statement.HttpResponse,
         method: HttpMethod,
         route: RouteConfig,
-        stickyOut: String?,
         trace: Trace,
         tag: WebSocketTag,
     ) {
@@ -748,7 +711,6 @@ class ProxyHandler(
         val out = HeaderList(response.headers.entries().flatMap { (name, values) -> values.map { name to it } })
         out.removeHopByHop()
         out.apply(route.responseHeaders)
-        stickyOut?.let { out.add(HttpHeaders.SetCookie, it) }
         val responseLength = out["Content-Length"]?.toLongOrNull()
         out.remove("Content-Length")
         val outHeaders = Headers.build { out.entries.forEach { (name, value) -> append(name, value) } }
@@ -777,7 +739,7 @@ class ProxyHandler(
     private val certificateWarnings = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Answers 502 and marks the server down on a connection error (passive health check, Zoraxy). */
-    private suspend fun backendFailed(call: ApplicationCall, server: BackendServer, error: Throwable, trace: Trace) {
+    private suspend fun backendFailed(call: ApplicationCall, server: Backend, error: Throwable, trace: Trace) {
         val connectError = error.isConnectError()
         if (connectError) server.markHealth(false, "connection failed: ${error.reason()}", clock(), events)
         val certificateError = generateSequence(error) { it.cause }.any { it is java.security.cert.CertificateException || it::class.simpleName == "TLSException" }

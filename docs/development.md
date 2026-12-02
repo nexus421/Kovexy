@@ -15,7 +15,7 @@ The tests use real ports: a small Ktor CIO server plays the backend, requests go
 SNI. Covered: certificate per domain and fallback, certificate swaps under load without errors, admin port moved
 while running, HTTP/2 (needs `curl`), WebSocket through an idle timeout and closing after a config change, 50 MB
 download and 20 MB upload streamed, an invalid file changing nothing, routing, headers, redirects, static files,
-fallback, load balancing, health checks, sticky sessions, admin UI guards and forms, backup, renewal backoff,
+fallback, health checks, admin UI guards and forms, backup, renewal backoff,
 webhook bundling. Phase 2: IP lists, route profile replacing the domain profile, trap paths banning for all domains
 with lift and expiry, exploit filter, AI crawlers, rate limit, methods, Basic Auth, connection limit changed while
 running (with TLS), OIDC login in the modes `oidc` and `both` against a mock provider, audit diff without secrets,
@@ -116,7 +116,7 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | `bayern.kickner.kovexy` | `Main.kt` (command line), `Kovexy.kt` (wiring, live apply), `Common.kt`, `UpdateCheck.kt`, `Watchdog.kt` (systemd watchdog) |
 | `config` | Data model, validation, `ConfigStore` (atomic writes, backups, file watcher), network helpers |
 | `tls` | `DynamicKeyManager`, `CertStore`, `CertificateManager` (renewal, backoff), acme4j issuer |
-| `proxy` | Jetty server and connectors, routing table, `ProxyHandler`, backend state, load balancing, health checks, WebSocket relay, headers |
+| `proxy` | Jetty server and connectors, routing table, `ProxyHandler`, backend state, health checks, WebSocket relay, headers |
 | `site` | Static files, neutral pages |
 | `web` | Admin UI: guards, layout, pages, SVG charts |
 | `auth` | Password hashing, sessions, login lockout |

@@ -67,7 +67,7 @@ const val LETS_ENCRYPT_STAGING = "https://acme-staging-v02.api.letsencrypt.org/d
  * @property accessProfiles Reusable access profiles for domains and routes.
  * @property dyndnsClients Clients that report their IP to a domain with `dyndns`, see [DyndnsClient].
  * @property aiCrawlers Changes to the shipped AI crawler list, for every profile.
- * @property backends Reusable groups of backend servers.
+ * @property backends Backends, each one server, used by routes of any domain.
  * @property domains Domains with their names and routes.
  * @property webhooks Webhook targets for notifications.
  * @property limits Timeouts and size limits.
@@ -185,7 +185,8 @@ data class SessionConfig(
 /**
  * ACME settings. Using ACME means agreeing to the terms of service of the CA.
  *
- * @property directory URL of the ACME directory.
+ * @property directory URL of the ACME directory. Another CA than Let's Encrypt is set here in kovexy.json only, it
+ *   must work without external account binding (EAB) and with the HTTP-01 challenge.
  * @property staging Uses Let's Encrypt staging instead of [directory].
  * @property email Optional contact address for the account at the CA.
  */
@@ -197,6 +198,9 @@ data class AcmeConfig(
 ) {
     /** The directory orders go to. */
     val effectiveDirectory: String get() = if (staging) LETS_ENCRYPT_STAGING else directory
+
+    /** Whether kovexy.json names a CA other than Let's Encrypt, the admin UI then only shows it. */
+    val hasOwnCa: Boolean get() = directory != LETS_ENCRYPT_PRODUCTION && directory != LETS_ENCRYPT_STAGING
 }
 
 /**
@@ -214,42 +218,26 @@ data class ListenerConfig(
 )
 
 /**
- * A reusable group of backend servers.
+ * A backend: one server Kovexy forwards to. Several routes and domains can use the same backend.
  *
  * @property name Unique name, referenced by targets.
- * @property servers The servers of the group.
- * @property stickySession Sends a visitor to the same server again, through a cookie.
+ * @property address `host:port`, IPv6 addresses in brackets.
+ * @property tls Talks HTTPS to the backend.
+ * @property skipCertVerify Accepts any certificate of the backend, e.g. a self signed one.
  * @property healthCheck Active health check, off without a path.
  */
 @Serializable
 data class BackendConfig(
     val name: String,
-    val servers: List<BackendServerConfig>,
-    val stickySession: Boolean = false,
+    val address: String,
+    val tls: Boolean = false,
+    val skipCertVerify: Boolean = false,
     val healthCheck: HealthCheckConfig = HealthCheckConfig(),
 )
 
 /**
- * One backend server.
- *
- * @property address `host:port`, IPv6 addresses in brackets.
- * @property tls Talks HTTPS to the server.
- * @property skipCertVerify Accepts any certificate of the server, e.g. a self signed one.
- * @property weight Share of the requests. `0` makes it a backup that only gets requests when no other server is up.
- * @property maxConnections Concurrent requests to this server, more wait. `0` is unlimited.
- */
-@Serializable
-data class BackendServerConfig(
-    val address: String,
-    val tls: Boolean = false,
-    val skipCertVerify: Boolean = false,
-    val weight: Int = 1,
-    val maxConnections: Int = 0,
-)
-
-/**
- * Active health check of every server of a group. Without [path] servers are only checked passively: a connection
- * error marks a server as down, it is tried again every 30 seconds.
+ * Active health check of a backend. Without [path] the backend is only checked passively: a connection error marks it
+ * as down, it is tried again every 30 seconds. The state is shown and reported, requests go to the backend either way.
  *
  * @property path Path of a `GET` request, e.g. `/health`. Empty turns the active check off.
  * @property interval Time between two checks.
@@ -469,10 +457,10 @@ enum class WebhookEvent(val label: String) {
     CERT_FAILED("Certificate failed"),
 
     @SerialName("backendDown")
-    BACKEND_DOWN("Backend server down"),
+    BACKEND_DOWN("Backend down"),
 
     @SerialName("backendUp")
-    BACKEND_UP("Backend server up again"),
+    BACKEND_UP("Backend up again"),
 
     @SerialName("ipBanned")
     IP_BANNED("IP banned"),
@@ -529,8 +517,8 @@ data class WebhookConfig(
  * Timeouts and size limits. Not listed and therefore unlimited: waiting for the response headers of a backend,
  * the request body and the lifetime of a WebSocket.
  *
- * @property backendConnectTimeout Time to connect to a backend server.
- * @property backendKeepAlive Time an idle connection to a backend server stays open for reuse.
+ * @property backendConnectTimeout Time to connect to a backend.
+ * @property backendKeepAlive Time an idle connection to a backend stays open for reuse.
  * @property clientIdleTimeout Time a client connection may be idle. Jetty has no separate timeout for reading the
  *   request headers, this one covers a client that stops sending them. Waiting for a backend whose answer has not
  *   started does not count, [backendResponseTimeout] limits that (decided on 29.11.2026).
@@ -542,7 +530,7 @@ data class WebhookConfig(
  * @property maxConnectionsPerAddress Open connections on the proxy ports of one address (IPv6 per /64), `0` is
  *   unlimited. Keeps a single host from taking all [maxConnections] (decided on 19.11.2026). Loopback and
  *   `trustedProxies` are not limited, every visitor comes from them.
- * @property backendResponseTimeout Time a backend server may take for the response headers, counted after the request
+ * @property backendResponseTimeout Time a backend may take for the response headers, counted after the request
  *   body was sent (like Caddy's `response_header_timeout`). A body that is already streaming, server-sent events and
  *   WebSockets have no limit. `0s` is off. The default of 10 minutes leaves room for slow services, a hanging backend
  *   no longer holds a visitor forever (decided on 28.11.2026).
@@ -560,19 +548,21 @@ data class LimitsConfig(
 )
 
 /**
- * How long data is kept. Daily statistics are kept forever.
+ * How long data is kept. Daily statistics are kept forever. The defaults (60 days, hourly statistics 30 days) were
+ * lowered from 90 days on 02.12.2026, a home server needs no longer history.
  *
  * @property accessLog Entries of the access log.
- * @property hourlyStats Hourly statistics.
+ * @property hourlyStats Hourly statistics, with the response time histograms: the median and percentiles reach back
+ *   only this far.
  * @property audit Audit log entries.
  * @property securityEvents Security events.
  */
 @Serializable
 data class RetentionConfig(
-    val accessLog: TextDuration = 90.days,
-    val hourlyStats: TextDuration = 90.days,
-    val audit: TextDuration = 90.days,
-    val securityEvents: TextDuration = 90.days,
+    val accessLog: TextDuration = 60.days,
+    val hourlyStats: TextDuration = 30.days,
+    val audit: TextDuration = 60.days,
+    val securityEvents: TextDuration = 60.days,
 )
 
 /** Paths that only scanners call, default of [TrapPathsConfig.paths]. */

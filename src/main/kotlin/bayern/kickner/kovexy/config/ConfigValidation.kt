@@ -138,15 +138,8 @@ private fun MutableList<String>.validateAcme(acme: AcmeConfig) {
 
 private fun MutableList<String>.validateBackend(owner: String, backend: BackendConfig) {
     if (backend.name.isBlank()) add("$owner.name must not be blank")
-    if (backend.servers.isEmpty()) add("$owner (\"${backend.name}\") needs at least one server")
-    backend.servers.forEachIndexed { j, server ->
-        val where = "$owner.servers[$j]"
-        if (HostPort.parse(server.address) == null) add("$where.address \"${server.address}\" must be host:port, IPv6 as [address]:port")
-        if (server.weight < 0) add("$where.weight must not be negative")
-        if (server.maxConnections < 0) add("$where.maxConnections must not be negative")
-        if (server.skipCertVerify && server.tls.not()) add("$where.skipCertVerify only makes sense with tls")
-    }
-    backend.servers.groupBy { it.address }.filter { it.value.size > 1 }.keys.forEach { add("$owner lists server $it more than once") }
+    if (HostPort.parse(backend.address) == null) add("$owner.address \"${backend.address}\" must be host:port, IPv6 as [address]:port")
+    if (backend.skipCertVerify && backend.tls.not()) add("$owner.skipCertVerify only makes sense with tls")
     val check = backend.healthCheck
     if (check.path.isNotEmpty() && check.path.startsWith("/").not()) add("$owner.healthCheck.path must start with /")
     if (check.interval < 1.seconds) add("$owner.healthCheck.interval must be at least 1s")
@@ -292,11 +285,11 @@ private fun MutableList<String>.validateProfile(owner: String, profile: AccessPr
 }
 
 /**
- * Whether a server of this backend is Kovexy's own admin UI: the port of [admin] on loopback, `localhost` or the
- * admin address itself. The same port on another host is somebody else's.
+ * Whether this backend is Kovexy's own admin UI: the port of [admin] on loopback, `localhost` or the admin address
+ * itself. The same port on another host is somebody else's.
  */
-fun BackendConfig.leadsToAdmin(admin: AdminConfig): Boolean = servers.any { server ->
-    val address = HostPort.parse(server.address) ?: return@any false
-    address.port == admin.port && (address.host.equals("localhost", ignoreCase = true) || address.host == admin.host ||
+fun BackendConfig.leadsToAdmin(admin: AdminConfig): Boolean {
+    val address = HostPort.parse(this.address) ?: return false
+    return address.port == admin.port && (address.host.equals("localhost", ignoreCase = true) || address.host == admin.host ||
         parseIpLiteral(address.host)?.let { java.net.InetAddress.getByAddress(it).isLoopbackAddress } == true)
 }

@@ -53,7 +53,7 @@ config that still has them is refused like any unknown field, delete them.
 | `accessProfiles` | `[]` | Reusable access profiles, see below |
 | `dyndnsClients` | `[]` | DynDNS clients, see below |
 | `aiCrawlers` | no changes | Changes to the shipped AI crawler list for every profile, see below |
-| `backends` | `[]` | Named backends with their servers |
+| `backends` | `[]` | Named backends, each one server |
 | `domains` | `[]` | Domains with their names and routes |
 | `webhooks` | `[]` | Webhook targets |
 | `limits` | see below | Timeouts and sizes |
@@ -81,23 +81,21 @@ Host and port can change while running, the admin connector moves at once.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `directory` | Let's Encrypt production | ACME directory URL |
-| `staging` | `false` | Uses Let's Encrypt staging instead |
+| `directory` | Let's Encrypt production | ACME directory URL. Another CA is set here only, it must work without external account binding (EAB) and with the HTTP-01 challenge. The admin UI then shows it and keeps it |
+| `staging` | `false` | Uses Let's Encrypt staging instead of `directory` |
 | `email` | empty | Optional contact address |
 
-Using ACME means agreeing to the terms of service of the CA, like with Caddy.
+Using ACME means agreeing to the terms of service of the CA, like with Caddy. The admin UI offers Let's Encrypt and
+its test servers (staging), since 02.12.2026 it has no field for the directory any more.
 
 ### `backends[]`
 
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | required | Unique, targets refer to it |
-| `servers[].address` | required | `host:port`, IPv6 as `[address]:port` |
-| `servers[].tls` | `false` | HTTPS to the server. The `Host` header then carries the server address, like Caddy since 2.11, `X-Forwarded-Host` keeps the original name |
-| `servers[].skipCertVerify` | `false` | Accepts any certificate, e.g. self-signed. Without it the certificate must come from a trusted CA and name the address: an IP address as IP entry, a name as DNS entry. A server configured by IP with a certificate for its name needs the name as address |
-| `servers[].weight` | `1` | `0` makes a backup server |
-| `servers[].maxConnections` | `0` | Concurrent requests, more wait. `0` is unlimited |
-| `stickySession` | `false` | Cookie `kovexy_sticky_<hash>`, one day |
+| `address` | required | `host:port`, IPv6 as `[address]:port` |
+| `tls` | `false` | HTTPS to the backend. The `Host` header then carries the backend address, like Caddy since 2.11, `X-Forwarded-Host` keeps the original name |
+| `skipCertVerify` | `false` | Accepts any certificate, e.g. self-signed. Without it the certificate must come from a trusted CA and name the address: an IP address as IP entry, a name as DNS entry. A backend configured by IP with a certificate for its name needs the name as address |
 | `healthCheck.path` | empty | Without a path only passive checks |
 | `healthCheck.interval` | `"30s"` | |
 | `healthCheck.timeout` | `"5s"` | |
@@ -193,10 +191,10 @@ has no separate timeout for reading the request headers, `clientIdleTimeout` cov
 
 | Field | Default |
 |---|---|
-| `accessLog` | `"90d"` |
-| `hourlyStats` | `"90d"` |
-| `audit` | `"90d"` |
-| `securityEvents` | `"90d"` |
+| `accessLog` | `"60d"` |
+| `hourlyStats` | `"30d"` |
+| `audit` | `"60d"` |
+| `securityEvents` | `"60d"` |
 
 Daily statistics are kept forever, like Zoraxy. The daily top lists of IP addresses are personal data and go with
 `accessLog`, the other top lists stay. Response time histograms (for the percentiles) go with `hourlyStats`.
@@ -267,8 +265,10 @@ Visitors cannot name a user towards an app either: `X-Forwarded-User`, `X-Forwar
 ### Country data
 
 Kovexy always downloads `user-country` (IPv4 and IPv6, about
-26 MB) from https://github.com/sapics/ip-location-db to `<dataDir>/geo/`, checks the published SHA-256 sums once a day
-and downloads again only when they changed. Every file is checked against its sum before it is used. Stored data is read
+26 MB) from https://github.com/sapics/ip-location-db to `<dataDir>/geo/`, checks the published SHA-256 sums once a week
+(plus up to 6 hours at random, so installations do not all ask at once) and downloads again only when they changed. The
+time of the last good check is kept in `<dataDir>/geo/last-check`, a restart does not check again. A failed check is
+repeated after an hour. Access, Country data, "Update now" checks at once. Every file is checked against its sum before it is used. Stored data is read
 before the proxy ports open, so a restart has no moment without it. While no data is loaded (first start, download
 failed), every country is unknown: blocked countries block nobody, allowed countries let nobody in, IP rules always
 apply. The status page warns then. The statistics use the data as well, that is why it is

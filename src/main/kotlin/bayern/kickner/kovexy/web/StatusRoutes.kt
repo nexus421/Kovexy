@@ -75,7 +75,7 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
     val errorsToday = todayRows.sumOf { it.status5xx }
     val blockedToday = todayRows.sumOf { it.blocked }
     val redirectsToday = todayRows.sumOf { it.redirected }
-    val servers = kovexy.backends.all().flatMap { it.servers }
+    val backends = kovexy.backends.all()
     val certs = kovexy.certificates.status().filter { it.wanted }
     val certProblems = certs.count { it.lastError != null || it.notAfter == null || it.notAfter - now < EXPIRY_WARNING.inWholeMilliseconds }
     // Country allow lists fail closed, without data they only let allowIps and allowLocal in
@@ -86,39 +86,40 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
 
     div("stats-grid") {
         stat("${config.domains.count { it.enabled }} / ${config.domains.size}", "Domains enabled", "/domains")
-        stat("${servers.count { it.healthy }} / ${servers.size}", "Backend servers up", "/backends")
+        stat("${backends.count { it.healthy }} / ${backends.size}", "Backends up", "/backends")
         stat("${certs.size - certProblems} / ${certs.size}", "Certificates fine", "/certificates")
         stat(requestsToday.toString(), "Requests today", "/statistics")
         stat(blockedToday.toString(), "Blocked today", "/access-log?status=blocked")
         stat(redirectsToday.toString(), "HTTPS redirects today", "/access-log?status=redirects")
         stat(errorsToday.toString(), "5xx answers today", "/access-log?status=5")
-        stat(kovexy.webSockets.count.toString(), "Open WebSockets")
     }
 
     div("columns gap-top") {
         card("Backends") {
-            val groups = kovexy.backends.all()
-            if (groups.isEmpty()) p("muted") { +t("No backends yet.") }
+            if (backends.isEmpty()) p("muted") { +t("No backends yet.") }
             else div("table-wrap") {
                 table("stack-mobile") {
-                    thead { tr { th { +t("Server") }; th { +t("Backend") }; th { +t("State") }; th(classes = "num") { +t("Active") } } }
+                    thead { tr { th { +t("Backend") }; th { +t("Address") }; th { +t("State") } } }
                     tbody {
-                        groups.forEach { group ->
-                            group.servers.forEach { server ->
-                                tr {
-                                    td { attributes["data-label"] = t("Server"); +server.address.toString() }
-                                    td { attributes["data-label"] = t("Backend"); a(href = "/backends/${urlPart(group.config.name)}") { +group.config.name } }
-                                    td {
-                                        attributes["data-label"] = t("State")
-                                        if (server.healthy) pill("ok", "up") else pill("error", "down")
-                                        server.lastError?.let { span("muted small") { +" $it" } }
-                                    }
-                                    td("num") { attributes["data-label"] = t("Active"); +server.active.get().toString() }
+                        backends.forEach { backend ->
+                            tr {
+                                td { attributes["data-label"] = t("Backend"); a(href = "/backends/${urlPart(backend.name)}") { +backend.name } }
+                                td { attributes["data-label"] = t("Address"); +backend.address.toString() }
+                                td {
+                                    attributes["data-label"] = t("State")
+                                    if (backend.healthy) pill("ok", "up") else pill("error", "down")
+                                    backend.lastError?.let { span("muted small") { +" $it" } }
                                 }
                             }
                         }
                     }
                 }
+            }
+            // A moment value, only worth a line while there are any
+            when (val open = kovexy.webSockets.count) {
+                0 -> Unit
+                1 -> p("muted small") { +t("1 WebSocket is open.") }
+                else -> p("muted small") { +t("{0} WebSockets are open.", open) }
             }
         }
         card("Certificates") {
@@ -182,9 +183,17 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
     }
     p("muted small") {
         +t("Running since {0}.", formatTimestamp(kovexy.startedAt))
-        val dropped = kovexy.accessLog.dropped.get()
-        if (dropped > 0) +t(" {0} access log records were dropped because the database could not keep up.", dropped)
+        lostNote(kovexy.accessLog.dropped.get(), " 1 access log record was dropped because the database could not keep up.", " {0} access log records were dropped because the database could not keep up.")
+        lostNote(kovexy.accessLog.failed.get(), " 1 access log record was lost because writing to the database failed.", " {0} access log records were lost because writing to the database failed.")
+        lostNote(kovexy.security.dropped.get(), " 1 security event was dropped because the database could not keep up.", " {0} security events were dropped because the database could not keep up.")
+        lostNote(kovexy.security.failed.get(), " 1 security event was lost because writing to the database failed.", " {0} security events were lost because writing to the database failed.")
     }
+}
+
+/** Appends [one] or [many] when [count] entries were lost since the start, nothing when none were. */
+private fun FlowContent.lostNote(count: Long, one: String, many: String) {
+    if (count == 1L) +t(one)
+    else if (count > 1) +t(many, count)
 }
 
 /** The state of a certificate as pill. */
