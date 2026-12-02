@@ -66,19 +66,19 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
             }
             val totals = rows.values.flatten()
             div("stats-grid gap-top") {
-                stat(totals.sumOf { it.requests }.toString(), "Requests")
-                stat(totals.sumOf { it.status4xx }.toString(), "4xx answers")
-                stat(totals.sumOf { it.status5xx }.toString(), "5xx answers")
-                stat(totals.sumOf { it.blocked }.toString(), "Blocked")
-                stat(totals.sumOf { it.redirected }.toString(), "HTTPS redirects")
-                stat(bytes(totals.sumOf { it.bytesOut }), "Sent")
-                stat(bytes(totals.sumOf { it.bytesIn }), "Received")
+                stat(totals.sumOf { it.requests }.toString(), "Requests", note = "Every request Kovexy answered.")
+                stat(totals.sumOf { it.status4xx }.toString(), "4xx answers", note = "Client errors, for example 404 not found or 403 blocked.")
+                stat(totals.sumOf { it.status5xx }.toString(), "5xx answers", note = "Server errors: a backend failed or could not be reached.")
+                stat(totals.sumOf { it.blocked }.toString(), "Blocked", note = "Stopped by an access profile or a ban.")
+                stat(totals.sumOf { it.redirected }.toString(), "HTTPS redirects", note = "Visitors who came over http and were sent to https.")
+                stat(bytes(totals.sumOf { it.bytesOut }), "Sent", note = "Data sent to visitors.")
+                stat(bytes(totals.sumOf { it.bytesIn }), "Received", note = "Data visitors sent, for example uploads.")
                 val requests = totals.sumOf { it.requests }
-                stat(if (requests == 0L) "-" else "${totals.sumOf { it.durationSum } / requests} ms", "Mean response time")
+                stat(if (requests == 0L) "-" else "${totals.sumOf { it.durationSum } / requests} ms", "Mean response time", note = "Average time until the answer was complete.")
                 val histogram = sumHistograms(kovexy.storage.latencyHistograms(buckets.first(), domain).values)
-                stat(formatLatencyBound(histogramQuantile(histogram, 0.5)), "Median")
-                stat(formatLatencyBound(histogramQuantile(histogram, 0.95)), "95th percentile")
-                stat(formatLatencyBound(histogramQuantile(histogram, 0.99)), "99th percentile")
+                stat(formatLatencyBound(histogramQuantile(histogram, 0.5)), "Median", note = "Half of the requests were faster.")
+                stat(formatLatencyBound(histogramQuantile(histogram, 0.95)), "95th percentile", note = "95 of 100 requests were faster.")
+                stat(formatLatencyBound(histogramQuantile(histogram, 0.99)), "99th percentile", note = "99 of 100 requests were faster.")
             }
             card("Requests by status", "gap-top") { chart("/statistics/chart.svg?metric=requests&$query", t("Requests per {0} by status class", t(if (range.hourly) "hour" else "day"))) }
             card("Blocked requests", "gap-top") {
@@ -126,6 +126,7 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
             div("top-grid gap-top") {
                 TopKind.entries.forEach { kind ->
                     card(kind.label) {
+                        topKindNote(kind)?.let { p("muted small") { +t(it) } }
                         val entries = tops[kind].orEmpty()
                         if (entries.isEmpty()) p("muted") { +t("None.") }
                         else table("top-list") {
@@ -208,4 +209,11 @@ private fun topKeyLabel(kind: TopKind, key: String): String = when {
     kind == TopKind.COUNTRY && key == TOP_KEY_UNKNOWN_COUNTRY -> t("unknown")
     kind == TopKind.USER_AGENT && key == TOP_KEY_NO_USER_AGENT -> t("none")
     else -> key
+}
+
+/** One line above the top lists that overlap, so it is clear what each one counts. */
+private fun topKindNote(kind: TopKind): String? = when (kind) {
+    TopKind.BLOCK_KIND -> "Which protection rule stopped the request."
+    TopKind.BLOCK_REASON -> "Requests Kovexy refused or could not forward (4xx or 5xx), with the reason, for example no route or backend unreachable. Blocked requests count here too, errors a backend answers itself do not."
+    else -> null
 }

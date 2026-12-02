@@ -352,6 +352,9 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
             form(action = action, method = FormMethod.post, classes = "form") {
                 versionField(version)
                 textField("Name", "name", profile.name, help = "profile.name", hint = t("Domains and routes refer to the profile by this name. Renaming updates them."))
+                p("muted small") {
+                    +t("Order: first the block list, a blocked IP or country is always refused, even when it is on the allow list too. Then the allow list. So you can allow a country and still block single IPs from it.")
+                }
                 fold("Block list", (profile.denyIps.size + profile.denyCountries.size).let(::entriesState), open = problems.isNotEmpty()) {
                     p("muted small") { +t("Matching visitors get 403. Countries only count when the country of the IP is known.") }
                     textAreaField("IPs and ranges", "denyIps", profile.denyIps.joinToString("\n"), rows = 2, hint = t("One per line, e.g. 203.0.113.7 or 198.51.100.0/24"))

@@ -200,13 +200,23 @@ private suspend fun ApplicationCall.passwordPage(kovexy: Kovexy, name: String, p
             copyBlock(password)
         }
         card("FRITZ!Box", "gap-top") {
-            p("muted") { +t("Internet, Permit Access, DynDNS, User-defined") }
-            copyBlock("https://<username>:<pass>@${host ?: "dyndns.example.com"}/nic/update?hostname=<domain>&myip=<ipaddr>,<ip6lanprefix>")
-            keyValues("Domain name" to (host ?: "dyndns.example.com"), "User name" to name)
+            p("muted") { +t("Internet, Permit Access, DynDNS, User-defined. Copy each value into the field of the same name.") }
+            // Named like the fields of the FRITZ!Box, so the guide can be followed field by field
+            copyField("Update URL", "https://<username>:<pass>@${host ?: "dyndns.example.com"}/nic/update?hostname=<domain>&myip=<ipaddr>,<ip6lanprefix>")
+            p("muted small") { +t("Leave <username>, <pass>, <domain>, <ipaddr> and <ip6lanprefix> as they are, the FRITZ!Box fills them in from the fields below and its own addresses.") }
+            copyField("Domain name", host ?: "dyndns.example.com")
+            copyField("User name", name)
+            copyField("Router password", password)
         }
         card("Other clients", "gap-top") {
             p("muted") { +t("ddclient, inadyn, OPNsense and others: protocol dyndns2, HTTPS, path /nic/update.") }
             keyValues("Server" to (host ?: "dyndns.example.com"), "User name" to name)
         }
     }
+}
+
+/** A small heading over a value with a copy button, one field of a router form. */
+private fun FlowContent.copyField(label: String, value: String) {
+    p("copy-label") { +t(label) }
+    copyBlock(value)
 }

@@ -107,7 +107,7 @@ fun Route.domainRoutes(kovexy: Kovexy) {
         val backend = params["rootBackend"].orEmpty()
         val withRoot = if (backend.isNotEmpty() && domain.dyndns.not()) domain.copy(routes = listOf(RouteConfig("/", target = Target.Backend(backend)))) else domain
         // The backend is refused, not dropped, the admin picked it and gets told why it cannot be used
-        val dyndnsProblems = if (backend.isNotEmpty() && domain.dyndns) listOf("A domain used for DynDNS has no routes, set \"Forward / to\" to \"nothing yet\"") else emptyList()
+        val dyndnsProblems = if (backend.isNotEmpty() && domain.dyndns) listOf("A domain used for DynDNS has no routes, set \"Send to backend\" to \"nothing yet\"") else emptyList()
         val problems = (parseProblems + dyndnsProblems).ifEmpty { call.saveConfig(params["version"]) { it.copy(domains = it.domains + withRoot) } }
         if (problems == null) return@post call.respondRedirect("/domains/${kovexy.config.domains.size - 1}?done=domain-saved")
         call.domainForm(kovexy, null, withRoot, problems, params["version"])
@@ -242,11 +242,11 @@ private suspend fun ApplicationCall.domainForm(kovexy: Kovexy, index: Int?, doma
                 checkField("Enabled", "enabled", domain.enabled, help = "domain.enabled")
                 checkField("Write requests to the access log", "accessLog", domain.accessLog)
                 checkField("Use for DynDNS", "dyndns", domain.dyndns, hint = "answers only /nic/update, no routes", help = "domain.dyndns")
-                profileSelect(kovexy, domain.access, "No profile, every visitor gets in", "A route with its own profile replaces it completely.")
+                profileSelect(kovexy, domain.access, "No access profile", "A route with its own profile replaces it completely.")
                 if (index == null) {
                     val backends = kovexy.config.backends.map { it.name to it.name }
-                    selectField("Forward / to", "rootBackend", backends.firstOrNull()?.first.orEmpty(), listOf("" to "nothing yet, add routes later") + backends,
-                        hint = t("Creates the route / with this backend."))
+                    selectField("Send to backend", "rootBackend", backends.firstOrNull()?.first.orEmpty(), listOf("" to "nothing yet, add routes later") + backends,
+                        hint = t("Creates the route / for the whole domain. More routes for single paths can be added later."))
                 }
                 div("btn-row") { submit(if (index == null) "Add domain" else "Save domain") }
             }

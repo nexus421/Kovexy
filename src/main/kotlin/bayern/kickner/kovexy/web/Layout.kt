@@ -414,14 +414,16 @@ fun FlowContent.submit(label: String, kind: String = "primary", name: String? = 
 /** The hidden field with the config version a form is based on, see [bayern.kickner.kovexy.config.LoadedConfig]. */
 fun FlowContent.versionField(version: String) = hiddenInput(name = "version") { value = version }
 
-/** A number tile of the status and statistics pages. With [href] the whole tile is a link to the page behind the number. */
-fun FlowContent.stat(value: String, label: String, href: String? = null) {
+/** A number tile of the status and statistics pages. With [href] the whole tile is a link to the page behind the number, [note] says in one line what the number means. */
+fun FlowContent.stat(value: String, label: String, href: String? = null, note: String? = null) {
     if (href == null) div("stat") {
         div("value") { +value }
         div("label") { +t(label) }
+        if (note != null) div("note") { +t(note) }
     } else a(href = href, classes = "stat") {
         div("value") { +value }
         div("label") { +t(label) }
+        if (note != null) div("note") { +t(note) }
     }
 }
 
