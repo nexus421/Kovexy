@@ -97,17 +97,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 13px; }
 .topbar { display: none; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; color: var(--fg); }
 .brand:hover { text-decoration: none; }
-.brand .logo {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-family: var(--mono);
-  font-size: 14px;
-}
+.brand .logo { display: block; width: 28px; height: 28px; flex: none; }
 .side-nav { display: grid; gap: 18px; }
 .nav-group { display: grid; gap: 1px; align-content: start; }
 .nav-group + .nav-group { padding-top: 14px; border-top: 1px solid var(--border); }
@@ -196,7 +186,6 @@ footer { flex-shrink: 0; text-align: center; color: var(--muted); font-size: 12p
 .center-wrap { min-height: calc(100vh - 120px); display: grid; place-items: center; padding: 24px 16px; }
 .center-card { width: 100%; max-width: 440px; }
 .center-card .brand { justify-content: center; margin-bottom: 20px; font-size: 22px; }
-.center-card .brand .logo { width: 36px; height: 36px; font-size: 18px; }
 
 /* Buttons */
 .btn {
@@ -332,24 +321,8 @@ body::before {
     radial-gradient(42rem 32rem at 100% 100%, rgb(91 141 255 / calc(var(--glow) * .7)), transparent 70%);
 }
 
-/* The logo as a tile with a gradient frame, on the pages before the work. */
-.center-card .brand .logo {
-  position: relative;
-  background: var(--surface);
-  color: var(--fg);
-  box-shadow: 0 0 24px rgb(91 141 255 / .35);
-}
-.center-card .brand .logo::before {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: 10px;
-  padding: 2px;
-  background: linear-gradient(135deg, #22d3ee, var(--accent), #a78bfa);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
+/* The logo a bit larger on the pages before the work. */
+.center-card .brand .logo { width: 36px; height: 36px; }
 /* The login card gets a light edge running along its top. */
 .center-card > .card { position: relative; overflow: hidden; }
 .center-card > .card::before {

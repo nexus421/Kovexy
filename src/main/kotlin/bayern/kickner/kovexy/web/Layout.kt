@@ -34,6 +34,7 @@ import kotlinx.html.head
 import kotlinx.html.header
 import kotlinx.html.hiddenInput
 import kotlinx.html.id
+import kotlinx.html.img
 import kotlinx.html.input
 import kotlinx.html.label
 import kotlinx.html.li
@@ -98,7 +99,8 @@ private fun FlowContent.navigation(active: Nav?) {
 }
 
 private fun FlowContent.brand() = a(href = "/", classes = "brand") {
-    span("logo") { +"K" }
+    // The name follows as text, the logo needs no alternative text of its own
+    img(src = "/static/logo.svg", alt = "", classes = "logo")
     +t("Kovexy")
 }
 

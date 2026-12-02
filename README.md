@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/main/resources/static/favicon.svg" width="72" alt="Kovexy logo">
+  <img src="src/main/resources/static/logo.svg" width="96" alt="Kovexy logo">
 </p>
 
 <h1 align="center">Kovexy</h1>
