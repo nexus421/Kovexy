@@ -392,6 +392,22 @@ fun FlowContent.textAreaField(
     }
 
 /**
+ * How a number tile rates its value.
+ *
+ * @property css Class on the tile.
+ */
+enum class StatLevel(val css: String) {
+    /** Everything fine, green. */
+    OK("ok"),
+
+    /** Worth a look, yellow. */
+    WARN("warn"),
+
+    /** A problem, red. */
+    ERROR("error"),
+}
+
+/**
  * How app.js edits the lines of a [textAreaField], without JavaScript it stays a plain text field.
  *
  * @property mode Value of `data-list`.
@@ -448,13 +464,18 @@ fun FlowContent.submit(label: String, kind: String = "primary", name: String? = 
 /** The hidden field with the config version a form is based on, see [bayern.kickner.kovexy.config.LoadedConfig]. */
 fun FlowContent.versionField(version: String) = hiddenInput(name = "version") { value = version }
 
-/** A number tile of the status and statistics pages. With [href] the whole tile is a link to the page behind the number, [note] says in one line what the number means. */
-fun FlowContent.stat(value: String, label: String, href: String? = null, note: String? = null) {
-    if (href == null) div("stat") {
+/**
+ * A number tile of the status and statistics pages. With [href] the whole tile is a link to the page behind the number,
+ * [note] says in one line what the number means or why it has its color, [level] colors it (green fine, yellow watch,
+ * red problem, none for a plain count).
+ */
+fun FlowContent.stat(value: String, label: String, href: String? = null, note: String? = null, level: StatLevel? = null) {
+    val classes = "stat" + (level?.let { " ${it.css}" } ?: "")
+    if (href == null) div(classes) {
         div("value") { +value }
         div("label") { +t(label) }
         if (note != null) div("note") { +t(note) }
-    } else a(href = href, classes = "stat") {
+    } else a(href = href, classes = classes) {
         div("value") { +value }
         div("label") { +t(label) }
         if (note != null) div("note") { +t(note) }

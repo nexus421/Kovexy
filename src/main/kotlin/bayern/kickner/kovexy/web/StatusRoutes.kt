@@ -75,24 +75,20 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
     val requestsToday = todayRows.sumOf { it.requests }
     val errorsToday = todayRows.sumOf { it.status5xx }
     val blockedToday = todayRows.sumOf { it.blocked }
-    val redirectsToday = todayRows.sumOf { it.redirected }
     val backends = kovexy.backends.all()
     val certs = kovexy.certificates.status().filter { it.wanted }
-    val certProblems = certs.count { it.lastError != null || it.notAfter == null || it.notAfter - now < EXPIRY_WARNING.inWholeMilliseconds }
     // Country allow lists fail closed, without data they only let allowIps and allowLocal in
     val countryProfiles = config.accessProfiles.filter { it.allowCountries.isNotEmpty() }.map { it.name }
     if (kovexy.geo.loaded.not() && countryProfiles.isNotEmpty()) {
         notice("error", t("No country data is loaded. The access profiles {0} allow countries and let only their allowed IPs and the own network (allowLocal) in until it is. See Access.", countryProfiles.joinToString(", ")))
     }
 
-    div("stats-grid") {
-        stat("${config.domains.count { it.enabled }} / ${config.domains.size}", "Domains enabled", "/domains")
-        stat("${backends.count { it.healthy }} / ${backends.size}", "Backends up", "/backends")
-        stat("${certs.size - certProblems} / ${certs.size}", "Certificates fine", "/certificates")
-        stat(requestsToday.toString(), "Requests today", "/statistics")
-        stat(blockedToday.toString(), "Blocked today", "/access-log?status=blocked")
-        stat(redirectsToday.toString(), "HTTPS redirects today", "/access-log?status=redirects")
-        stat(errorsToday.toString(), "5xx answers today", "/access-log?status=5")
+    // Four tiles that answer "is everything fine?", each with its reason, the details are one click away
+    div("stats-grid four") {
+        backendTile(backends.map { it.name to it.healthy })
+        certificateTile(certs.map { CertState(it.domain, it.notAfter, it.lastError != null) }, now)
+        errorTile(errorsToday, requestsToday)
+        stat(requestsToday.toString(), "Requests today", "/statistics", note = t("{0} of them blocked", blockedToday))
     }
 
     div("columns gap-top") {
@@ -230,4 +226,46 @@ private fun securityEventsOf(blockKind: String): SecurityEventType? = when (Bloc
     BlockKind.AI_CRAWLER -> SecurityEventType.AI_BOT_BLOCKED
     BlockKind.METHOD -> SecurityEventType.METHOD_DENIED
     else -> null
+}
+
+/** A certificate as the status tile rates it. */
+internal data class CertState(val domain: String, val notAfter: Long?, val failing: Boolean)
+
+/** Backends: red as soon as one is down. */
+internal fun FlowContent.backendTile(backends: List<Pair<String, Boolean>>) {
+    val down = backends.filter { it.second.not() }.map { it.first }
+    val (level, note) = when {
+        backends.isEmpty() -> null to t("No backends yet.")
+        down.isEmpty() -> StatLevel.OK to t("All reachable.")
+        else -> StatLevel.ERROR to t("Down: {0}", down.joinToString(", "))
+    }
+    stat("${backends.size - down.size} / ${backends.size}", "Backends up", "/backends", note, level)
+}
+
+/** Certificates: red when one fails, yellow when one expires within 14 days or is still being issued. */
+internal fun FlowContent.certificateTile(certs: List<CertState>, now: Long) {
+    val failing = certs.filter { it.failing }
+    val pending = certs.filter { it.failing.not() && it.notAfter == null }
+    val expiring = certs.filter { it.failing.not() && it.notAfter != null && it.notAfter - now < EXPIRY_WARNING.inWholeMilliseconds }.sortedBy { it.notAfter }
+    val (level, note) = when {
+        certs.isEmpty() -> null to t("No certificates yet.")
+        failing.isNotEmpty() -> StatLevel.ERROR to t("Failing: {0}", failing.joinToString(", ") { it.domain })
+        expiring.isNotEmpty() -> StatLevel.WARN to expiring.first().let { t("{0} expires in {1} days", it.domain, (it.notAfter!! - now) / 86_400_000L) }
+        pending.isNotEmpty() -> StatLevel.WARN to t("Being issued: {0}", pending.joinToString(", ") { it.domain })
+        else -> StatLevel.OK to t("All valid.")
+    }
+    stat("${certs.size - failing.size - pending.size} / ${certs.size}", "Certificates valid", "/certificates", note, level)
+}
+
+/** Share of server errors from which the tile turns red, in percent of the requests of the day. */
+private const val ERROR_SHARE_RED_PERCENT = 1.0
+
+/** Server errors: green without any, yellow with some, red from [ERROR_SHARE_RED_PERCENT] of the requests. */
+internal fun FlowContent.errorTile(errors: Long, requests: Long, label: String = "Server errors today (5xx)") {
+    val (level, note) = when {
+        errors == 0L -> StatLevel.OK to t("No server errors.")
+        requests > 0 && errors * 100.0 / requests >= ERROR_SHARE_RED_PERCENT -> StatLevel.ERROR to t("{0} of {1} requests", errors, requests)
+        else -> StatLevel.WARN to t("{0} of {1} requests", errors, requests)
+    }
+    stat(errors.toString(), label, "/access-log?status=5", note, level)
 }

@@ -66,32 +66,8 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
                 }
             }
             val totals = rows.values.flatten()
-            div("stats-grid gap-top") {
-                stat(totals.sumOf { it.requests }.toString(), "Requests", note = "Every request Kovexy answered.")
-                stat(totals.sumOf { it.status4xx }.toString(), "4xx answers", note = "Client errors, for example 404 not found or 403 blocked.")
-                stat(totals.sumOf { it.status5xx }.toString(), "5xx answers", note = "Server errors: a backend failed or could not be reached.")
-                stat(totals.sumOf { it.blocked }.toString(), "Blocked", note = "Stopped by an access profile or a ban.")
-                stat(totals.sumOf { it.redirected }.toString(), "HTTPS redirects", note = "Visitors who came over http and were sent to https.")
-                stat(bytes(totals.sumOf { it.bytesOut }), "Sent", note = "Data sent to visitors.")
-                stat(bytes(totals.sumOf { it.bytesIn }), "Received", note = "Data visitors sent, for example uploads.")
-                val requests = totals.sumOf { it.requests }
-                stat(if (requests == 0L) "-" else "${totals.sumOf { it.durationSum } / requests} ms", "Mean response time", note = "Average time until the answer was complete.")
-                val histogram = sumHistograms(kovexy.storage.latencyHistograms(buckets.first(), domain).values)
-                stat(formatLatencyBound(histogramQuantile(histogram, 0.5)), "Median", note = "Half of the requests were faster.")
-                stat(formatLatencyBound(histogramQuantile(histogram, 0.95)), "95th percentile", note = "95 of 100 requests were faster.")
-                stat(formatLatencyBound(histogramQuantile(histogram, 0.99)), "99th percentile", note = "99 of 100 requests were faster.")
-            }
-            card("Requests by status", "gap-top") { chart("/statistics/chart.svg?metric=requests&$query", t("Requests per {0} by status class", t(if (range.hourly) "hour" else "day"))) }
-            card("Blocked requests", "gap-top") {
-                chart("/statistics/chart.svg?metric=blocked&$query", t("Requests Kovexy blocked per {0}", t(if (range.hourly) "hour" else "day")))
-                p("muted small") { +t("Bans, block and allow lists, exploit filter, AI crawlers, trap paths, rate limits, methods, captcha, failed Basic Auth and malformed requests. The reasons are in the top list \"Blocked by\".") }
-            }
-            card("Response time", "gap-top") { chart("/statistics/chart.svg?metric=duration&$query", "Mean and highest response time") }
-            card("Response time percentiles", "gap-top") {
-                chart("/statistics/chart.svg?metric=percentiles&$query", "Median, 95th and 99th percentile of the response time")
-                p("muted small") { +t("Values are the upper bound of a bucket: ≤ 150 ms means between 100 and 150 ms. Times above 60 s show as 60 s in the chart. Kept as long as the hourly values.") }
-            }
-            card("Traffic", "gap-top") { chart("/statistics/chart.svg?metric=traffic&$query", "Bytes received and sent") }
+            val requests = totals.sumOf { it.requests }
+            val histogram = sumHistograms(kovexy.storage.latencyHistograms(buckets.first(), domain).values)
             card("Per domain", "gap-top") {
                 val perDomain = totals.groupBy { it.domain }
                 if (perDomain.isEmpty()) p("muted") { +t("No requests in this range.") }
@@ -118,13 +94,43 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
                     }
                 }
             }
+            // The four numbers that matter, the rest is one click away
+            div("stats-grid four gap-top") {
+                stat(requests.toString(), "Requests", note = "Every request Kovexy answered.")
+                stat(totals.sumOf { it.blocked }.toString(), "Blocked", note = "Stopped by an access profile or a ban.")
+                errorTile(totals.sumOf { it.status5xx }, requests, "Server errors (5xx)")
+                stat(formatLatencyBound(histogramQuantile(histogram, 0.5)), "Median", note = "Half of the requests were faster.")
+            }
+            div("gap-top") {
+                fold("More numbers", "4xx, HTTPS redirects, traffic, mean, 95th and 99th percentile") {
+                    div("stats-grid") {
+                        stat(totals.sumOf { it.status4xx }.toString(), "4xx answers", note = "Client errors, for example 404 not found or 403 blocked.")
+                        stat(totals.sumOf { it.redirected }.toString(), "HTTPS redirects", note = "Visitors who came over http and were sent to https.")
+                        stat(bytes(totals.sumOf { it.bytesOut }), "Sent", note = "Data sent to visitors.")
+                        stat(bytes(totals.sumOf { it.bytesIn }), "Received", note = "Data visitors sent, for example uploads.")
+                        stat(if (requests == 0L) "-" else "${totals.sumOf { it.durationSum } / requests} ms", "Mean response time", note = "Average time until the answer was complete.")
+                        stat(formatLatencyBound(histogramQuantile(histogram, 0.95)), "95th percentile", note = "95 of 100 requests were faster.")
+                        stat(formatLatencyBound(histogramQuantile(histogram, 0.99)), "99th percentile", note = "99 of 100 requests were faster.")
+                    }
+                }
+            }
+            card("Requests by status", "gap-top") { chart("/statistics/chart.svg?metric=requests&$query", t("Requests per {0} by status class", t(if (range.hourly) "hour" else "day"))) }
+            card("Blocked requests", "gap-top") {
+                chart("/statistics/chart.svg?metric=blocked&$query", t("Requests Kovexy blocked per {0}", t(if (range.hourly) "hour" else "day")))
+                p("muted small") { +t("Bans, block and allow lists, exploit filter, AI crawlers, trap paths, rate limits, methods, captcha, failed Basic Auth and malformed requests. The reasons are in the top list \"Blocked by\".") }
+            }
+            card("Response time", "gap-top") { chart("/statistics/chart.svg?metric=duration&$query", "Mean and highest response time") }
+            card("Response time percentiles", "gap-top") {
+                chart("/statistics/chart.svg?metric=percentiles&$query", "Median, 95th and 99th percentile of the response time")
+                p("muted small") { +t("Values are the upper bound of a bucket: ≤ 150 ms means between 100 and 150 ms. Times above 60 s show as 60 s in the chart. Kept as long as the hourly values.") }
+            }
+            card("Traffic", "gap-top") { chart("/statistics/chart.svg?metric=traffic&$query", "Bytes received and sent") }
             val tops = kovexy.storage.topLists(kovexy.accessLog.dayStart(buckets.first()), domain)
-            card("Top lists", "gap-top") {
+            div("gap-top") { fold("Top lists", "IPs, countries, paths, user agents, referers, methods, blocks") {
                 p("muted small") {
                     +t("Counted per day, whole days from {0} on. Each list keeps the {1} most frequent entries per domain and day, rare entries may be missing.", formatTimestamp(kovexy.accessLog.dayStart(buckets.first())), TOP_LIST_SIZE)
                 }
-            }
-            div("top-grid gap-top") {
+            div("top-grid") {
                 TopKind.entries.forEach { kind ->
                     card(kind.label) {
                         topKindNote(kind)?.let { p("muted small") { +t(it) } }
@@ -146,6 +152,7 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
                     }
                 }
             }
+            } }
             p("muted small gap-top") { +t("As of {0}. New requests show up within a few seconds.", formatTimestamp(kovexy.clock())) }
         }
     }

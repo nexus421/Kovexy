@@ -527,3 +527,13 @@ input[type=file]::file-selector-button:hover { background: var(--surface-2); }
 .kv-row input { flex: 1 1 0; min-width: 0; }
 .list-add { display: flex; gap: 6px; align-items: center; }
 .list-add input { flex: 1 1 auto; }
+
+/* Rated tiles: the color says fine, watch or problem, the note says why */
+.stat.ok { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, var(--border)); }
+.stat.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); }
+.stat.error { background: var(--error-soft); border-color: color-mix(in srgb, var(--error) 35%, var(--border)); }
+.stat.ok .note, .stat.ok .label { color: var(--ok); }
+.stat.warn .note, .stat.warn .label { color: var(--warn); }
+.stat.error .note, .stat.error .label { color: var(--error); }
+.stats-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 720px) { .stats-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
