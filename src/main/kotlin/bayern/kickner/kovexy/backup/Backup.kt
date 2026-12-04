@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.backup
 
+import bayern.kickner.kovexy.stats.isRestorableDatabase
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.Kovexy
@@ -79,8 +80,8 @@ private fun ZipOutputStream.add(name: String, file: File) {
 }
 
 /**
- * Restores a backup while running. The ZIP is checked completely first: only known entries, a valid config, size
- * limits. Then the current state is saved as restore point in `<dataDir>/backups`, the certificates and the
+ * Restores a backup while running. The ZIP is checked completely first: only known entries, a valid config, a sound
+ * database with Kovexy's tables ([isRestorableDatabase]), size limits. Then the current state is saved as restore point in `<dataDir>/backups`, the certificates and the
  * database (if contained) are replaced and the config is applied like any other change. The fallback certificate is
  * kept, it is generated per installation. A restored database ends every admin login, the restoring admin
  * logs in again.
@@ -97,6 +98,8 @@ suspend fun Kovexy.restoreBackup(zip: File): String? {
             is ResultOf2.Success -> parsed.value
             is ResultOf2.Failure -> return "The configuration in the backup is invalid: " + parsed.value.joinToString(", ")
         }
+        // Before anything changes: SQLite would take a broken or empty file without a word (review of 03.12.2026, R1)
+        if (database.isFile && isRestorableDatabase(database).not()) return "The database in the backup is broken or no Kovexy database"
 
         saveRestorePoint()
         entries.filterKeys { certEntry.matches(it) && it.startsWith("certs/fallback/").not() }.forEach { (name, bytes) ->

@@ -124,7 +124,9 @@
   directories with keys `0700`, the unit sets `UMask=0077`.
 - The backup ZIP holds the private keys and is not encrypted (like Zoraxy). Keep it safe.
 - A restore only accepts `kovexy.json`, `kovexy.db` and `.pem` files in certificate directories, with size limits,
-  and checks the config completely before anything is replaced. Upload and database are streamed through files, never
+  and checks the config and the database completely before anything is replaced. The database must pass SQLite's
+  `quick_check` and hold Kovexy's tables, otherwise nothing changes (decided on 04.12.2026, SQLite itself took text
+  without an error and an empty file as an empty database). Upload and database are streamed through files, never
   held in memory. The database is restored with SQLite's backup API, bans are reloaded at once. A restored database
   ends every admin login, also the one of the admin who restores: sessions in the backup may have been ended
   since.

@@ -18,6 +18,7 @@ import java.sql.DriverManager
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import org.sqlite.SQLiteConfig
 import org.sqlite.SQLiteErrorCode
 import org.sqlite.SQLiteException
 
@@ -148,6 +149,24 @@ private val ALL_TABLES = arrayOf(
     AccessLogTable, StatsHourlyTable, StatsDailyTable, SessionTable, BanTable, AuditTable, SecurityEventTable,
     StatsTopTable, LatencyTable,
 )
+
+/**
+ * Whether [file] is a sound Kovexy database to restore: SQLite opens it read-only, `PRAGMA quick_check` says `ok` and
+ * every table of [ALL_TABLES] is there. All of them exist since the first release, so every backup Kovexy wrote has
+ * them. SQLite's `restore from` checks nothing of that: it took text without an error and an empty file as an empty
+ * database (review of 03.12.2026, R1).
+ */
+fun isRestorableDatabase(file: File): Boolean = runCatching {
+    val readOnly = SQLiteConfig().apply { setReadOnly(true) }.toProperties()
+    DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}", readOnly).use { connection ->
+        val check = connection.createStatement().use { st -> st.executeQuery("PRAGMA quick_check").use { if (it.next()) it.getString(1) else null } }
+        if (check != "ok") return@use false
+        val tables = connection.createStatement().use { st ->
+            st.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table'").use { rows -> buildSet { while (rows.next()) add(rows.getString(1)) } }
+        }
+        ALL_TABLES.all { it.tableName in tables }
+    }
+}.getOrDefault(false)
 
 /**
  * The SQLite database `<dataDir>/kovexy.db` with access log, statistics and sessions. Opened through Exposed, every
