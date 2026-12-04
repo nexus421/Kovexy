@@ -123,15 +123,27 @@ fun pathBelow(route: RouteConfig, path: String): String {
 
 /**
  * The raw path for the backend with the route prefix removed. Uses the raw path when it starts with the prefix
- * literally, so encoded characters further down stay untouched. Otherwise the normalized path, encoded again, so
- * the backend never decodes a second time what Kovexy already decoded (`%2561dmin` must not become `/admin`).
+ * literally and has no dot segment, so encoded characters further down stay untouched. Otherwise the normalized path,
+ * encoded again, so the backend never decodes a second time what Kovexy already decoded (`%2561dmin` must not become
+ * `/admin`). A raw path with `.` or `..` would lead the backend above its root once the prefix is cut, `/api/../api/x`
+ * became `/../api/x` before 04.12.2026 (review of 03.12.2026, B1). Browsers resolve dot segments themselves, only
+ * crafted requests carry them.
  */
 fun stripPrefix(route: RouteConfig, rawPath: String, normalizedPath: String): String {
     if (route.path == "/") return rawPath
     val prefix = route.path
-    val source = if (rawPath == prefix || rawPath.startsWith("$prefix/")) rawPath else encodePath(normalizedPath)
-    val rest = source.removePrefix(encodePath(prefix))
+    val raw = (rawPath == prefix || rawPath.startsWith("$prefix/")) && hasDotSegment(rawPath).not()
+    val rest = if (raw) rawPath.removePrefix(prefix) else encodePath(normalizedPath).removePrefix(encodePath(prefix))
     return if (rest.isEmpty()) "/" else rest
+}
+
+/**
+ * Whether [rawPath] has a `.` or `..` segment once decoded, with `;` parameters left out like in [normalizePath], so
+ * `%2e%2e` and `..;x` count too.
+ */
+private fun hasDotSegment(rawPath: String): Boolean {
+    val decoded = runCatching { decodePath(rawPath) }.getOrDefault(rawPath)
+    return decoded.split('/').any { segment -> segment.substringBefore(';').let { it == "." || it == ".." } }
 }
 
 /** Characters a path segment may carry unencoded (RFC 3986 unreserved, sub-delims, `:` and `@`). */

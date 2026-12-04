@@ -114,6 +114,14 @@ class ProxyIntegrationTest {
         assertEquals(listOf("/apix"), echo(https("a.test", "/apix"))["uri"])
     }
 
+    /** The raw request keeps its dot segments up to Kovexy, the backend must still never get a path above its root (B1). */
+    @Test
+    fun aStrippedPathWithDotSegmentsStaysBelowTheBackendRoot(): Unit = run {
+        assertEquals(listOf("/users"), echo(https("a.test", "/api/../api/users"))["uri"])
+        assertEquals(listOf("/users"), echo(https("a.test", "/api/x/../../api/users"))["uri"])
+        assertEquals(listOf("/users"), echo(https("a.test", "/api/./users"))["uri"])
+    }
+
     @Test
     fun denyRedirectExactAndNormalizedPaths(): Unit = run {
         assertEquals(403, https("a.test", "/admin").status)

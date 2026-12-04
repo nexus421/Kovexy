@@ -112,7 +112,7 @@ its test servers (staging), since 02.12.2026 it has no field for the directory a
 | `dyndns` | `false` | The domain answers only `GET /nic/update` (dyndns2) and everything else with a 404. It must have no routes. Its access profile applies as everywhere |
 | `routes[].path` | required | Starts with `/`. A prefix path has no trailing slash |
 | `routes[].match` | `"prefix"` | `"prefix"` or `"exact"` |
-| `routes[].stripPrefix` | `false` | Only for backend targets |
+| `routes[].stripPrefix` | `false` | Only for backend targets. The backend gets the raw path below the prefix, a path with `.` or `..` segments normalized, so it never leads above the backend's root |
 | `routes[].target` | required | See below |
 | `routes[].requestHeaders` | `[]` | `{ "action": "set" \| "add" \| "remove", "name": "...", "value": "..." }` |
 | `routes[].responseHeaders` | `[]` | Same format |

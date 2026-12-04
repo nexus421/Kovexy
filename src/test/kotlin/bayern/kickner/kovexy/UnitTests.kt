@@ -218,6 +218,21 @@ class RoutingTest {
         assertEquals("/x", stripPrefix(loc("/"), "/x", "/x"))
     }
 
+    /** Dot segments in the raw path once reached the backend after the prefix was cut, above its root (review of 03.12.2026, B1). */
+    @Test
+    fun strippingNeverLeavesDotSegmentsForTheBackend() {
+        fun strip(prefix: String, raw: String) = stripPrefix(loc(prefix), raw, normalizePath(raw))
+        assertEquals("/x", strip("/strip", "/strip/../strip/x"))
+        assertEquals("/x", strip("/strip", "/strip/a/../../strip/x"))
+        assertEquals("/x", strip("/strip", "/strip/./x"))
+        assertEquals("/etc/passwd", strip("/a/b", "/a/b/../../a/b/etc/passwd"))
+        assertEquals("/z", strip("/strip", "/strip/x;y/../../strip/z"), "A segment with ;parameters counts by its name")
+        assertEquals("/x", strip("/strip", "/strip/%2e%2e/strip/x"), "Encoded dots count too")
+        assertEquals("/x", strip("/strip", "/strip/%2E/x"))
+        assertEquals("/a..b/c.d", strip("/strip", "/strip/a..b/c.d"), "Dots inside a name are no dot segment, the raw path stays")
+        assertEquals("/a%20b/x", strip("/strip", "/strip/./a%20b/x"), "The normalized path is encoded again")
+    }
+
     @Test
     fun headerRules() {
         val (rules, problems) = parseHeaderRules("h", "set X-A: 1\nadd X-B: 2\nremove Server\nbogus")
