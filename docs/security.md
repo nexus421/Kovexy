@@ -61,9 +61,10 @@
 - `Host` passes unchanged. `X-Forwarded-For`, `-Proto` and `-Host` are set by Kovexy, incoming values are only kept
   from `trustedProxies` (empty by default), so a client cannot fake its address. `X-Real-IP` is always the
   visitor address Kovexy uses itself (Vaultwarden, for example, reads it). `Forwarded`, `True-Client-IP`,
-  `CF-Connecting-IP`, `X-Client-IP` and `X-Cluster-Client-IP` are removed unless a trusted proxy sent them, in every
-  spelling CGI servers read alike (`X_Real_IP`). Decided on 30.11.2026, until 0.3.0-test they passed unchanged like in
-  Caddy. `X-Forwarded-Port`, `-Prefix` and `-Server` still pass unchanged, they name no address.
+  `CF-Connecting-IP`, `X-Client-IP`, `X-Cluster-Client-IP`, `Client-IP`, `X-Originating-IP`, `X-Remote-IP`,
+  `X-Remote-Addr`, `Fastly-Client-IP`, `X-Forwarded` and `Forwarded-For` are removed unless a trusted proxy sent them,
+  in every spelling CGI servers read alike (`X_Real_IP`). Decided on 30.11.2026, until 0.3.0-test they passed
+  unchanged like in Caddy. The second half since 04.12.2026, many PHP apps read `Client-IP` first. `X-Forwarded-Port`, `-Prefix` and `-Server` still pass unchanged, they name no address.
 - Hop-by-hop headers (`Connection` and every header it names, `Keep-Alive`, `Proxy-*`, `Te`, `Trailer`,
   `Transfer-Encoding`, `Upgrade`) are never forwarded.
 - Rules match the decoded and cleaned path, so encodings, dot segments and path parameters (`/admin;x`) cannot slip

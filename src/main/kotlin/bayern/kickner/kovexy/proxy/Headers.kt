@@ -141,10 +141,14 @@ fun isTrusted(clientIp: String, trusted: List<Cidr>): Boolean {
 
 /**
  * Headers some apps read the visitor's address from instead of `X-Forwarded-For` (Vaultwarden reads `X-Real-IP` by
- * default). Kovexy sets none of them itself apart from `X-Real-IP`, so from a peer that is no trusted proxy each one
- * is forged.
+ * default, many PHP apps `Client-IP` as `HTTP_CLIENT_IP` before anything else). Kovexy sets none of them itself apart
+ * from `X-Real-IP`, so from a peer that is no trusted proxy each one is forged. The second half was added on
+ * 04.12.2026 (review of 03.12.2026, B3), `Client-IP` passed before.
  */
-val CLIENT_IP_HEADERS = listOf("Forwarded", "True-Client-IP", "CF-Connecting-IP", "X-Client-IP", "X-Cluster-Client-IP")
+val CLIENT_IP_HEADERS = listOf(
+    "Forwarded", "True-Client-IP", "CF-Connecting-IP", "X-Client-IP", "X-Cluster-Client-IP",
+    "Client-IP", "X-Originating-IP", "X-Remote-IP", "X-Remote-Addr", "Fastly-Client-IP", "X-Forwarded", "Forwarded-For",
+)
 
 /**
  * Sets the headers that name the visitor. `X-Forwarded-*` like Caddy: from a trusted proxy the incoming values stay and
