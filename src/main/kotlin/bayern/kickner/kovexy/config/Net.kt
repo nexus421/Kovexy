@@ -57,11 +57,44 @@ fun plainAddress(text: String): String = text.removePrefix("[").removeSuffix("]"
  */
 fun parseIpLiteral(text: String): ByteArray? {
     val plain = text.removePrefix("[").removeSuffix("]")
+    // Fast path for the common case, a plain dotted quad without leading zeros: no regex, no InetAddress. Everything
+    // else takes the exact old path below. Runs several times per request (JFR profile of 04.12.2026).
+    parseDottedQuad(plain)?.let { return it }
     val isV4 = ipv4Literal.matches(plain) && plain.split('.').all { it.toInt() in 0..255 }
     val isV6 = ':' in plain && ipv6Literal.matches(plain)
     if (isV4.not() && isV6.not()) return null
     // With a literal, getByName only parses and never resolves
     return runCatching { InetAddress.getByName(plain).address }.getOrNull()
+}
+
+/**
+ * Four decimal parts from 0 to 255 without leading zeros, `null` for anything else, which the caller then checks the
+ * slow way. Leading zeros are left to the slow path, `InetAddress` treats them specially.
+ */
+private fun parseDottedQuad(text: String): ByteArray? {
+    if (text.length !in 7..15) return null
+    val out = ByteArray(4)
+    var part = 0
+    var value = 0
+    var digits = 0
+    for (c in text) {
+        if (c == '.') {
+            if (digits == 0 || part == 3) return null
+            out[part++] = value.toByte()
+            value = 0
+            digits = 0
+        } else if (c in '0'..'9') {
+            if (digits > 0 && value == 0) return null
+            value = value * 10 + (c - '0')
+            digits++
+            if (value > 255) return null
+        } else {
+            return null
+        }
+    }
+    if (digits == 0 || part != 3) return null
+    out[3] = value.toByte()
+    return out
 }
 
 /**

@@ -173,7 +173,7 @@ Delivery is tried three times, with 1 and 3 seconds in between.
 | Field | Default | Source |
 |---|---|---|
 | `backendConnectTimeout` | `"3s"` | Caddy |
-| `backendKeepAlive` | `"2m"` | Caddy |
+| `backendKeepAlive` | `"2m"` | Caddy. An unused connection to a backend stays open this long and serves the next request. WebSockets and health checks always get a connection of their own |
 | `backendResponseTimeout` | `"10m"` | Time a backend may take for its response headers after the request body was sent, then the visitor gets `504`. Running downloads, server-sent events and WebSockets are never cut. `"0s"` is off, the wait then has no limit. Like Caddy's `response_header_timeout`, which has no default |
 | `clientIdleTimeout` | `"5m"` | Caddy. Waiting for a backend whose answer has not started does not count, `backendResponseTimeout` limits that |
 | `maxRequestHeaderBytes` | `16384` | Caddy |

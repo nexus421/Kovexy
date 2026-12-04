@@ -46,3 +46,6 @@ bin/
 ### Local runtime data ###
 kovexy.json
 data/
+
+# Corpus Jazzer builds while fuzzing (JAZZER_FUZZ=1), findings go to src/test/resources instead
+.cifuzz-corpus/

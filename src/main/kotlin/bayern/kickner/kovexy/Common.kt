@@ -100,10 +100,34 @@ private val formatChar = "\\p{Cf}".toRegex()
  *
  * @return the cleaned text, `null` if nothing is left.
  */
-fun cleanText(raw: String, max: Int): String? = raw
-    .replace(controlChar, " ")
-    .replace(formatChar, "")
-    .replace(whitespace, " ").trim().take(max).trim().ifEmpty { null }
+fun cleanText(raw: String, max: Int): String? {
+    // One pass instead of three regex replacements, same result: control characters become a space, formatting
+    // characters disappear, runs of whitespace (regex `\s`, after the first step only spaces) become one space.
+    // Runs for every request on User-Agent and Referer (JFR profile of 04.12.2026).
+    val out = StringBuilder(minOf(raw.length, max + 16))
+    var lastWasSpace = false
+    var i = 0
+    while (i < raw.length) {
+        val cp = raw.codePointAt(i)
+        i += Character.charCount(cp)
+        when (Character.getType(cp).toByte()) {
+            Character.FORMAT -> continue
+            Character.CONTROL -> appendSpace(out, lastWasSpace).also { lastWasSpace = true }
+            else -> if (cp == ' '.code) {
+                appendSpace(out, lastWasSpace)
+                lastWasSpace = true
+            } else {
+                out.appendCodePoint(cp)
+                lastWasSpace = false
+            }
+        }
+    }
+    return out.toString().trim().take(max).trim().ifEmpty { null }
+}
+
+private fun appendSpace(out: StringBuilder, lastWasSpace: Boolean) {
+    if (lastWasSpace.not()) out.append(' ')
+}
 
 /**
  * Makes one log message safe for a line based log: control characters become escape sequences (`\u001b`), so a

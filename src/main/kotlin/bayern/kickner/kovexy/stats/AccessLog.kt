@@ -29,6 +29,12 @@ import kotlin.time.Duration
 /** Requests that may wait for the writer. More are dropped and counted, the proxy never waits for SQLite. */
 private const val QUEUE_CAPACITY = 20_000
 
+/** The insert of [AccessLog.write], column names from [AccessLogTable] so a rename cannot drift apart. */
+private val INSERT_ACCESS_LOG: String = with(AccessLogTable) {
+    val columns = listOf(time, clientIp, method, host, path, status, bytesIn, bytesOut, durationMs, domain, route, backend, userAgent, reason, block)
+    "INSERT INTO ${tableName} (${columns.joinToString(", ") { it.name }}) VALUES (${columns.joinToString(", ") { "?" }})"
+}
+
 /** Most records written in one transaction. */
 private const val BATCH_SIZE = 1000
 
@@ -205,22 +211,33 @@ class AccessLog(private val storage: Storage, private val zone: ZoneId = ZoneId.
             latency.getOrPut(record.domain to hourStart(record.time)) { LongArray(LATENCY_BOUNDS.size + 1) }[latencyBucket(record.durationMs)]++
         }
         storage.tx {
-            AccessLogTable.batchInsert(batch.filter { it.logged }, shouldReturnGeneratedValues = false) { r ->
-                this[AccessLogTable.time] = r.time
-                this[AccessLogTable.clientIp] = r.clientIp.take(64)
-                this[AccessLogTable.method] = r.method.take(16)
-                this[AccessLogTable.host] = r.host.take(253)
-                this[AccessLogTable.path] = r.path.take(2048)
-                this[AccessLogTable.status] = r.status
-                this[AccessLogTable.bytesIn] = r.bytesIn
-                this[AccessLogTable.bytesOut] = r.bytesOut
-                this[AccessLogTable.durationMs] = r.durationMs
-                this[AccessLogTable.domain] = r.domain.take(253)
-                this[AccessLogTable.route] = r.route.take(512)
-                this[AccessLogTable.backend] = r.backend.take(300)
-                this[AccessLogTable.userAgent] = r.userAgent.take(512)
-                this[AccessLogTable.reason] = r.reason.take(200)
-                this[AccessLogTable.block] = r.block.take(20)
+            // One prepared statement for the whole batch over plain JDBC, same columns and values as Exposed's
+            // batchInsert before. Exposed built a statement object per row, that was most of the writer's CPU time
+            // (JFR profile of 04.12.2026).
+            val logged = batch.filter { it.logged }
+            if (logged.isNotEmpty()) {
+                val jdbc = connection.connection as java.sql.Connection
+                jdbc.prepareStatement(INSERT_ACCESS_LOG).use { st ->
+                    logged.forEach { r ->
+                        st.setLong(1, r.time)
+                        st.setString(2, r.clientIp.take(64))
+                        st.setString(3, r.method.take(16))
+                        st.setString(4, r.host.take(253))
+                        st.setString(5, r.path.take(2048))
+                        st.setInt(6, r.status)
+                        st.setLong(7, r.bytesIn)
+                        st.setLong(8, r.bytesOut)
+                        st.setLong(9, r.durationMs)
+                        st.setString(10, r.domain.take(253))
+                        st.setString(11, r.route.take(512))
+                        st.setString(12, r.backend.take(300))
+                        st.setString(13, r.userAgent.take(512))
+                        st.setString(14, r.reason.take(200))
+                        st.setString(15, r.block.take(20))
+                        st.addBatch()
+                    }
+                    st.executeBatch()
+                }
             }
             merge(StatsHourlyTable, hourly)
             merge(StatsDailyTable, daily)

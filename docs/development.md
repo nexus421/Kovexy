@@ -40,6 +40,30 @@ KOVEXY_PEBBLE=/path/to/pebble ./gradlew test --tests '*PebbleAcmeTest*'
 The test domain must resolve to 127.0.0.1 for Pebble, by default `kovexy.localhost`, set `KOVEXY_PEBBLE_DOMAIN` for
 another one.
 
+### Fuzz tests
+
+`fuzz/ParserFuzzTest` fuzzes the parsers on the proxy path with [Jazzer](https://github.com/CodeIntelligenceTesting/jazzer):
+path normalization and prefix stripping, path encoding, IP literals, CIDR ranges, the `Host` header, `X-Forwarded-For`,
+the config parser, Basic Auth decoding and text cleaning. Each test checks that nothing throws and that an invariant
+holds, for example that a normalized path has no `..` segment.
+
+A normal `./gradlew test` runs them in regression mode, only with the inputs under
+`src/test/resources/bayern/kickner/kovexy/fuzz/ParserFuzzTestInputs/<method>`, in a few seconds. Real fuzzing runs one
+test at a time, two minutes each (`maxDuration`):
+
+```bash
+JAZZER_FUZZ=1 ./gradlew test --rerun --tests 'bayern.kickner.kovexy.fuzz.ParserFuzzTest.normalizedPath'
+```
+
+A finding is written as input file into that directory and stays part of the regression run once committed.
+`src/test/resources/junit-platform.properties` sets the packages Jazzer instruments for coverage explicitly to all of
+`bayern.kickner.kovexy`. The config parser gets random text, so it mostly tests JSON errors, not deep config
+validation.
+
+In CI the workflow `fuzz.yml` fuzzes every test for two minutes, all in parallel: on every push to `master` and by hand
+from the Actions tab. A finding fails its job and is uploaded as artifact `fuzz-finding-<test>`, put the file into the
+directory above and commit it.
+
 ## Run locally
 
 ```bash
@@ -54,7 +78,8 @@ Encrypt staging there and fails, because nobody can reach the machine, that is e
 
 ## Release
 
-Publish a release on GitHub with the tag `v<version>` from `build.gradle.kts`. The workflow checks the tag, runs the
+Bring `develop` to `master` and wait until the workflow `Fuzz` passed (about five minutes, see "Fuzz tests"). Then
+publish a release on GitHub with the tag `v<version>` from `build.gradle.kts`. The workflow checks the tag, runs the
 tests, builds `kovexy.jar` and attaches it with its SHA-256 sum.
 
 ## CI permissions

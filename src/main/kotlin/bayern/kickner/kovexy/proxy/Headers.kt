@@ -27,6 +27,13 @@ const val X_REAL_IP = "X-Real-IP"
 class HeaderList(entries: List<Pair<String, String>> = emptyList()) {
     private val items = entries.toMutableList()
 
+    /**
+     * The folded name ([foldName]) of each entry in [items], same index, computed on first need. Folding allocates two
+     * strings per name, and a request removes about twenty names, each compared with every entry. Without the cache that
+     * was the most expensive part of the header handling (JFR profile of 04.12.2026).
+     */
+    private val folds = ArrayList<String?>(items.size).apply { repeat(items.size) { add(null) } }
+
     /** Every name and value in order. */
     val entries: List<Pair<String, String>> get() = items
 
@@ -42,21 +49,29 @@ class HeaderList(entries: List<Pair<String, String>> = emptyList()) {
      * `X.Forwarded.User` as `X-Forwarded-User`. A visitor must not get around the removal that way (audit run-1 and 2).
      */
     fun remove(name: String) {
-        val key = foldName(name)
-        items.removeAll { foldName(it.first) == key }
+        val key = foldedQuery(name)
+        var i = items.size - 1
+        while (i >= 0) {
+            if (foldAt(i) == key) {
+                items.removeAt(i)
+                folds.removeAt(i)
+            }
+            i--
+        }
     }
 
-    private fun foldName(name: String): String = name.filter { it.isLetterOrDigit() }.lowercase()
+    private fun foldAt(index: Int): String = folds[index] ?: foldName(items[index].first).also { folds[index] = it }
 
     /** Replaces every value of [name] with [value]. */
     fun set(name: String, value: String) {
         remove(name)
-        items += name to value
+        add(name, value)
     }
 
     /** Adds a value to [name]. */
     fun add(name: String, value: String) {
         items += name to value
+        folds += null
     }
 
     /**
@@ -92,12 +107,27 @@ class HeaderList(entries: List<Pair<String, String>> = emptyList()) {
     fun removeHopByHop(keepUpgrade: Boolean = false) {
         val named = all("Connection").flatMap { it.split(',') }.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         val keep = if (keepUpgrade) setOf("upgrade", "connection") else emptySet()
-        items.removeAll { (name, _) ->
-            val lower = name.lowercase()
-            lower !in keep && (lower in HOP_BY_HOP_HEADERS || lower in named)
+        var i = items.size - 1
+        while (i >= 0) {
+            val lower = items[i].first.lowercase()
+            if (lower !in keep && (lower in HOP_BY_HOP_HEADERS || lower in named)) {
+                items.removeAt(i)
+                folds.removeAt(i)
+            }
+            i--
         }
     }
+
+    private companion object {
+        /** Folded query names, the callers pass constants and names from the config, so the set stays small. */
+        private val foldedQueries = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        fun foldedQuery(name: String): String = foldedQueries[name] ?: foldName(name).also { if (foldedQueries.size < 1000) foldedQueries[name] = it }
+    }
 }
+
+/** A header name reduced to its letters and digits in lower case, see [HeaderList.remove]. */
+internal fun foldName(name: String): String = name.filter { it.isLetterOrDigit() }.lowercase()
 
 /**
  * Whether the client address belongs to a trusted proxy, whose `X-Forwarded-*` headers are believed.

@@ -4,7 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Kovexy, a reverse proxy in Kotlin (Ktor with the Jetty engine, Ktor client CIO towards backends, acme4j, Exposed
+Kovexy, a reverse proxy in Kotlin (Ktor with the Jetty engine, Jetty's HTTP client towards backends with Ktor's CIO
+client for WebSockets and health checks, acme4j, Exposed
 with SQLite, kotlinx.html with htmx). All three phases are implemented, not yet run in real operation. The German
 concept and the phase specifications live outside the repository in `../kotlin-reverse-proxy/` (`KONZEPT.md`, `SPEZIFIKATION-PHASE1.md` to
 `-PHASE3.md`) and are the source of every design decision.

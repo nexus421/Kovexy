@@ -83,9 +83,10 @@
   else gets 400, so a crafted `Host` cannot turn the redirect into an open redirect.
 - HTTPS backends without `skipCertVerify` must present a certificate from a trusted CA that names the configured
   address in its subject alternative names: an IP address as IP entry, a name as DNS entry (`*.` for one label). The
-  common name does not count. Kovexy checks this itself, Ktor's client checks names too loosely.
+  common name does not count. Kovexy checks this itself for both backend clients (Jetty's for plain HTTP, Ktor's
+  for WebSockets and health checks), their own name checks are off or too loose.
 - A refused backend certificate is logged as warning with the reason, at most every 10 minutes per server.
-- Known limit: Ktor's HTTP client has no limit for the response headers of a backend. A backend that sends
+- Known limit: the backend clients (Jetty's and Ktor's) have no limit for the response headers of a backend. A backend that sends
   endless header lines can fill Kovexy's memory and end the process. Backends are chosen by the admin, only add
   backends you trust that far (decided on 19.11.2026).
 - Active health checks only read the status, never the body.

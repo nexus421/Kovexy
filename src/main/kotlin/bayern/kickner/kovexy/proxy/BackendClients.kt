@@ -7,6 +7,12 @@ import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.websocket.ChannelOverflow
 import io.ktor.http.HttpStatusCode
+import org.eclipse.jetty.client.transport.HttpClientTransportOverHTTP
+import org.eclipse.jetty.io.ArrayByteBufferPool
+import org.eclipse.jetty.io.ClientConnector
+import org.eclipse.jetty.util.ssl.SslContextFactory
+import org.eclipse.jetty.util.thread.QueuedThreadPool
+import org.eclipse.jetty.util.thread.ScheduledExecutorScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -14,7 +20,9 @@ import bayern.kickner.kovexy.config.parseIpLiteral
 import java.security.KeyStore
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 import kotlin.time.Duration.Companion.hours
@@ -35,7 +43,8 @@ private val systemTrust: X509TrustManager by lazy {
 /**
  * Checks the chain against the system CAs and the server certificate against [host], the configured address of the
  * backend. Ktor's CIO client checks the name only loosely: a certificate without names of the matching kind passes,
- * and for an IP address it compares a reverse DNS name (audit run-2). Here an IP address needs the same IP in the
+ * and for an IP address it compares a reverse DNS name (audit run-2). Jetty's client gets no name check of its own
+ * (`endpointIdentificationAlgorithm` is off), so this one decides for both. Here an IP address needs the same IP in the
  * certificate's subject alternative names, a name needs a matching DNS name. The common name is not used, like in
  * browsers.
  */
@@ -67,40 +76,112 @@ private fun dnsNameMatches(pattern: String, name: String): Boolean {
     return first.isNotEmpty() && '*' !in rest && name == "$first.$rest"
 }
 
+/** Jetty's HTTP client, named apart from Ktor's [HttpClient]. */
+typealias JettyHttpClient = org.eclipse.jetty.client.HttpClient
+
 /**
- * HTTP clients for backend servers, Ktor client with the CIO engine. Servers with `skipCertVerify` share one client
- * that accepts any certificate. Every other HTTPS server host gets its own client whose trust manager also checks
- * the certificate against that host ([HostCheckingTrustManager]). Plain HTTP servers use the client of their host
- * too, it simply never does TLS. No client follows redirects, retries, decodes or adds content: what the backend
- * sends goes to the visitor as it is.
+ * Clients for backend servers.
  *
- * @property insecure Accepts any certificate.
+ * - Plain HTTP requests go through Jetty's [JettyHttpClient] ([httpFor]). It keeps idle connections to a backend open
+ *   for [LimitsConfig.backendKeepAlive] and uses them again, so a backend does not see one new connection per request.
+ * - WebSockets and active health checks go through the Ktor client with the CIO engine ([forServer]). A WebSocket is
+ *   one long connection anyway, a health check runs once a while, CIO opening a new connection each time costs nothing
+ *   there. CIO has no pool without HTTP pipelining, which is why it no longer forwards plain HTTP (decided on
+ *   04.12.2026).
+ *
+ * Servers with `skipCertVerify` share one client of each kind that accepts any certificate. Every other HTTPS server
+ * host gets its own clients whose trust manager also checks the certificate against that host
+ * ([HostCheckingTrustManager]). Plain HTTP servers use the clients of their host too, they simply never do TLS. No
+ * client follows redirects, retries, decodes or adds content: what the backend sends goes to the visitor as it is.
+ * All Jetty clients share one thread pool, one scheduler and one buffer pool, so many backend hosts do not start a
+ * pool each.
+ *
+ * @property insecure Ktor client that accepts any certificate.
  * @property limits The limits the clients were built for.
  */
 class BackendClients private constructor(val insecure: HttpClient, val limits: LimitsConfig) {
     private val strict = ConcurrentHashMap<String, HttpClient>()
+    private val threads = QueuedThreadPool().apply {
+        name = "backend-client"
+        isDaemon = true
+        start()
+    }
+    private val scheduler = ScheduledExecutorScheduler("backend-client-scheduler", true).apply { start() }
+    private val buffers = ArrayByteBufferPool()
+    private val httpInsecure = lazy { buildHttp(null) }
+    private val httpStrict = ConcurrentHashMap<String, JettyHttpClient>()
 
     @Volatile
     private var closed = false
 
-    /** The client for a server on [host] (its configured address, name or IP). */
+    /** The Ktor client for a WebSocket or health check to a server on [host] (its configured address, name or IP). */
     fun forServer(skipCertVerify: Boolean, host: String): HttpClient {
         if (skipCertVerify) return insecure
         val key = host.lowercase()
         return strict.computeIfAbsent(key) { build(limits, key) }.also { if (closed) it.close() }
     }
 
+    /** The Jetty client that forwards plain HTTP to a server on [host], see [forServer]. */
+    fun httpFor(skipCertVerify: Boolean, host: String): JettyHttpClient {
+        if (skipCertVerify) return httpInsecure.value
+        val key = host.lowercase()
+        return httpStrict.computeIfAbsent(key) { buildHttp(key) }.also { if (closed) stopQuietly(it) }
+    }
+
     /** Closes and forgets the per host clients of hosts not in [hosts]. */
     fun retainHosts(hosts: Set<String>) {
         val keep = hosts.map { it.lowercase() }.toSet()
         strict.keys.filter { it !in keep }.forEach { host -> strict.remove(host)?.close() }
+        httpStrict.keys.filter { it !in keep }.forEach { host -> httpStrict.remove(host)?.let(::stopQuietly) }
     }
 
-    /** Closes every client. */
+    /** Closes every client and the threads they share. */
     fun close() {
         closed = true
         insecure.close()
         strict.values.forEach { it.close() }
+        if (httpInsecure.isInitialized()) stopQuietly(httpInsecure.value)
+        httpStrict.values.forEach(::stopQuietly)
+        runCatching { scheduler.stop() }
+        runCatching { threads.stop() }
+    }
+
+    private fun stopQuietly(client: JettyHttpClient) {
+        runCatching { client.stop() }
+    }
+
+    /** A started Jetty client, [host] `null` builds the one that accepts every certificate. */
+    private fun buildHttp(host: String?): JettyHttpClient {
+        val trust: X509TrustManager = if (host == null) TrustAll else HostCheckingTrustManager(host)
+        val ssl = SslContextFactory.Client().apply {
+            sslContext = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+            // The trust managers check the name, see HostCheckingTrustManager. SNI is the host of the URL, the
+            // configured address, Jetty leaves it out for an IP address.
+            endpointIdentificationAlgorithm = null
+        }
+        val connector = ClientConnector().apply {
+            sslContextFactory = ssl
+            executor = threads
+            scheduler = this@BackendClients.scheduler
+            byteBufferPool = buffers
+            connectTimeout = Duration.ofMillis(limits.backendConnectTimeout.inWholeMilliseconds)
+            idleTimeout = Duration.ofMillis(limits.backendKeepAlive.inWholeMilliseconds)
+        }
+        return JettyHttpClient(HttpClientTransportOverHTTP(connector)).apply {
+            executor = threads
+            scheduler = this@BackendClients.scheduler
+            byteBufferPool = buffers
+            isFollowRedirects = false
+            // No User-Agent of its own and no decoding: the backend gets the visitor's request, the visitor the answer
+            userAgentField = null
+            contentDecoderFactories.clear()
+            // The pool limit is the visitors' connection limit (limits.maxConnections), not this one, see POOL_CONNECTIONS
+            maxConnectionsPerDestination = POOL_CONNECTIONS
+            maxRequestsQueuedPerDestination = POOL_CONNECTIONS
+            idleTimeout = limits.backendKeepAlive.inWholeMilliseconds
+            connectTimeout = limits.backendConnectTimeout.inWholeMilliseconds
+            start()
+        }
     }
 
     companion object {
@@ -115,7 +196,7 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
          */
         private const val POOL_CONNECTIONS = 100_000
 
-        /** [host] `null` builds the client that accepts every certificate. */
+        /** [host] `null` builds the Ktor client that accepts every certificate. */
         private fun build(limits: LimitsConfig, host: String?): HttpClient = HttpClient(CIO) {
             followRedirects = false
             expectSuccess = false
@@ -143,7 +224,6 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
                 endpoint.apply {
                     maxConnectionsPerRoute = POOL_CONNECTIONS
                     connectTimeout = limits.backendConnectTimeout.inWholeMilliseconds
-                    keepAliveTime = limits.backendKeepAlive.inWholeMilliseconds
                     connectAttempts = 1
                 }
                 https {

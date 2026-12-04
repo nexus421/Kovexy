@@ -41,18 +41,12 @@ import bayern.kickner.kovexy.stats.FALLBACK_KEY
 import bayern.kickner.kovexy.tls.ACME_CHALLENGE_PREFIX
 import bayern.kickner.kovexy.tls.ChallengeStore
 import io.ktor.client.network.sockets.ConnectTimeoutException
-import io.ktor.client.request.header
-import io.ktor.client.request.prepareRequest
-import io.ktor.client.request.setBody
-import io.ktor.client.request.url
-import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
-import io.ktor.http.headersOf
 import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.httpMethod
@@ -60,15 +54,22 @@ import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
-import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.readAvailable
-import io.ktor.utils.io.writeFully
-import io.ktor.utils.io.writer
+import io.ktor.utils.io.writeByteBuffer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.eclipse.jetty.client.AsyncRequestContent
+import org.eclipse.jetty.client.Request as JettyRequest
+import org.eclipse.jetty.client.Response as JettyResponse
+import org.eclipse.jetty.io.Content
+import org.eclipse.jetty.util.Callback
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -275,19 +276,7 @@ class ProxyHandler(
         val https = call.request.local.scheme == "https"
         val path = normalizePath(rawPath)
         if (path.startsWith(RESERVED_PREFIX)) {
-            // The rate limit of the profile that applies to this path counts here too (decided on 18.11.2026)
-            val reservedProfile = (domain.routeFor(path)?.access ?: domain.config.access)?.let { table.profile(it) }
-            if (reservedProfile != null && address != null &&
-                access.rateLimitExceeded(reservedProfile, address, domain.name, "${call.request.httpMethod.value} $path")
-            ) {
-                trace.reason = "rate limit"
-                trace.block = BlockKind.RATE_LIMIT
-                respondText(call, trace, neutralPage(429, "Too Many Requests", "Too many requests, please try again in a moment."), ContentType.Text.Html, HttpStatusCode.TooManyRequests)
-                return
-            }
-            val result = reserved.handle(call, table, trace.host, path, trace.clientIp, https)
-            trace.status = result.status
-            trace.reason = result.reason
+            reservedPath(call, table, domain, path, address, https, trace)
             return
         }
 
@@ -296,13 +285,60 @@ class ProxyHandler(
 
         // 6. Access profile, the one of the route replaces the one of the domain
         val profile = (route?.access ?: domain.config.access)?.let { table.profile(it) }
+        val gate = checkProfile(call, domain, route, profile, address, path, rawUri, trace)
+        if (gate.proceed.not()) return
+        val basicAuthUser = gate.basicAuthUser
+
+        // A DynDNS domain answers the update path itself and nothing else (it has no routes)
+        if (domain.config.dyndns) {
+            answerDyndns(call, domain, path, rawUri, trace)
+            return
+        }
+
+        if (route == null) {
+            trace.reason = "no route"
+            respondText(call, trace, notFoundPage(), ContentType.Text.Html, HttpStatusCode.NotFound)
+            return
+        }
+        trace.route = route.path
+
+        // 7. to 9. Target with its headers
+        serveTarget(call, table, domain, route, rawUri, rawPath, path, peer, trace, basicAuthUser)
+    }
+
+    /** Step 4b of [dispatch]: Kovexy's reserved paths, with the rate limit of the profile that applies there. */
+    private suspend fun reservedPath(call: ApplicationCall, table: RoutingTable, domain: CompiledDomain, path: String, address: InetAddress?, https: Boolean, trace: Trace) {
+        // The rate limit of the profile that applies to this path counts here too (decided on 18.11.2026)
+        val reservedProfile = (domain.routeFor(path)?.access ?: domain.config.access)?.let { table.profile(it) }
+        if (reservedProfile != null && address != null &&
+            access.rateLimitExceeded(reservedProfile, address, domain.name, "${call.request.httpMethod.value} $path")
+        ) {
+            trace.reason = "rate limit"
+            trace.block = BlockKind.RATE_LIMIT
+            respondText(call, trace, neutralPage(429, "Too Many Requests", "Too many requests, please try again in a moment."), ContentType.Text.Html, HttpStatusCode.TooManyRequests)
+            return
+        }
+        val result = reserved.handle(call, table, trace.host, path, trace.clientIp, https)
+        trace.status = result.status
+        trace.reason = result.reason
+    }
+
+    /** Result of [checkProfile]: whether the request may go on, and the Basic Auth user the profile let in. */
+    private class Gate(val proceed: Boolean, val basicAuthUser: String?) {
+        companion object {
+            val STOP = Gate(false, null)
+        }
+    }
+
+    /** Step 6 of [dispatch]: runs the access profile. Answers the visitor itself when the request must not go on. */
+    private suspend fun checkProfile(call: ApplicationCall, domain: CompiledDomain, route: RouteConfig?, profile: AccessProfile?, address: InetAddress?, path: String, rawUri: String, trace: Trace): Gate {
         var basicAuthUser: String? = null
         // Fail closed: a profile that cannot check the address does not let the request through unchecked
         if (profile != null && address == null) {
             trace.reason = "unknown address"
             trace.block = BlockKind.IP_RULES
             respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
-            return
+            return Gate.STOP
         }
         if (profile != null && address != null) {
             val request = AccessRequest(
@@ -334,7 +370,7 @@ class ProxyHandler(
                         trace.reason = "websocket from another origin"
                         trace.block = BlockKind.ORIGIN
                         respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
-                        return
+                        return Gate.STOP
                     }
                 }
 
@@ -344,7 +380,7 @@ class ProxyHandler(
                     trace.block = BlockKind.CAPTCHA
                     trace.status = 403
                     reserved.challenge(call, result.profile, result.config, trace.host, rawUri)
-                    return
+                    return Gate.STOP
                 }
 
                 is AccessResult.Deny -> {
@@ -360,7 +396,7 @@ class ProxyHandler(
                         val status = HttpStatusCode.fromValue(result.status)
                         respondText(call, trace, neutralPage(status.value, status.description, "Access to this address is not allowed."), ContentType.Text.Html, status)
                     }
-                    return
+                    return Gate.STOP
                 }
 
                 is AccessResult.Challenge -> {
@@ -369,37 +405,32 @@ class ProxyHandler(
                     if (result.failed) trace.block = BlockKind.BASIC_AUTH
                     call.response.headers.append(HttpHeaders.WWWAuthenticate, "Basic realm=\"${result.realm}\", charset=\"UTF-8\"")
                     respondText(call, trace, neutralPage(401, "Unauthorized", "This address needs a login."), ContentType.Text.Html, HttpStatusCode.Unauthorized)
-                    return
+                    return Gate.STOP
                 }
             }
         }
+        return Gate(true, basicAuthUser)
+    }
 
-        // A DynDNS domain answers the update path itself and nothing else (it has no routes)
-        if (domain.config.dyndns) {
-            if (path != DYNDNS_UPDATE_PATH) {
-                trace.reason = "dyndns domain"
-                respondText(call, trace, notFoundPage(), ContentType.Text.Html, HttpStatusCode.NotFound)
-                return
-            }
-            val answer = dyndns.answer(call.request.httpMethod.value, call.request.headers[HttpHeaders.Authorization], rawUri.substringAfter('?', ""), trace.clientIp, domain.name)
-            trace.reason = answer.reason
-            if (answer.status == 405) call.response.headers.append(HttpHeaders.Allow, "GET")
-            if (answer.authFailed) {
-                trace.block = BlockKind.BASIC_AUTH
-                call.response.headers.append(HttpHeaders.WWWAuthenticate, "Basic realm=\"dyndns\", charset=\"UTF-8\"")
-            }
-            respondText(call, trace, answer.body, ContentType.Text.Plain, HttpStatusCode.fromValue(answer.status))
-            return
-        }
-
-        if (route == null) {
-            trace.reason = "no route"
+    /** A domain with `dyndns` answers the update path itself and nothing else, see [dispatch]. */
+    private suspend fun answerDyndns(call: ApplicationCall, domain: CompiledDomain, path: String, rawUri: String, trace: Trace) {
+        if (path != DYNDNS_UPDATE_PATH) {
+            trace.reason = "dyndns domain"
             respondText(call, trace, notFoundPage(), ContentType.Text.Html, HttpStatusCode.NotFound)
             return
         }
-        trace.route = route.path
+        val answer = dyndns.answer(call.request.httpMethod.value, call.request.headers[HttpHeaders.Authorization], rawUri.substringAfter('?', ""), trace.clientIp, domain.name)
+        trace.reason = answer.reason
+        if (answer.status == 405) call.response.headers.append(HttpHeaders.Allow, "GET")
+        if (answer.authFailed) {
+            trace.block = BlockKind.BASIC_AUTH
+            call.response.headers.append(HttpHeaders.WWWAuthenticate, "Basic realm=\"dyndns\", charset=\"UTF-8\"")
+        }
+        respondText(call, trace, answer.body, ContentType.Text.Plain, HttpStatusCode.fromValue(answer.status))
+    }
 
-        // 7. to 9. Target with its headers
+    /** Steps 7 to 9 of [dispatch]: the target of the route with its headers. */
+    private suspend fun serveTarget(call: ApplicationCall, table: RoutingTable, domain: CompiledDomain, route: RouteConfig, rawUri: String, rawPath: String, path: String, peer: String, trace: Trace, basicAuthUser: String?) {
         when (val target = route.target) {
             is Target.Backend -> {
                 val backend = pool.backend(target.backend)
@@ -409,8 +440,10 @@ class ProxyHandler(
                 } else {
                     // The browser sends Kovexy's Basic Auth login also to excepted paths and to other routes of the
                     // domain, the backend must not see it there either
-                    val ownCredential = isKovexyBasicCredential(
-                        call.request.headers[HttpHeaders.Authorization], (listOf(domain.config.access) + domain.config.routes.map { it.access }).map { it?.let(table::profile) },
+                    // The list of profiles is only built when there is a Basic Auth header to check at all
+                    val authorization = call.request.headers[HttpHeaders.Authorization]
+                    val ownCredential = authorization != null && isKovexyBasicCredential(
+                        authorization, (listOf(domain.config.access) + domain.config.routes.map { it.access }).map { it?.let(table::profile) },
                     )
                     forward(call, table, backend, route, rawUri, rawPath, path, peer, trace, basicAuthUser != null || ownCredential)
                 }
@@ -547,7 +580,6 @@ class ProxyHandler(
         if (dropAuthorization) headers.remove(HttpHeaders.Authorization)
         val path = if (route.stripPrefix) stripPrefix(route, rawPath, normalizedPath) else rawPath
         val query = rawUri.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" }
-        val client = clients().forServer(server.config.skipCertVerify, server.address.host)
         val clientKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it)) }
         val tag = WebSocketTag(clientKey)
         if (isWebSocket) {
@@ -562,6 +594,7 @@ class ProxyHandler(
             val scheme = if (server.config.tls) "wss" else "ws"
             val traffic = WebSocketTraffic()
             try {
+                val client = clients().forServer(server.config.skipCertVerify, server.address.host)
                 call.proxyWebSocket(client, "$scheme://${server.address}$path$query", headers, headers["Host"] ?: server.address.toString(), webSockets, traffic, tag)
                 trace.status = 101
             } catch (e: CancellationException) {
@@ -578,7 +611,7 @@ class ProxyHandler(
             }
             return
         }
-        forwardHttp(call, client, server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, route, trace, tag)
+        forwardHttp(call, clients().httpFor(server.config.skipCertVerify, server.address.host), server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, route, trace, tag)
     }
 
     /** The request headers for the backend: hop-by-hop removed, `X-Forwarded-*` and `X-Real-IP` set, route rules applied. */
@@ -606,9 +639,21 @@ class ProxyHandler(
         return headers
     }
 
+    /**
+     * Forwards a plain HTTP request over Jetty's client ([BackendClients.httpFor]), which keeps idle backend
+     * connections for the next request. Callbacks of Jetty meet coroutines only here and in [relayResponse].
+     *
+     * - The visitor's body streams to the backend chunk by chunk, each one waits until Jetty took it.
+     * - [responseTimeout] starts once the body is sent and only ends the wait for the response headers (504), a running
+     *   body is never cut.
+     * - A visitor who goes away is logged as 499, a backend that breaks off after its headers as `backend aborted`, any
+     *   other failure answers 502 ([backendFailed]).
+     * - Whatever ends the exchange early aborts the Jetty request, so its connection is closed and never reused with half
+     *   a request or answer on it.
+     */
     private suspend fun forwardHttp(
         call: ApplicationCall,
-        client: io.ktor.client.HttpClient,
+        client: JettyHttpClient,
         server: Backend,
         url: String,
         headers: HeaderList,
@@ -618,64 +663,80 @@ class ProxyHandler(
     ) {
         val method = call.request.httpMethod
         val length = headers["Content-Length"]?.toLongOrNull()
-        // HTTP/2 has no Transfer-Encoding, a streamed body there comes without Content-Length
         val streamedHttp2 = length == null && call.request.local.version.startsWith("HTTP/2") && method != HttpMethod.Get && method != HttpMethod.Head
         val hasBody = (length != null && length > 0) || call.request.headers[HttpHeaders.TransferEncoding] != null || streamedHttp2
-        val contentType = headers["Content-Type"]
-        val bodyHeaders = contentType?.let { headersOf(HttpHeaders.ContentType, it) } ?: Headers.Empty
-        // The response timeout starts once the body is sent, a slow upload is no slow backend
-        var bodySent: Job? = null
-        val body: OutgoingContent = if (hasBody.not()) {
-            object : OutgoingContent.NoContent() {
-                override val contentLength: Long? = length
-                override val headers: Headers = bodyHeaders
-            }
-        } else {
-            val writer = call.writer(Dispatchers.Unconfined) { copy(call.receiveChannel(), channel, trace.bytesIn, visitorIsTarget = false) }
-            bodySent = writer.job
-            val requestBody = writer.channel
-            object : OutgoingContent.ReadChannelContent() {
-                override val contentLength: Long? = length
-                override val headers: Headers = bodyHeaders
-                override fun readFrom(): ByteReadChannel = requestBody
-            }
-        }
-
-        val statement = client.prepareRequest {
-            this.method = method
-            url(url)
+        // No idle limit for the exchange: the response timeout ends the wait, a slow but running body is fine
+        val request = client.newRequest(url).method(method.value).idleTimeout(0, TimeUnit.MILLISECONDS)
+        request.headers { fields ->
             headers.entries.forEach { (name, value) ->
-                if (name.lowercase() !in BODY_HEADERS) header(name, value)
+                // Jetty frames the body itself, a Content-Length without body would make the backend wait for one
+                if (name.lowercase() != "transfer-encoding" && (hasBody || name.lowercase() != "content-length")) fields.add(name, value)
             }
-            setBody(body)
         }
+        val content = if (hasBody) AsyncRequestContent(headers["Content-Type"]).also { request.body(it) } else null
+
+        val responseHeaders = CompletableDeferred<JettyResponse>()
+        // null when the exchange ended without a body to read
+        val responseSource = CompletableDeferred<Content.Source?>()
+        request.onResponseHeaders { responseHeaders.complete(it) }
+        request.onResponseContentSource { _, source -> responseSource.complete(source) }
+
         val timeout = responseTimeout()
-        val headersArrived = AtomicBoolean(false)
         val timedOut = AtomicBoolean(false)
         val responded = runCatching {
             coroutineScope {
-                val exchange = async {
-                    statement.execute { response ->
-                        headersArrived.set(true)
-                        relayResponse(call, response, method, route, trace, tag)
+                request.send { result ->
+                    val failure = result.failure
+                    if (failure != null) {
+                        responseHeaders.completeExceptionally(failure)
+                        responseSource.completeExceptionally(failure)
+                    } else {
+                        responseSource.complete(null)
+                    }
+                }
+                val bodySent: Job? = content?.let { target ->
+                    launch(Dispatchers.Unconfined) {
+                        val source = call.receiveChannel()
+                        val buffer = ByteArray(COPY_BUFFER)
+                        try {
+                            while (true) {
+                                val read = visitorSide(true) { source.readAvailable(buffer) }
+                                if (read < 0) break
+                                if (read == 0) continue
+                                // A copy, Jetty may hold the chunk until it is sent
+                                suspendCancellableCoroutine<Unit> { cont ->
+                                    target.write(ByteBuffer.wrap(buffer.copyOf(read)), Callback.from({ cont.resumeWith(Result.success(Unit)) }, { cont.resumeWith(Result.failure(it)) }))
+                                }
+                                trace.bytesIn.addAndGet(read.toLong())
+                            }
+                            target.close()
+                        } catch (e: Throwable) {
+                            target.fail(e)
+                            request.abort(e)
+                            throw e
+                        }
                     }
                 }
                 val watchdog = if (timeout.isPositive()) launch {
                     bodySent?.join()
                     delay(timeout)
-                    if (headersArrived.get().not()) {
+                    if (responseHeaders.isCompleted.not()) {
                         timedOut.set(true)
-                        exchange.cancel()
+                        request.abort(TimeoutException("backend response timeout"))
                     }
                 } else null
                 try {
-                    exchange.await()
+                    val response = responseHeaders.await()
+                    watchdog?.cancel()
+                    relayResponse(call, request, response, responseSource, method, route, trace, tag)
                 } finally {
                     watchdog?.cancel()
                 }
             }
         }
         val error = responded.exceptionOrNull() ?: return
+        // Ends an exchange that is still running, its connection is closed instead of going back to the pool
+        request.abort(error)
         if (timedOut.get()) {
             trace.reason = "backend timeout"
             staticLog(KLogger.Level.DEBUG, TAG) { "Backend ${server.address} sent no answer within $timeout" }
@@ -698,38 +759,70 @@ class ProxyHandler(
         backendFailed(call, server, error, trace)
     }
 
-    /** Relays the backend's [response] to the visitor with the route's header rules. */
+    /**
+     * Relays the backend's [response] to the visitor with the route's header rules. The body is read chunk by chunk
+     * from Jetty's [source] and written straight to the visitor, without a buffer of its own.
+     */
     private suspend fun relayResponse(
         call: ApplicationCall,
-        response: io.ktor.client.statement.HttpResponse,
+        request: JettyRequest,
+        response: JettyResponse,
+        source: CompletableDeferred<Content.Source?>,
         method: HttpMethod,
         route: RouteConfig,
         trace: Trace,
         tag: WebSocketTag,
     ) {
-        val status = response.status.value
-        val out = HeaderList(response.headers.entries().flatMap { (name, values) -> values.map { name to it } })
+        val status = response.status
+        val out = HeaderList(response.headers.map { it.name to it.value })
         out.removeHopByHop()
         out.apply(route.responseHeaders)
         val responseLength = out["Content-Length"]?.toLongOrNull()
         out.remove("Content-Length")
         val outHeaders = Headers.build { out.entries.forEach { (name, value) -> append(name, value) } }
         trace.status = status
+        val statusCode = HttpStatusCode.fromValue(status)
         val noBody = method == HttpMethod.Head || status in NO_BODY_STATUSES || status in 100..199
         val content: OutgoingContent = if (noBody) {
             object : OutgoingContent.NoContent() {
-                override val status: HttpStatusCode = response.status
+                override val status: HttpStatusCode = statusCode
                 override val headers: Headers = outHeaders
                 override val contentLength: Long? = if (method == HttpMethod.Head) responseLength else null
             }
         } else {
-            val source = response.bodyAsChannel()
             object : OutgoingContent.WriteChannelContent() {
-                override val status: HttpStatusCode = response.status
+                override val status: HttpStatusCode = statusCode
                 override val headers: Headers = outHeaders
                 override val contentLength: Long? = responseLength
                 // Registered, so a ban also ends a long download or stream
-                override suspend fun writeTo(channel: ByteWriteChannel) = webSockets.stream(tag) { copy(source, channel, trace.bytesOut, visitorIsTarget = true) }
+                override suspend fun writeTo(channel: ByteWriteChannel) = webSockets.stream(tag) {
+                    val body = source.await() ?: return@stream
+                    try {
+                        while (true) {
+                            val chunk = body.read()
+                            if (chunk == null) {
+                                suspendCancellableCoroutine<Unit> { cont -> body.demand { cont.resumeWith(Result.success(Unit)) } }
+                                continue
+                            }
+                            if (Content.Chunk.isFailure(chunk)) throw chunk.failure
+                            val buffer = chunk.byteBuffer
+                            val n = buffer.remaining()
+                            try {
+                                if (n > 0) visitorSide(true) {
+                                    channel.writeByteBuffer(buffer)
+                                    channel.flush()
+                                }
+                            } finally {
+                                chunk.release()
+                            }
+                            trace.bytesOut.addAndGet(n.toLong())
+                            if (chunk.isLast) break
+                        }
+                    } catch (e: Throwable) {
+                        request.abort(e)
+                        throw e
+                    }
+                }
             }
         }
         call.respond(content)
@@ -797,9 +890,6 @@ internal fun isKovexyBasicCredential(header: String?, profiles: List<AccessProfi
     return profiles.any { profile -> profile?.basicAuth?.users?.any { it.name == name } == true }
 }
 
-/** Headers the HTTP client derives from the body, they travel with the body content. */
-private val BODY_HEADERS = setOf("content-length", "content-type", "transfer-encoding")
-
 /** Whether [this] means the backend could not be connected at all. */
 private fun Throwable.isConnectError(): Boolean = generateSequence(this) { it.cause }.any {
     it is ConnectException || it is ConnectTimeoutException || it is UnresolvedAddressException ||
@@ -809,26 +899,8 @@ private fun Throwable.isConnectError(): Boolean = generateSequence(this) { it.ca
 /** The visitor's side of a relay failed: the visitor went away while a body was read from or written to it. */
 private class VisitorGoneException(cause: Throwable) : java.io.IOException(cause)
 
-/** Whether [this] was caused by the visitor going away, see [copy]. */
+/** Whether [this] was caused by the visitor going away, see [visitorSide]. */
 private fun Throwable.isVisitorGone(): Boolean = generateSequence(this) { it.cause }.any { it is VisitorGoneException }
-
-/**
- * Copies [source] into [target] and counts the bytes. A failure on the visitor's side ([target] if [visitorIsTarget],
- * otherwise [source]) is thrown as [VisitorGoneException], so it is not taken for a failing backend.
- */
-private suspend fun copy(source: ByteReadChannel, target: ByteWriteChannel, counter: AtomicLong, visitorIsTarget: Boolean) {
-    val buffer = ByteArray(COPY_BUFFER)
-    while (true) {
-        val read = visitorSide(visitorIsTarget.not()) { source.readAvailable(buffer) }
-        if (read < 0) break
-        if (read == 0) continue
-        visitorSide(visitorIsTarget) {
-            target.writeFully(buffer, 0, read)
-            target.flush()
-        }
-        counter.addAndGet(read.toLong())
-    }
-}
 
 /** Runs [block] and marks its failure as the visitor's if [isVisitor]. Cancellation passes unchanged. */
 private inline fun <T> visitorSide(isVisitor: Boolean, block: () -> T): T = try {
