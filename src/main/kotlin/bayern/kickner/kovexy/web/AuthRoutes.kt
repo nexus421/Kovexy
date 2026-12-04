@@ -132,13 +132,19 @@ fun Route.authRoutes(kovexy: Kovexy) {
         val q = call.request.queryParameters
         val loginCookie = call.request.cookies[LOGIN_COOKIE]
         call.response.cookies.append(shortCookie(LOGIN_COOKIE, "", 0, "Lax"))
-        val clientKey = parseIpLiteral(call.adminClientIp)?.let { addressKey(InetAddress.getByAddress(it)) }
+        val ip = call.adminClientIp
+        // The callback is open to anybody, so a failed one counts like a wrong password: five of them lock the address
+        // out of every admin login for 15 minutes, a locked address writes nothing and reaches no provider (review of
+        // 03.12.2026, A2, decided on 04.12.2026)
+        kovexy.loginThrottle.lockedUntil(ip)?.let { return@get call.loginPage(kovexy, lockedOutText(it), HttpStatusCode.TooManyRequests) }
+        val clientKey = parseIpLiteral(ip)?.let { addressKey(InetAddress.getByAddress(it)) }
         val result = withContext(Dispatchers.IO) { oidc.finishLogin(loginCookie, q["state"], q["code"], q["error"], q["error_description"], clientKey) }
         val claims = when (result) {
-            is ResultOf2.Success -> result.value
+            is ResultOf2.Success -> result.value.also { kovexy.loginThrottle.success(ip) }
             is ResultOf2.Failure -> {
-                // Busy is nobody's failed login, it is no event and no webhook
+                // Busy is nobody's failed login, it is no event, no webhook and no failure
                 if (result.value == LoginError.Busy) return@get call.loginPage(kovexy, loginErrorText(result.value), HttpStatusCode.ServiceUnavailable)
+                kovexy.loginThrottle.begin(ip)
                 staticLog(KLogger.Level.WARN, TAG) { "OIDC login failed: ${result.value}" }
                 call.failedLogin(kovexy, Actor("unknown", "unknown", call.adminClientIp), "OIDC: ${result.value::class.simpleName}")
                 return@get call.loginPage(kovexy, loginErrorText(result.value), HttpStatusCode.Forbidden)
@@ -177,8 +183,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
             return@post call.loginPage(kovexy, "This account may not use the Kovexy admin UI.", HttpStatusCode.Forbidden)
         }
         val password = call.receiveForm()["password"].orEmpty()
-        val lockedText = { until: Long -> t("Too many failed attempts. Try again after {0}.", formatTimestamp(until)) }
-        kovexy.loginThrottle.lockedUntil(ip)?.let { return@post call.loginPage(kovexy, lockedText(it), HttpStatusCode.TooManyRequests) }
+        kovexy.loginThrottle.lockedUntil(ip)?.let { return@post call.loginPage(kovexy, lockedOutText(it), HttpStatusCode.TooManyRequests) }
         // Argon2 takes a moment and 64 MiB, so at most two checks run at once, a burst cannot fill the heap. The slot
         // comes before the attempt is counted: a busy server is no wrong password (audit run-2)
         // The flag, not the block's result: a timeout right after acquire() would otherwise lose the permit
@@ -187,7 +192,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
         if (acquired.not()) return@post call.loginPage(kovexy, "The server is busy, try again in a moment.", HttpStatusCode.ServiceUnavailable)
         val hash = kovexy.config.admin.passwordHash
         val valid = try {
-            kovexy.loginThrottle.begin(ip)?.let { return@post call.loginPage(kovexy, lockedText(it), HttpStatusCode.TooManyRequests) }
+            kovexy.loginThrottle.begin(ip)?.let { return@post call.loginPage(kovexy, lockedOutText(it), HttpStatusCode.TooManyRequests) }
             hash.isNotEmpty() && withContext(Dispatchers.Default) { verifyPassword(password, hash) }
         } finally {
             passwordChecks.release()
@@ -229,6 +234,9 @@ private suspend fun ApplicationCall.startSession(kovexy: Kovexy, sub: String, na
         }
     }
 }
+
+/** The message for an address locked out by [bayern.kickner.kovexy.auth.LoginThrottle] until [until]. */
+private fun lockedOutText(until: Long): String = t("Too many failed attempts. Try again after {0}.", formatTimestamp(until))
 
 /** Records a failed login everywhere it belongs: audit log, security events, webhook (bundled). */
 private fun ApplicationCall.failedLogin(kovexy: Kovexy, actor: Actor, reason: String) {

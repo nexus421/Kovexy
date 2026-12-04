@@ -20,7 +20,10 @@
 - After 5 failed logins from one address it is locked out for 15 minutes. IPv6 addresses count per /64. Every attempt
   counts before the password is checked, so parallel requests get no extra guesses, and at most two password checks
   run at the same time. A login that finds no free check within 5 seconds gets 503 and does not count as a failure.
-  Every failure is logged and sent as webhook event `adminLoginFailed` (bundled).
+  Every failure is logged and sent as webhook event `adminLoginFailed` (bundled). A failed OIDC callback counts on the
+  same counter, `/auth/callback` is open to anybody and wrote an audit entry for every call before (decided on
+  04.12.2026). A locked address gets 429 there too, writes nothing and reaches no provider. A cancelled login, a login
+  cookie older than 10 minutes or two tabs at once count as failures as well, five of them lock out for 15 minutes.
 - An OIDC login whose token exchange ends after a change of the login mode or the provider creates no session. The
   password step of the mode `both` checks `allowedSubjects` again. One address gets two calls to the provider at a
   time, so a single visitor cannot hold the four provider slots other logins need. A refusal for that reason is no
