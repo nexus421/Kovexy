@@ -117,7 +117,13 @@ class ProxyServer(
                     // Every interface, IPv4 and IPv6, instead of Ktor's 0.0.0.0
                     connector.host = null
                     connector.connectionFactories.filterIsInstance<SslConnectionFactory>().forEach {
-                        (it.sslContextFactory as SslContextFactory.Server).sslContext = sslContext
+                        (it.sslContextFactory as SslContextFactory.Server).also { factory ->
+                            factory.sslContext = sslContext
+                            // Only AEAD suites (GCM, ChaCha20): TLS 1.2 also offered CBC, which scanners flag as
+                            // obsolete (LUCKY13). No current client needs it (review of 03.12.2026, H1). Added to
+                            // Jetty's own exclusions, not replacing them
+                            factory.addExcludeCipherSuites(".*_CBC_.*")
+                        }
                     }
                     // Without extended CONNECT browsers open WebSockets over HTTP/1.1, which the proxy relays
                     connector.connectionFactories.filterIsInstance<AbstractHTTP2ServerConnectionFactory>().forEach {

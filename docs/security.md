@@ -61,6 +61,8 @@
 
 ## The proxy
 
+- TLS 1.2 and 1.3 only, with AEAD cipher suites only (AES-GCM, ChaCha20). CBC suites are excluded since 04.12.2026,
+  scanners flag them as obsolete (LUCKY13) and no current client needs them. Older protocols are Jetty's default, off.
 - `Host` passes unchanged. `X-Forwarded-For`, `-Proto` and `-Host` are set by Kovexy, incoming values are only kept
   from `trustedProxies` (empty by default), so a client cannot fake its address. `X-Real-IP` is always the
   visitor address Kovexy uses itself (Vaultwarden, for example, reads it). `Forwarded`, `True-Client-IP`,
