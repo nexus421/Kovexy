@@ -41,6 +41,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.html.FormMethod
 import kotlinx.html.FormEncType
@@ -87,6 +88,9 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
         val audit = parseDuration("Audit log retention", params["retentionAudit"], problems)
         val securityEvents = parseDuration("Security event retention", params["retentionSecurity"], problems)
         val port = params["adminPort"]?.trim()?.toIntOrNull() ?: run { problems += "Admin port must be a number"; 0 }
+        // A longer lifetime would let a taken over session outlast its login, so changing it needs a fresh login
+        val lifetimeChanged = current.admin.session.let { (idle != null && idle != it.idleTimeout) || (maxAge != null && maxAge != it.maxAge) }
+        if (lifetimeChanged && call.freshLogin(kovexy).not()) return@post
         val next = if (problems.isNotEmpty()) null else { c: KovexyConfig ->
             c.copy(
                 admin = c.admin.copy(
@@ -205,7 +209,7 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
         kovexy.audit.record(call.actor, AuditAction.BACKUP_RESTORED)
         // A restored database ends every login, the own one too
         if (kovexy.sessions.get(call.attributes[SessionTokenKey], touch = false) == null) {
-            call.response.cookies.append(sessionCookie("", 0))
+            call.response.cookies.append(sessionCookie("", Duration.ZERO))
             return@post call.respondRedirect("/login?done=restored-login")
         }
         // Like a change under Settings: another password or login mode ends every other session (audit run-3)
@@ -395,7 +399,8 @@ private fun shortUserAgent(userAgent: String): String {
 
 /**
  * How long after a login the settings that could make a taken over session permanent may be changed: how to log in,
- * restoring a backup and the password (decided on 30.11.2026). The session itself is not shortened.
+ * restoring a backup and the password (decided on 30.11.2026), the session lifetime (04.12.2026). The session itself is
+ * not shortened.
  */
 private val FRESH_LOGIN = 10.minutes
 
@@ -406,7 +411,7 @@ private suspend fun ApplicationCall.freshLogin(kovexy: Kovexy): Boolean {
         pageHeader("Log in again")
         card {
             p {
-                +t("This action needs a fresh login. Changing the login, restoring a backup and changing the password only work within {0} minutes after logging in. Log in again, then repeat it.", FRESH_LOGIN.inWholeMinutes)
+                +t("This action needs a fresh login. Changing the login, the session lifetime, restoring a backup and changing the password only work within {0} minutes after logging in. Log in again, then repeat it.", FRESH_LOGIN.inWholeMinutes)
             }
             postButton("/logout", "Log in again", "primary")
         }

@@ -64,8 +64,8 @@ private val HELP: Map<String, HelpText> = mapOf(
         "It is the only other origin the UI accepts besides the local address, and OIDC needs it for the callback. Without it the login only works on localhost.",
         "Leave it empty for local use only.",
     ),
-    "idleTimeout" to HelpText("How long you can do nothing before you are logged out.", recommended = "1h."),
-    "maxAge" to HelpText("The longest time a login lasts, even while you keep working.", recommended = "12h."),
+    "idleTimeout" to HelpText("How long you can do nothing before you are logged out. At most 6h, changing it needs a login of the last 10 minutes.", recommended = "1h."),
+    "maxAge" to HelpText("The longest time a login lasts, even while you keep working. At most 24h, changing it needs a login of the last 10 minutes.", recommended = "12h."),
     // Settings: proxy and limits
     "trustedProxies" to HelpText(
         "IP addresses or ranges of proxies in front of Kovexy, for example a CDN, whose X-Forwarded-For header Kovexy believes.",

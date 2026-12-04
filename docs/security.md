@@ -30,10 +30,12 @@
 - A domain that leads to the admin UI must not lead to another backend or serve static files too (configuration
   check, decided on 30.11.2026). An app or a page with scripts on the same origin could otherwise call the admin UI
   with the admin's cookie and a matching `Origin`, removing the cookie alone would not stop that.
-- Changing the login settings (mode, provider, `allowedSubjects`), restoring a backup and changing the password only
-  work within 10 minutes after the session's login, otherwise Kovexy asks for a new login first. A taken over session
-  cannot make itself permanent that way, with OIDC and `forceReauth` a new login means the provider asks again. The
-  password change shares the lockout and the two password check slots of the login (decided on 30.11.2026).
+- Changing the login settings (mode, provider, `allowedSubjects`), the session lifetime, restoring a backup and
+  changing the password only work within 10 minutes after the session's login, otherwise Kovexy asks for a new login
+  first. A taken over session cannot make itself permanent that way, with OIDC and `forceReauth` a new login means
+  the provider asks again. The lifetime is at most 6 hours idle and 24 hours in total (decided on 04.12.2026), so no
+  session lasts longer than a day. The password change shares the lockout and the two password check slots of the
+  login (decided on 30.11.2026).
 - Changing the password or the login mode in the admin UI ends every other session, a restore of a backup that brings
   another password or login mode too. A change of either in
   `kovexy.json` (also through `reset-password` and `login-mode=password`, which work in an emergency) ends every

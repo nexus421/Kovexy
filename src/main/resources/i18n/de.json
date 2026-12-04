@@ -360,7 +360,7 @@
  "How long security events like bans, blocks and failed logins are kept.": "Wie lange Sicherheitsereignisse wie Sperren, Blockaden und fehlgeschlagene Anmeldungen aufbewahrt werden.",
  "How long single requests are kept in the access log.": "Wie lange einzelne Anfragen im Zugriffsprotokoll bleiben.",
  "How long the audit log of changes is kept.": "Wie lange das Audit-Protokoll der Änderungen aufbewahrt wird.",
- "How long you can do nothing before you are logged out.": "Wie lange du nichts tun kannst, bevor du abgemeldet wirst.",
+ "How long you can do nothing before you are logged out. At most 6h, changing it needs a login of the last 10 minutes.": "Wie lange du nichts tun kannst, bevor du abgemeldet wirst. Höchstens 6h, ändern geht nur mit einer Anmeldung der letzten 10 Minuten.",
  "How many new connections per second Kovexy accepts in total. 0 is off.": "Wie viele neue Verbindungen pro Sekunde Kovexy insgesamt annimmt. 0 bedeutet aus.",
  "How you sign in to this admin UI.": "Wie du dich an dieser Admin-Oberfläche anmeldest.",
  "IP addresses or ranges of proxies in front of Kovexy, for example a CDN, whose X-Forwarded-For header Kovexy believes.": "IP-Adressen oder Bereiche von Proxys vor Kovexy, zum Beispiel ein CDN, deren X-Forwarded-For-Header Kovexy glaubt.",
@@ -699,7 +699,7 @@
  "The login response did not belong to this browser. Please start again.": "Die Anmeldeantwort gehörte nicht zu diesem Browser. Bitte starte noch einmal.",
  "The login settings changed during the login. Please start again.": "Die Anmeldeeinstellungen haben sich während der Anmeldung geändert. Bitte starte noch einmal.",
  "The login took too long or was started in another browser. Please start again.": "Die Anmeldung dauerte zu lange oder wurde in einem anderen Browser gestartet. Bitte starte noch einmal.",
- "The longest time a login lasts, even while you keep working.": "Die längste Dauer einer Anmeldung, auch wenn du weiterarbeitest.",
+ "The longest time a login lasts, even while you keep working. At most 24h, changing it needs a login of the last 10 minutes.": "Die längste Dauer einer Anmeldung, auch wenn du weiterarbeitest. Höchstens 24h, ändern geht nur mit einer Anmeldung der letzten 10 Minuten.",
  "The lowest v3 score that passes, from 0 to 1.": "Der niedrigste v3-Score, der durchkommt, von 0 bis 1.",
  "The most open connections from one address (IPv6 per /64). 0 is unlimited. Loopback and trusted proxies are not limited.": "Die meisten offenen Verbindungen einer Adresse (IPv6 pro /64). 0 bedeutet unbegrenzt. Loopback und vertrauenswürdige Proxys werden nicht begrenzt.",
  "The most open connections on the proxy ports in total. More are closed at once. 0 is unlimited.": "Die meisten offenen Verbindungen auf den Proxy-Ports insgesamt. Weitere werden sofort geschlossen. 0 bedeutet unbegrenzt.",
@@ -900,5 +900,5 @@
  "{0} is not listening (any more)": "{0} lauscht nicht (mehr)",
  "No country data is loaded. The access profiles {0} allow countries and let only their allowed IPs and the own network (allowLocal) in until it is. See Access.": "Es sind keine Länderdaten geladen. Die Zugriffsprofile {0} erlauben Länder und lassen bis dahin nur ihre erlaubten IPs und das eigene Netz (allowLocal) durch. Siehe Zugriff.",
  "Log in again": "Neu anmelden",
- "This action needs a fresh login. Changing the login, restoring a backup and changing the password only work within {0} minutes after logging in. Log in again, then repeat it.": "Diese Aktion braucht eine frische Anmeldung. Login ändern, Backup einspielen und Passwort ändern gehen nur innerhalb von {0} Minuten nach der Anmeldung. Melde dich neu an und wiederhole sie dann."
+ "This action needs a fresh login. Changing the login, the session lifetime, restoring a backup and changing the password only work within {0} minutes after logging in. Log in again, then repeat it.": "Diese Aktion braucht eine frische Anmeldung. Login ändern, Session-Laufzeit ändern, Backup einspielen und Passwort ändern gehen nur innerhalb von {0} Minuten nach der Anmeldung. Melde dich neu an und wiederhole sie dann."
 }

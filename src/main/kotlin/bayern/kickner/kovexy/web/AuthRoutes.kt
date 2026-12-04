@@ -34,6 +34,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import bayern.kickner.kovexy.access.addressKey
 import bayern.kickner.kovexy.config.parseIpLiteral
 import java.net.InetAddress
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.html.FormMethod
 import kotlinx.html.form
@@ -206,7 +207,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
         val token = call.sessionToken
         kovexy.sessions.get(token)?.let { kovexy.audit.record(Actor(it.sub, it.name, call.adminClientIp), AuditAction.LOGOUT) }
         kovexy.sessions.remove(token)
-        call.response.cookies.append(sessionCookie("", 0))
+        call.response.cookies.append(sessionCookie("", Duration.ZERO))
         call.respondRedirect("/login?done=logged-out")
     }
 }
@@ -216,7 +217,7 @@ private suspend fun ApplicationCall.startSession(kovexy: Kovexy, sub: String, na
     val ip = adminClientIp
     val userAgent = cleanText(request.headers[HttpHeaders.UserAgent].orEmpty(), 200).orEmpty()
     val (token, _) = kovexy.sessions.create(userAgent, ip, sub, name)
-    response.cookies.append(sessionCookie(token, kovexy.config.admin.session.maxAge.inWholeSeconds.toInt()))
+    response.cookies.append(sessionCookie(token, kovexy.config.admin.session.maxAge))
     kovexy.audit.record(Actor(sub, name, ip), AuditAction.LOGIN)
     staticLog(KLogger.Level.INFO, TAG) { "Admin '$name' logged in from $ip" }
     // A redirect after the OIDC callback would still belong to the cross-site navigation from the provider, the

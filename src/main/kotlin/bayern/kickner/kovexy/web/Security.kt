@@ -140,11 +140,14 @@ suspend fun ApplicationCall.checkAdminRequest(kovexy: Kovexy): Boolean {
 /** The session token from the cookie, `null` if missing or not decodable (a broken cookie is no session, not an error). */
 val ApplicationCall.sessionToken: String? get() = runCatching { request.cookies[SESSION_COOKIE] }.getOrNull()
 
-/** The session cookie: Secure, HttpOnly, `SameSite=Strict`, `Path=/`, no domain. */
-fun sessionCookie(value: String, maxAgeSeconds: Int): Cookie = Cookie(
+/**
+ * The session cookie: Secure, HttpOnly, `SameSite=Strict`, `Path=/`, no domain. [maxAge] is counted in `Long` and
+ * capped, a lifetime too long for an `Int` once turned into a negative `Max-Age` that made browsers drop every login.
+ */
+fun sessionCookie(value: String, maxAge: kotlin.time.Duration): Cookie = Cookie(
     name = SESSION_COOKIE,
     value = value,
-    maxAge = maxAgeSeconds,
+    maxAge = maxAge.inWholeSeconds.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
     path = "/",
     secure = true,
     httpOnly = true,

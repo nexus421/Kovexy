@@ -105,6 +105,8 @@ private fun MutableList<String>.validateAdmin(admin: AdminConfig) {
         add("admin.passwordHash is no Argon2id hash, leave it empty to get a new password or run reset-password")
     }
     if (admin.session.idleTimeout < 1.minutes) add("admin.session.idleTimeout must be at least 1m")
+    if (admin.session.idleTimeout > MAX_SESSION_IDLE) add("admin.session.idleTimeout must be at most ${MAX_SESSION_IDLE.inWholeHours}h")
+    if (admin.session.maxAge > MAX_SESSION_AGE) add("admin.session.maxAge must be at most ${MAX_SESSION_AGE.inWholeHours}h")
     if (admin.session.maxAge < admin.session.idleTimeout) add("admin.session.maxAge must not be shorter than admin.session.idleTimeout")
 }
 

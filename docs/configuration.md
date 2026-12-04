@@ -72,8 +72,8 @@ config that still has them is refused like any unknown field, delete them.
 | `loginMode` | `"password"` | `"password"`, `"oidc"` or `"both"` (OIDC first, then the password). OIDC needs `oidc` and `publicUrl`, `both` also a password |
 | `passwordHash` | empty | Argon2id hash. Empty on the first start, Kovexy then creates a password and prints it once to the log |
 | `oidc` | empty | `issuer`, `clientId`, `clientSecret`, `allowedSubjects` (empty: everybody the provider lets through), `forceReauth` (default `true`), `scopes` (default `["openid", "profile"]`), like Dirl. Callback URL: `<publicUrl>/auth/callback` |
-| `session.idleTimeout` | `"60m"` | |
-| `session.maxAge` | `"12h"` | |
+| `session.idleTimeout` | `"60m"` | At least `1m`, at most `6h` |
+| `session.maxAge` | `"12h"` | At least `idleTimeout`, at most `24h` |
 
 Host and port can change while running, the admin connector moves at once.
 

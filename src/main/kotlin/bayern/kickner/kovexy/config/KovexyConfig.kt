@@ -170,11 +170,18 @@ data class OidcConfig(
     val scopes: List<String> = listOf("openid", "profile"),
 )
 
+/** Longest allowed [SessionConfig.idleTimeout] (decided on 04.12.2026: Kovexy guards everything behind it). */
+val MAX_SESSION_IDLE: Duration = 6.hours
+
+/** Longest allowed [SessionConfig.maxAge], a login lasts one day at most (decided on 04.12.2026). */
+val MAX_SESSION_AGE: Duration = 24.hours
+
 /**
- * Lifetime of admin sessions.
+ * Lifetime of admin sessions. Changing it in the admin UI needs a fresh login, like the login settings, so a taken
+ * over session cannot make itself last longer.
  *
- * @property idleTimeout A session without requests for this long expires.
- * @property maxAge A session expires this long after the login, active or not.
+ * @property idleTimeout A session without requests for this long expires, at most [MAX_SESSION_IDLE].
+ * @property maxAge A session expires this long after the login, active or not, at most [MAX_SESSION_AGE].
  */
 @Serializable
 data class SessionConfig(
