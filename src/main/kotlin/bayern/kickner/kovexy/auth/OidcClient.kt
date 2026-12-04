@@ -254,7 +254,9 @@ class OidcClient(
         val response = limited { http.send(request, HttpResponse.BodyHandlers.ofString()) }
         check(response.statusCode() == 200) { "Token endpoint returned HTTP ${response.statusCode()}" }
 
-        val body = json.decodeFromString<TokenResponse>(response.body())
+        // The library's message quotes the whole response, access and refresh token included, and the reason goes to
+        // the log (review of 03.12.2026, A3)
+        val body = runCatching { json.decodeFromString<TokenResponse>(response.body()) }.getOrElse { error("Token response is not valid JSON") }
         body.idToken ?: error("Token response contains no id_token")
     }
 
