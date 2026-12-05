@@ -1,7 +1,34 @@
 # Deployment
 
-Kovexy is a fat JAR with a systemd unit, there is no Docker image. It needs Java 21 or newer (Debian 13:
-`apt install openjdk-21-jre-headless`).
+Kovexy is a fat JAR with a systemd unit. It needs Java 21 or newer. Recommended is Amazon Corretto in the latest LTS
+version, today Corretto 25, installed from Amazon's apt repository so it is updated with the rest of the system. The
+OpenJDK 21 that Debian 13 ships works too (`apt install openjdk-21-jre-headless`).
+
+## Java
+
+Corretto 25 on Debian, from Amazon's [installation guide](https://docs.aws.amazon.com/corretto/latest/corretto-25-ug/generic-linux-install.html):
+
+```bash
+wget -O - https://apt.corretto.aws/corretto.key | sudo gpg --dearmor -o /usr/share/keyrings/corretto-keyring.gpg && \
+echo "deb [signed-by=/usr/share/keyrings/corretto-keyring.gpg] https://apt.corretto.aws stable main" | sudo tee /etc/apt/sources.list.d/corretto.list
+```
+
+```bash
+sudo apt-get update && sudo apt-get install -y java-25-amazon-corretto-jdk
+```
+
+The unit starts `/usr/bin/java`. If `java -version` does not name Corretto afterwards, another Java is the default:
+
+```bash
+sudo update-alternatives --config java
+```
+
+## Why there is no Docker image
+
+Kovexy ships as one fat JAR with a systemd unit, on purpose. Java is a package of the system and is updated with it,
+a container image would need a rebuild for every Java update. And a fat JAR already brings all its dependencies, so
+a container adds little unless everything on the host runs in Docker anyway. If you need an official image, open an
+issue. If there is demand, it will come.
 
 ## Install
 

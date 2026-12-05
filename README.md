@@ -37,7 +37,7 @@
 - **You see what happens.** Statistics with percentiles and top lists, a searchable access log, security events and
   an audit log of every change.
 - **One file, no Docker.** A single JAR next to a systemd unit. SQLite is inside. If something breaks, Kovexy comes
-  back by itself.
+  back by itself. [Why no Docker](docs/deployment.md#why-there-is-no-docker-image).
 - **Kotlin and the JVM, on purpose.** Built with Kotlin and Ktor to show that readable code makes a clean and
   reliable reverse proxy. At homelab load it answers as fast as Zoraxy. Read [the story](docs/story.md) and the
   [performance numbers](docs/performance.md).
@@ -78,24 +78,11 @@ Light mode, phone width and German are included.
 - Webhooks with a ready preset for [KNot](https://github.com/nexus421/KNot), backup and restore.
 - Watchdog through systemd, a broken database is put aside, the proxy starts even when the admin UI cannot.
 
-## Kovexy, Zoraxy and Caddy
+## Inspiration
 
-Kovexy takes its ideas from [Zoraxy](https://github.com/tobychui/zoraxy) (features, admin UI) and
-[Caddy](https://caddyserver.com) (protocol details, certificates). Both are mature projects. How they differ:
-
-| | Kovexy | Zoraxy | Caddy |
-|---|---|---|---|
-| Configured through | Web UI or `kovexy.json` | Web UI | Caddyfile or JSON API |
-| Runs as | One JAR with Java 21 | Single binary or Docker | Single binary or Docker |
-| Certificates | Let's Encrypt, HTTP-01 | Let's Encrypt, HTTP-01 and DNS-01 | Automatic HTTPS, DNS-01 through plugins |
-| Country rules | Built in | Built in | Through plugins |
-| TCP and UDP streams | No | Yes | Through a plugin |
-| License | Apache-2.0 | AGPL-3.0 | Apache-2.0 |
-| Maturity | Proof of concept | In use for years | In use for years, widely deployed |
-
-Choose Kovexy if you want one small web UI for a handful of homelab services with protection and statistics
-included. Choose Caddy if you prefer config as code or need HTTP/3 and wildcard certificates. Choose Zoraxy if you
-want a web UI with stream proxying. Choose either of them if you need a tool that is ready for production today.
+Kovexy takes many of its ideas from [Zoraxy](https://github.com/tobychui/zoraxy) (features, admin UI) and
+[Caddy](https://caddyserver.com) (protocol details, certificates). Both are mature projects in use for years and a
+great choice if you need a reverse proxy that is ready for production today.
 
 ## Status
 
@@ -105,7 +92,7 @@ long as only a password protects the admin UI, every page says so.
 
 ## Quick start
 
-Needs Java 21 or newer. Download `kovexy.jar` from the [releases](https://github.com/nexus421/Kovexy/releases).
+Needs Java 21 or newer, recommended is Amazon Corretto 25 (see [Deployment](docs/deployment.md#java)). Download `kovexy.jar` from the [releases](https://github.com/nexus421/Kovexy/releases).
 
 ```bash
 sudo mkdir -p /opt/kovexy
