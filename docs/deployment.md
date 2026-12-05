@@ -138,11 +138,26 @@ Kovexy only connects to the outside for:
 
 ## Memory
 
-The unit is sized for a host with 2 to 4 cores and 4 to 8 GB of memory: at most 1 GB of heap (`-Xmx1g`) with the
-G1 collector. `G1PeriodicGCInterval` and the two `HeapFreeRatio` flags hand memory that is no longer needed back to
-the system, so the process stays small while there is little traffic. In a test 10000 idle TLS connections (the default
+The unit is sized for a host from 2 cores and 2 GB of memory: at most 512 MB of heap (`-Xmx512m`) with the G1
+collector (until 05.12.2026 it was `-Xmx1g`). `G1PeriodicGCInterval` and the two `HeapFreeRatio` flags hand memory
+that is no longer needed back to the system, so the process stays small while there is little traffic. In a test 10000 idle TLS connections (the default
 of `limits.maxConnections`) needed about 90 MB of heap, the loaded country data (595025 ranges) about 22 MB (both
 measured on 18.11.2026).
+
+The JVM uses the heap it may use to collect garbage less often, so `-Xmx` is a limit, not the need. Measured on
+05.12.2026 with Kovexy pinned to 2 cores, 20 seconds each of 50 and 500 connections with 1 KiB answers and 4 parallel
+downloads of 100 MB (Java 25, a desktop machine):
+
+| `-Xmx` | Peak RSS | RSS 60 s after the load |
+|---|---|---|
+| `1g` | 761 MB | 754 MB |
+| `512m` | 591 MB | 552 MB |
+| `384m` | 527 MB | 405 MB |
+
+The throughput was about the same in all three. The heap that was really in use after a full collection was about
+50 MB in each run, no run ran out of memory. A
+larger heap only keeps more garbage between collections, 512 MB leaves room for rare peaks such as large WebSocket
+messages.
 
 On a small host (1 core, 1 GB of memory) use the serial collector and a smaller heap in `ExecStart`:
 
