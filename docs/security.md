@@ -64,6 +64,10 @@
 - Slowloris: a request header must be complete within 60 seconds, a request body must arrive at 512 bytes per second
   at least (decided on 05.12.2026, see docs/configuration.md "limits"). Before, every byte reset the idle timeout, so
   a visitor holding connections open with a trickle could fill `maxConnections` without ever finishing a request.
+- A request body that cannot be read is answered: 400 `bad request body` for a broken or cut off body (Jetty rates it
+  as a client error), 408 `upload too slow` below the minimum rate. Only when that answer does not reach the visitor
+  any more, the access log says 499 `client gone`. Until 05.12.2026 Jetty sent an empty 200 for a broken chunked
+  body, so a client could believe its upload had arrived.
 - TLS 1.2 and 1.3 only, with AEAD cipher suites only (AES-GCM, ChaCha20). CBC suites are excluded since 04.12.2026,
   scanners flag them as obsolete (LUCKY13) and no current client needs them. Older protocols are Jetty's default, off.
 - `Host` passes unchanged. `X-Forwarded-For`, `-Proto` and `-Host` are set by Kovexy, incoming values are only kept

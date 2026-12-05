@@ -72,6 +72,8 @@ An app that ignores case in paths (some Windows or PHP apps) needs a rule for ev
 - No response headers within `limits.backendResponseTimeout` (10 minutes): the visitor gets 504. The time starts once
   the request body is sent. A running download or stream has no limit.
 - A visitor who leaves early is logged as 499 `client gone`, not as a backend error.
+- A broken or cut off request body is logged as 400 `bad request body`, an upload below 512 bytes per second as 408
+  `upload too slow`.
 - Up and down go to the webhook events `backendDown` and `backendUp`.
 - **WebSockets** work without a setting. A refused handshake passes its status (403 for example). A WebSocket without
   any traffic for 60 minutes is closed, after a config change open ones close after `webSocketCloseDelay`.

@@ -144,6 +144,30 @@ class SlowClientTest {
         }
     }
 
+    /** A small body in two parts with a short pause, as TCP may deliver it (Nagle, delayed ACK), must arrive whole. */
+    @Test
+    fun aSmallBodyInTwoPartsIsNotTakenForASlowUpload(): Unit {
+        listOf(50L, 300L, 2000L).forEach { pause ->
+            open().use { socket ->
+                val body = "{\"name\":\"value\",\"more\":\"text in the second part\"}".toByteArray()
+                socket.outputStream.write("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray() + body.copyOf(5))
+                socket.outputStream.flush()
+                Thread.sleep(pause)
+                socket.outputStream.write(body.copyOfRange(5, body.size))
+                socket.outputStream.flush()
+                val status = readLine(socket.inputStream)
+                assertTrue(status.contains(" 200 "), "pause $pause ms: $status")
+                var length = 0
+                while (true) {
+                    val line = readLine(socket.inputStream)
+                    if (line.isEmpty()) break
+                    if (line.startsWith("content-length:", ignoreCase = true)) length = line.substringAfter(':').trim().toInt()
+                }
+                assertEquals(sha256(body), socket.inputStream.readNBytes(length).decodeToString(), "pause $pause ms: the whole body arrived")
+            }
+        }
+    }
+
     @Test
     fun anIdleKeptAliveConnectionClosesAfterTheDeadline(): Unit {
         open().use { socket ->

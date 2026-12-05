@@ -744,6 +744,32 @@ class ProxyHandler(
             return
         }
         if (error.isVisitorGone()) {
+            // A request body that broke off or arrived too slowly is answered while nothing was sent yet. Before
+            // 05.12.2026 Kovexy took it for a visitor who left, and Jetty sent an empty 200 (review of 03.12.2026, B4)
+            if (trace.status == 0) when (error.requestBodyFailure()) {
+                // Jetty reports a body that broke off and a visitor who reset the connection the same way: only an
+                // answer that reaches the visitor makes it a 400, otherwise the visitor is gone
+                RequestBodyFailure.BROKEN -> {
+                    val answered = runCatching { respondText(call, trace, neutralPage(400, "Bad Request", "The request could not be read."), ContentType.Text.Html, HttpStatusCode.BadRequest) }
+                    if (answered.isSuccess) {
+                        trace.reason = "bad request body"
+                        trace.block = BlockKind.MALFORMED
+                        return
+                    }
+                    trace.bytesOut.set(0)
+                }
+
+                RequestBodyFailure.TOO_SLOW -> {
+                    val answered = runCatching { respondText(call, trace, neutralPage(408, "Request Timeout", "The upload was too slow."), ContentType.Text.Html, HttpStatusCode.RequestTimeout) }
+                    if (answered.isSuccess) {
+                        trace.reason = "upload too slow"
+                        return
+                    }
+                    trace.bytesOut.set(0)
+                }
+
+                null -> Unit
+            }
             // The visitor went away, the backend did nothing wrong (nginx logs 499)
             trace.status = STATUS_CLIENT_GONE
             trace.reason = "client gone"
@@ -898,6 +924,29 @@ private fun Throwable.isConnectError(): Boolean = generateSequence(this) { it.ca
 
 /** The visitor's side of a relay failed: the visitor went away while a body was read from or written to it. */
 private class VisitorGoneException(cause: Throwable) : java.io.IOException(cause)
+
+/** Why reading a visitor's request body failed, when it was the request and not the visitor going away. */
+private enum class RequestBodyFailure {
+    /** Jetty could not parse the body or it ended early, Jetty itself rates that as a client error with 400. */
+    BROKEN,
+
+    /** The body arrived slower than [MIN_UPLOAD_BYTES_PER_SECOND] or stalled past the idle timeout. */
+    TOO_SLOW,
+}
+
+/**
+ * The [RequestBodyFailure] behind [this], `null` for a visitor who went away (connection reset or closed). Jetty
+ * reports a broken chunked body as `Early EOF`, an `HttpException` with code 400, and a too slow body as
+ * `TimeoutException`.
+ */
+private fun Throwable.requestBodyFailure(): RequestBodyFailure? {
+    val causes = generateSequence(this) { it.cause }.toList()
+    return when {
+        causes.any { it is java.util.concurrent.TimeoutException } -> RequestBodyFailure.TOO_SLOW
+        causes.any { it is org.eclipse.jetty.http.HttpException && it.code == 400 } -> RequestBodyFailure.BROKEN
+        else -> null
+    }
+}
 
 /** Whether [this] was caused by the visitor going away, see [visitorSide]. */
 private fun Throwable.isVisitorGone(): Boolean = generateSequence(this) { it.cause }.any { it is VisitorGoneException }
