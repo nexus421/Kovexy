@@ -1,7 +1,8 @@
 # Development
 
-Kotlin 2.4.21 on the JVM, Gradle wrapper, toolchain Amazon Corretto 25 with bytecode 21. Code, KDoc and docs are
-English, the German concept lives outside the repository.
+- Kotlin 2.4.21 on the JVM, Gradle wrapper.
+- Toolchain Amazon Corretto 25, bytecode 21, so the JAR also runs on the OpenJDK 21 of Debian 13.
+- Code, KDoc and docs are English. The German concept lives outside the repository.
 
 ## Build and test
 
@@ -11,58 +12,50 @@ English, the German concept lives outside the repository.
 
 The fat JAR is `build/libs/kovexy.jar`.
 
-The tests use real ports: a small Ktor CIO server plays the backend, requests go over plain sockets and TLS with
-SNI. Covered: certificate per domain and fallback, certificate swaps under load without errors, admin port moved
-while running, HTTP/2 (needs `curl`), WebSocket through an idle timeout and closing after a config change, 50 MB
-download and 20 MB upload streamed, an invalid file changing nothing, routing, headers, redirects, static files,
-fallback, health checks, admin UI guards and forms, backup, renewal backoff,
-webhook bundling. Phase 2: IP lists, route profile replacing the domain profile, trap paths banning for all domains
-with lift and expiry, exploit filter, AI crawlers, rate limit, methods, Basic Auth, connection limit changed while
-running (with TLS), OIDC login in the modes `oidc` and `both` against a mock provider, audit diff without secrets,
-country data refused on a wrong checksum. Phase 3: reCAPTCHA end to end against a fake Google endpoint (v2 and v3, wrong
-answer, scope per profile and domain, cookie not forwarded), no captcha way past the exploit filter, the rate limit on
-`/.kovexy/`, forged identity headers dropped, no login paths of Kovexy on a domain, top lists with the space saving limit,
-percentiles, retention of top IPs, IPv6 peers without brackets. After the Phase 2 decisions: expired certificates of
-unused domains removed, Basic Auth passwords of any length with hint, AI crawler list changed live, the own address marked, the frequent user agents, links from blocked kinds to security events.
+The tests use real ports. A small Ktor CIO server plays the backend, requests go over plain sockets and TLS with SNI.
+They cover, among others:
+
+- **Proxy:** routing, headers, redirects, static files, fallback, health checks, HTTP/2 (needs `curl`), WebSockets,
+  large uploads and downloads streamed, backend connections reused, requests that break off on either side.
+- **TLS:** a certificate per domain and the fallback, swaps under load, renewal backoff, only AEAD cipher suites.
+- **Protection:** IP lists, profiles per route, trap paths, exploit filter, AI crawlers, rate limit, Basic Auth,
+  connection limits, reCAPTCHA against a fake Google endpoint, forged address headers, slow visitors.
+- **Admin UI:** guards and forms, OIDC against a mock provider, login lockout, fresh login, backup and restore,
+  audit diff without secrets, every page in German.
+- **Live changes:** admin port moved, limits changed, an invalid file changing nothing.
 
 ### ACME with Pebble
 
 `PebbleAcmeTest` issues a real certificate through HTTP-01 against [Pebble](https://github.com/letsencrypt/pebble),
-never against Let's Encrypt. Without Pebble it is skipped. CI installs it
-(`go install ...pebble/v2/cmd/pebble@<version>`,
-pinned in `.github/workflows/build.yml`) and maps `kovexy.localhost` to 127.0.0.1 in `/etc/hosts`. Take care that
-`pebble` is the ACME test server and not Canonical's service manager of the same name.
+never against Let's Encrypt. Without Pebble it is skipped.
 
 ```bash
 KOVEXY_PEBBLE=/path/to/pebble ./gradlew test --tests '*PebbleAcmeTest*'
 ```
 
-The test domain must resolve to 127.0.0.1 for Pebble, by default `kovexy.localhost`, set `KOVEXY_PEBBLE_DOMAIN` for
-another one.
+- The test domain must resolve to 127.0.0.1, by default `kovexy.localhost`. Another one with `KOVEXY_PEBBLE_DOMAIN`.
+- `pebble` must be the ACME test server, not Canonical's service manager of the same name.
+- CI installs a pinned version (`.github/workflows/build.yml`) and maps `kovexy.localhost` in `/etc/hosts`.
 
 ### Fuzz tests
 
 `fuzz/ParserFuzzTest` fuzzes the parsers on the proxy path with [Jazzer](https://github.com/CodeIntelligenceTesting/jazzer):
-path normalization and prefix stripping, path encoding, IP literals, CIDR ranges, the `Host` header, `X-Forwarded-For`,
-the config parser, Basic Auth decoding and text cleaning. Each test checks that nothing throws and that an invariant
-holds, for example that a normalized path has no `..` segment.
+paths and prefix stripping, path encoding, IP literals, CIDR ranges, `Host`, `X-Forwarded-For`, the config parser,
+Basic Auth and text cleaning. Each test checks that nothing throws and that an invariant holds, for example that a
+normalized path has no `..` segment.
 
-A normal `./gradlew test` runs them in regression mode, only with the inputs under
-`src/test/resources/bayern/kickner/kovexy/fuzz/ParserFuzzTestInputs/<method>`, in a few seconds. Real fuzzing runs one
-test at a time, two minutes each (`maxDuration`):
+- `./gradlew test` replays only the stored inputs under
+  `src/test/resources/bayern/kickner/kovexy/fuzz/ParserFuzzTestInputs/<method>`, in a few seconds.
+- Real fuzzing runs one test at a time, two minutes each:
 
 ```bash
 JAZZER_FUZZ=1 ./gradlew test --rerun --tests 'bayern.kickner.kovexy.fuzz.ParserFuzzTest.normalizedPath'
 ```
 
-A finding is written as input file into that directory and stays part of the regression run once committed.
-`src/test/resources/junit-platform.properties` sets the packages Jazzer instruments for coverage explicitly to all of
-`bayern.kickner.kovexy`. The config parser gets random text, so it mostly tests JSON errors, not deep config
-validation.
-
-In CI the workflow `fuzz.yml` fuzzes every test for two minutes, all in parallel: on every push to `master` and by hand
-from the Actions tab. A finding fails its job and is uploaded as artifact `fuzz-finding-<test>`, put the file into the
-directory above and commit it.
+- A finding is written into that directory. Committed, it is part of every test run from then on.
+- In CI the workflow `fuzz.yml` fuzzes every test for two minutes in parallel, on every push to `master` and by hand. A
+  finding fails its job and comes as artifact `fuzz-finding-<test>`, put it into the directory above and commit it.
+- The config parser gets random text, so it mostly tests JSON errors, not deep validation.
 
 ## Run locally
 
@@ -70,28 +63,31 @@ directory above and commit it.
 ./gradlew devRun
 ```
 
-Proxy on 18080 (plain) and 18443 (TLS), admin UI on `http://localhost:18000` with the login mode `oidc` against the
-mock OIDC provider from the test sources on port 18001 (pick a user, no password), two demo backends behind
-`http://app.localhost:18080` with the access profile `demo-protection`. The password `kovexy dev password only` is set
-as well, for switching the login mode. Data in `build/dev`, delete it to start over. ACME uses Let's
-Encrypt staging there and fails, because nobody can reach the machine, that is expected.
+- Proxy on 18080 (plain) and 18443 (TLS), admin UI on `http://localhost:18000`.
+- Login through the mock OIDC provider on 18001: pick a user, no password. The password `kovexy dev password only` is
+  set too, for switching the login mode.
+- Two demo backends behind `http://app.localhost:18080` with the access profile `demo-protection`.
+- Data in `build/dev`, delete it to start over.
+- ACME runs against Let's Encrypt staging and fails, nobody can reach the machine. That is expected.
 
 ## Release
 
-Bring `develop` to `master` and wait until the workflow `Fuzz` passed (about five minutes, see "Fuzz tests"). Then
-publish a release on GitHub with the tag `v<version>` from `build.gradle.kts`. The workflow checks the tag, runs the
-tests, builds `kovexy.jar` and attaches it with its SHA-256 sum.
+1. Bring `develop` to `master`.
+2. Wait until the workflow `Fuzz` passed, about five minutes.
+3. Publish a release on GitHub with the tag `v<version>` from `build.gradle.kts`.
+
+The release workflow checks the tag, runs the tests, builds `kovexy.jar` and attaches it with its SHA-256 sum.
 
 ## CI permissions
 
-Both workflows build with `contents: read`, so no Gradle plugin, dependency or test gets a token that can push. Write
-access has only a small job after a passed build: in `build.yml` the dependency graph for Dependabot (pushes to
-`master` only, through `gradle/actions/dependency-submission`), in `release.yml` the job that attaches the JAR it
-gets as an artifact from the build job. Actions are pinned by commit SHA. The Gradle wrapper checks the distribution
-against `distributionSha256Sum`. After a Gradle update take the sum from
-`https://services.gradle.org/distributions/gradle-<version>-bin.zip.sha256`, `./gradlew wrapper --gradle-version <version>
---gradle-distribution-sha256-sum <sum>` writes both. Every dependency and plugin is checked against its SHA-256 sum
-in `gradle/verification-metadata.xml`, see "Updating dependencies".
+- Every workflow builds with `contents: read`. No plugin, dependency or test gets a token that can push.
+- Only two small jobs may write, each after a passed build: the dependency graph for Dependabot in `build.yml`
+  (pushes to `master` only) and attaching the JAR in `release.yml`.
+- Actions are pinned by commit SHA.
+- The Gradle wrapper checks its download against `distributionSha256Sum`. After a Gradle update take the sum from
+  `https://services.gradle.org/distributions/gradle-<version>-bin.zip.sha256`, then
+  `./gradlew wrapper --gradle-version <version> --gradle-distribution-sha256-sum <sum>` writes both.
+- Every dependency and plugin is checked against its SHA-256 sum, see [Updating dependencies](#updating-dependencies).
 
 ## Fat JAR check
 
@@ -103,33 +99,35 @@ must print `bayern.kickner.klogger.slf4j.KloggerServiceProvider`, Jetty logs thr
 
 ## Updating dependencies
 
-Versions are pinned in `gradle.lockfile`, the SHA-256 sum of every file Gradle downloads (dependencies, plugins,
-their POM and module files) in `gradle/verification-metadata.xml`. A file whose sum is missing or different stops the
-build with "Dependency verification failed", so a changed file on Maven Central, the Gradle Plugin Portal or
-`maven.kickner.bayern` never reaches the JAR. After changing a version in `build.gradle.kts` (a dependency, a plugin
-or the BouncyCastle BOM), one command writes both files:
+- Versions are pinned in `gradle.lockfile`.
+- The SHA-256 sum of every file Gradle downloads is in `gradle/verification-metadata.xml`. A missing or different sum
+  stops the build with "Dependency verification failed".
+
+After changing a version in `build.gradle.kts` (dependency, plugin or the BouncyCastle BOM), one command writes both
+files:
 
 ```bash
 ./gradlew --refresh-dependencies --write-verification-metadata sha256 --write-locks dependencies
 ```
 
-`--refresh-dependencies` is needed: with a warm cache Gradle does not read the BOM and parent POM files of the plugins
-again and leaves them out, the build then passes locally but fails on a fresh cache like in CI (happened on
-01.12.2026 with 17 such files). Then run the build and commit both files. Gradle only adds entries, sums of versions no longer used stay in the file
-and do no harm. After a larger update they can be cleared by deleting the `<components>` entries and running the
-command again.
+- `--refresh-dependencies` is needed. With a warm cache Gradle leaves out BOM and parent POM files, the build passes
+  locally and fails in CI.
+- Then run the build and commit both files.
+- Sums of old versions stay and do no harm. To clear them, delete the `<components>` entries and run the command
+  again.
 
-Three kinds of files are trusted without a sum (`<trusted-artifacts>` in the same file): `-sources.jar` and
-`-javadoc.jar`, which only the IDE downloads and which never reach the build, and
-`org.gradle:github-dependency-graph-gradle-plugin`, which `gradle/actions/dependency-submission` loads in the
-`dependency-graph` job of `build.yml`. Its version comes from the action, which is pinned by commit SHA, so a sum
-here would only break that job on every update of the action.
+"Dependency verification failed" without a version change:
 
-If the build fails with "Dependency verification failed" without a version change, open the report Gradle links. A
-file with a **different** sum: do not regenerate, compare it with the checksum file the repository publishes next to
-the file (`.sha256`, at least `.sha1`) and find out why it changed. A file with **no** sum yet (usually a BOM or
-parent POM that a warm cache skipped): run the update command above, then compare each new sum with the file
-downloaded directly from Maven Central before committing.
+- A **different** sum: do not regenerate. Compare with the checksum file next to it in the repository (`.sha256`, at
+  least `.sha1`) and find out why it changed.
+- **No** sum yet (usually a BOM or parent POM a warm cache skipped): run the command above, then compare each new sum
+  with the file downloaded directly from Maven Central before committing.
+
+Trusted without a sum (`<trusted-artifacts>`):
+
+- `-sources.jar` and `-javadoc.jar`, only the IDE downloads them.
+- `org.gradle:github-dependency-graph-gradle-plugin`, loaded by the pinned action `dependency-submission`. A sum would
+  break that job on every update of the action.
 
 htmx and its SSE extension are vendored under `src/main/resources/static/vendor/htmx`. Update them from the npm
 tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
@@ -158,49 +156,46 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | Path | Purpose |
 |---|---|
 | `GET /login`, `POST /login`, `POST /logout` | Login |
-| `GET /auth/start`, `GET /auth/callback` | OIDC login of the admin, public |
-| `/access`, `/access/{name}` | Access profiles |
-| `/dyndns`, `/dyndns/{name}`, `POST /dyndns/{name}/password`, `POST /dyndns/{name}/delete` | DynDNS clients |
-| `/security`, `POST /security/lift` | Bans and security events |
-| `/audit` | Audit log |
-| `GET /`, `GET /status/events` | Status page and its SSE stream |
-| `/domains`, `/domains/{i}`, `/domains/{i}/routes/{j}` | Domains and routes |
-| `/backends`, `/backends/{name}`, `POST /backends/new/take` | Backends, taking a listening port into the form for a new one |
-| `/fallback` | Fallback |
-| `/certificates`, `POST /certificates/acme`, `POST /certificates/renew` | Certificates |
+| `GET /auth/start`, `GET /auth/callback` | OIDC login, public |
+| `GET /`, `GET /status/events` | Status page and its live stream |
 | `/statistics`, `/statistics/chart.svg` | Statistics and charts |
 | `/access-log` | Access log |
+| `/domains`, `/domains/{i}`, `/domains/{i}/routes/{j}` | Domains and routes |
+| `/backends`, `/backends/{name}`, `POST /backends/new/take` | Backends, taking a listening port into the form |
+| `/certificates`, `POST /certificates/acme`, `POST /certificates/renew` | Certificates |
+| `/fallback` | Fallback |
+| `/access`, `/access/{name}`, `POST /access/ai-crawlers`, `POST /access/geo-check` | Access profiles, AI crawler list, country data |
+| `/dyndns`, `/dyndns/{name}`, `POST /dyndns/{name}/password` | DynDNS clients |
+| `/security`, `POST /security/lift` | Bans and security events |
 | `/webhooks`, `/webhooks/{name}`, `POST /webhooks/{name}/test` | Webhooks |
-| `/settings`, `POST /settings/login`, `POST /settings/app-login`, `POST /settings/password`, `POST /settings/backup`, `POST /settings/restore` | Settings |
+| `/audit` | Audit log |
+| `/settings`, `POST /settings/login`, `POST /settings/password`, `POST /settings/backup`, `POST /settings/restore`, `POST /settings/sessions/end-others` | Settings |
 | `GET /healthz`, `/static/*` | Public |
 
-On every proxied domain Kovexy owns `/.kovexy/`: `captcha.js`, `POST captcha/verify`, `auth/start`, `auth/callback`,
-`auth/logout`.
+Every list has `/new` and every item `POST .../delete`. On every proxied domain Kovexy owns `/.kovexy/`:
+`captcha.js` and `POST captcha/verify`.
 
 ## Verification status
 
 | What | How |
 |---|---|
 | Proxy, TLS, WebSocket, HTTP/2, live changes, admin UI | Integration tests with real ports |
+| Parsers on the proxy path | Fuzz tests, regression run in every build, real fuzzing in CI |
 | ACME issuance | `PebbleAcmeTest`, only with Pebble installed |
 | UI at desktop and phone width, light and dark | Checked in the browser with `devRun` |
-| 10000 idle TLS connections, connection limit at 10000 | Load test against `devRun` on 18.11.2026: about 90 MB heap, the 10001st connection is closed |
-| Download of the real country data | Checked with `devRun` on 18.11.2026 |
-| Phase 3 pages at desktop and phone width | Checked in the browser with `devRun` on 18.11.2026 |
-| Real reCAPTCHA | Not tested |
-| Real Let's Encrypt, real OIDC provider, long running operation, throughput | Not tested |
+| 10000 idle TLS connections | Load test: about 90 MB heap, the 10001st connection is closed |
+| Throughput, latency, memory | Measured against Zoraxy, see [Performance](performance.md) |
+| Real Let's Encrypt, real OIDC provider, real reCAPTCHA, long running operation | Not tested yet |
 
 ## Languages of the admin UI
 
-English is built in. Every text the admin UI shows goes through `t("English text")` (`i18n/I18n.kt`) or through a layout
-helper that does it (`pageHeader`, `card`, `fold`, `pill`, the field helpers, `helpButton`). A text with values uses
-`{0}`, `{1}` and so on: `t("{0} entries", count)`. Another language is a dictionary `src/main/resources/i18n/<code>.json`
-(English text to the text in that language) and one more entry in `LANGUAGES`. A text without an entry shows in English.
-The key is the English text itself, so changing an English sentence needs the same change in the dictionaries.
-
-Logs, error messages of the configuration check, webhook texts, the docs and everything visitors see stay English. Put no
-`t(...)` around them.
-
-`TranslationsTest` renders every page in German and fails for a text without a translation, for a `t(...)` in the code
-that is missing in the dictionary and for a translation that loses a placeholder. To start the dictionary of a new language, run it
-with `KOVEXY_COLLECT_TEXTS=/tmp/texts.txt` and it writes the missing texts to that file.
+- English is built in. Every text of the admin UI goes through `t("English text")` (`i18n/I18n.kt`) or a layout helper
+  that does it (`pageHeader`, `card`, `fold`, `pill`, the field helpers, `helpButton`).
+- Values as `{0}`, `{1}`: `t("{0} entries", count)`.
+- Another language is a dictionary `src/main/resources/i18n/<code>.json` (English text to translation) plus an entry in
+  `LANGUAGES`. A text without an entry shows in English.
+- The English text is the key. Changing it needs the same change in every dictionary.
+- Logs, configuration errors, webhook texts, the docs and everything visitors see stay English, without `t(...)`.
+- `TranslationsTest` renders every page in German. It fails for a missing translation, for a `t(...)` missing in the
+  dictionary and for a lost placeholder. With `KOVEXY_COLLECT_TEXTS=/tmp/texts.txt` it writes the missing texts to
+  that file instead, to start a new language.
