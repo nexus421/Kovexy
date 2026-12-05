@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>The reverse proxy for your homelab that you run from the browser.</b><br>
-  Domains, backends, certificates and protection in one web UI. Every change applies at once, without a restart.
+  Domains, backends, certificates and protection in one web UI.
 </p>
 
 <p align="center">
@@ -30,7 +30,6 @@
 
 - **Click instead of config files.** Add a domain, point it at a backend, done. Kovexy fetches the certificate from
   Let's Encrypt and serves it. The config is still one readable JSON file if you prefer an editor.
-- **Never restarts.** Routes, certificates, access rules and limits change live, the proxy keeps serving.
 - **HTTPS or nothing.** Port 80 only answers ACME challenges and redirects everything else.
 - **Protection built in.** Scanners that touch a trap path like `/.env` are banned for all your domains. Exploit
   filter, AI crawler block, country rules, rate limit and reCAPTCHA come with it, no plugins.
