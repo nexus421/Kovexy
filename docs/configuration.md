@@ -181,11 +181,21 @@ Delivery is tried three times, with 1 and 3 seconds in between.
 | `maxConnectionsPerAddress` | `256` | Open connections on the proxy ports of one address, IPv6 per /64, `0` is unlimited. Loopback and `trustedProxies` are not limited |
 | `maxAcceptsPerSecond` | `0` (off) | New connections per second on the proxy ports. Shared by everybody, so off by default |
 
-Not limited: waiting for the response headers of a backend, the request body, the lifetime of an active WebSocket.
+Not limited: waiting for the response headers of a backend, the size of the request body, the lifetime of an active
+WebSocket.
 WebSocket frames are limited to 1 MiB from visitors and 16 MiB from backends. At most 128 WebSockets are open at
 once, 16 per visitor address, more get 503.
-A WebSocket without any traffic for 60 minutes is closed. Jetty
-has no separate timeout for reading the request headers, `clientIdleTimeout` covers a client that stops sending them.
+A WebSocket without any traffic for 60 minutes is closed.
+
+Two fixed limits against visitors who send slowly on purpose (Slowloris, decided on 05.12.2026), not configurable:
+
+- An HTTP/1.1 request header must be complete within 60 seconds after the connection opened (TLS handshake included)
+  and after every response, like nginx's `client_header_timeout`. Otherwise the connection is closed. A kept-alive
+  connection without a next request closes after these 60 seconds too, like nginx's `keepalive_timeout`. Requests
+  that run (downloads, server-sent events, WebSockets) are never cut by it. Until then only `clientIdleTimeout`
+  limited a slow header, and every byte reset it. HTTP/2 is left to Jetty's own timeouts.
+- A request body must arrive at 512 bytes per second on average at least (about 4 kbit/s), otherwise the request
+  is cut. A short stall does not count against the average.
 
 ### `retention`
 

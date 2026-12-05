@@ -61,6 +61,9 @@
 
 ## The proxy
 
+- Slowloris: a request header must be complete within 60 seconds, a request body must arrive at 512 bytes per second
+  at least (decided on 05.12.2026, see docs/configuration.md "limits"). Before, every byte reset the idle timeout, so
+  a visitor holding connections open with a trickle could fill `maxConnections` without ever finishing a request.
 - TLS 1.2 and 1.3 only, with AEAD cipher suites only (AES-GCM, ChaCha20). CBC suites are excluded since 04.12.2026,
   scanners flag them as obsolete (LUCKY13) and no current client needs them. Older protocols are Jetty's default, off.
 - `Host` passes unchanged. `X-Forwarded-For`, `-Proto` and `-Host` are set by Kovexy, incoming values are only kept

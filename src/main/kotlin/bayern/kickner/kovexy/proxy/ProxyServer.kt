@@ -34,6 +34,7 @@ import org.eclipse.jetty.server.Server
 import org.eclipse.jetty.server.ServerConnector
 import org.eclipse.jetty.server.SslConnectionFactory
 import org.eclipse.jetty.server.handler.ErrorHandler
+import org.eclipse.jetty.server.handler.MinimumDataRateHandler
 import org.eclipse.jetty.util.Callback
 import org.eclipse.jetty.util.component.LifeCycle
 import org.eclipse.jetty.util.ssl.SslContextFactory
@@ -52,6 +53,12 @@ private const val TAG = "Server"
  * @property https TLS port.
  */
 data class Ports(val http: Int = 80, val https: Int = 443)
+
+/**
+ * Least average rate of a request body in bytes per second, slower uploads are cut (decided on 05.12.2026). 512 bytes
+ * per second is about 4 kbit/s, no real upload is that slow, a brief stall does not count against the average.
+ */
+const val MIN_UPLOAD_BYTES_PER_SECOND = 512L
 
 /**
  * The Jetty server behind Ktor, with three kinds of connectors:
@@ -78,6 +85,9 @@ class ProxyServer(
     private val module: Application.() -> Unit,
 ) {
     private lateinit var jetty: Server
+
+    /** Closes HTTP/1.1 connections whose next request header does not come in time (Slowloris, review S1). */
+    val headerDeadline = HeaderDeadline()
     private val engine: EmbeddedServer<JettyApplicationEngine, JettyApplicationEngineBase.Configuration>
 
     @Volatile
@@ -110,7 +120,11 @@ class ProxyServer(
                 // request (no bean is added to a running server)
                 addEventListener(object : LifeCycle.Listener {
                     override fun lifeCycleStarting(event: LifeCycle) {
-                        handler?.let { if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(it) }
+                        handler?.let {
+                            // A request body must arrive at MIN_UPLOAD_BYTES_PER_SECOND at least, a header in time
+                            // (Slowloris, review of 03.12.2026, S1)
+                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(it, MIN_UPLOAD_BYTES_PER_SECOND, 0)))
+                        }
                     }
                 })
                 connectors.filterIsInstance<ServerConnector>().forEach { connector ->
@@ -140,6 +154,8 @@ class ProxyServer(
                     g.maxPerAddress = limits.maxConnectionsPerAddress
                     proxyConnectors.forEach { it.addBean(g) }
                 }
+                // Before the start, every new connection on the proxy ports gets the header deadline
+                proxyConnectors.forEach { it.addEventListener(headerDeadline) }
             }
         }, module = module)
     }
@@ -201,6 +217,7 @@ class ProxyServer(
     /** Stops everything. */
     fun stop() {
         engine.stop(1000, 5000)
+        headerDeadline.close()
     }
 
     /** The listener name for a local port, `null` for the admin port. */
