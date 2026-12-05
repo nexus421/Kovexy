@@ -38,6 +38,9 @@
   an audit log of every change.
 - **One file, no Docker.** A single JAR next to a systemd unit. SQLite is inside. If something breaks, Kovexy comes
   back by itself.
+- **Kotlin and the JVM, on purpose.** Built with Kotlin and Ktor to show that readable code makes a clean and
+  reliable reverse proxy. At homelab load it answers as fast as Zoraxy. Read [the story](docs/story.md) and the
+  [performance numbers](docs/performance.md).
 
 ## Screenshots
 
@@ -124,6 +127,8 @@ hand first, see [Deployment](docs/deployment.md#without-an-ssh-tunnel).
 - [Deployment](docs/deployment.md): systemd, directories, reaching the admin UI with TLS
 - [Security](docs/security.md): what Kovexy protects and how
 - [Development](docs/development.md): build, tests, project layout
+- [Performance](docs/performance.md): how fast Kovexy is, what the JVM can do and why it keeps Ktor
+- [The story](docs/story.md): why Kovexy exists
 
 Kovexy is written with AI. Code, tests and documentation were created with Claude by Anthropic, directed by me.
 
