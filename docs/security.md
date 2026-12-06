@@ -90,6 +90,10 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 
 - Rules match the decoded and cleaned path. Encodings, dot segments and path parameters (`/admin;x`) cannot slip past
   a block.
+- Routes and captcha paths match without regard to case, so `/ADMIN` cannot slip past a rule for `/admin` on a backend
+  that ignores case (Windows, macOS shares, some PHP apps). Routes that differ only in case are refused.
+- Exceptions of Basic Auth and captcha still match exactly. A different spelling then needs the login, the stricter
+  side.
 - Invalid encoding, NUL or a target that is no path (`OPTIONS *`) gets 400. Jetty refuses ambiguous paths such as
   `//admin` with 400.
 - With `stripPrefix` the backend never gets a path above its root and never decodes twice.

@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.access
 
+import bayern.kickner.kovexy.proxy.pathUnder
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.config.CaptchaConfig
@@ -197,12 +198,12 @@ class CaptchaService(
 
 /**
  * Whether [path] is protected by the captcha: [CaptchaConfig.protectedPaths] (empty means all, prefixes at path
- * boundaries like routes) and not excepted.
+ * boundaries and in any case like routes, see [pathUnder]) and not excepted.
  */
 fun captchaApplies(config: CaptchaConfig, path: String, excepted: Boolean): Boolean {
     if (excepted) return false
     if (config.protectedPaths.isEmpty()) return true
-    return config.protectedPaths.any { p -> p == "/" || path == p.trimEnd('/') || path.startsWith(p.trimEnd('/') + "/") }
+    return config.protectedPaths.any { p -> pathUnder(path, p) }
 }
 
 /** A return address is only taken when it is a path on the same host, never `//host` or a full URL. */

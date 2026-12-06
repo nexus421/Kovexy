@@ -35,11 +35,22 @@ class CompiledDomain(val config: DomainConfig) {
 /**
  * Whether [route] matches [path]. A prefix matches only at path boundaries: `/api` matches `/api` and
  * `/api/users`, never `/apix`. A deliberate deviation from Zoraxy and Caddy, a rule for `/admin` must not hit
- * `/administrator`.
+ * `/administrator`. Upper and lower case do not count, like in Caddy, see [pathUnder].
  */
 fun matches(route: RouteConfig, path: String): Boolean = when (route.match) {
-    MatchType.EXACT -> path == route.path
-    MatchType.PREFIX -> route.path == "/" || path == route.path || path.startsWith(route.path + "/")
+    MatchType.EXACT -> path.equals(route.path, ignoreCase = true)
+    MatchType.PREFIX -> pathUnder(path, route.path)
+}
+
+/**
+ * Whether [path] is [prefix] or lies below it at a path boundary, without regard to upper and lower case. A rule for
+ * `/secret` must also cover `/SECRET`, which a backend on Windows or macOS may serve as the same thing (review of
+ * 03.12.2026, B2). The standard says paths differ by case, nginx follows it, Caddy matches without case for this
+ * reason. The path itself reaches the backend unchanged.
+ */
+fun pathUnder(path: String, prefix: String): Boolean {
+    val p = prefix.trimEnd('/')
+    return p.isEmpty() || path.equals(p, ignoreCase = true) || path.startsWith("$p/", ignoreCase = true)
 }
 
 /**
@@ -117,7 +128,8 @@ fun normalizePath(rawPath: String): String {
  */
 fun pathBelow(route: RouteConfig, path: String): String {
     if (route.match == MatchType.EXACT || route.path == "/") return if (route.match == MatchType.EXACT) "/" else path
-    val rest = path.removePrefix(route.path)
+    // The route matched in any case, so the prefix is cut by its length
+    val rest = if (pathUnder(path, route.path)) path.substring(route.path.length) else path
     return if (rest.isEmpty()) "/" else rest
 }
 
@@ -132,8 +144,14 @@ fun pathBelow(route: RouteConfig, path: String): String {
 fun stripPrefix(route: RouteConfig, rawPath: String, normalizedPath: String): String {
     if (route.path == "/") return rawPath
     val prefix = route.path
-    val raw = (rawPath == prefix || rawPath.startsWith("$prefix/")) && hasDotSegment(rawPath).not()
-    val rest = if (raw) rawPath.removePrefix(prefix) else encodePath(normalizedPath).removePrefix(encodePath(prefix))
+    // The route matched in any case, so the prefix is cut by its length
+    val raw = pathUnder(rawPath, prefix) && hasDotSegment(rawPath).not()
+    // Cut on the decoded path, then encode: an encoded /ÜBER would not match an encoded /über
+    val rest = when {
+        raw -> rawPath.substring(prefix.length)
+        pathUnder(normalizedPath, prefix) -> encodePath(normalizedPath.substring(prefix.length))
+        else -> encodePath(normalizedPath)
+    }
     return if (rest.isEmpty()) "/" else rest
 }
 

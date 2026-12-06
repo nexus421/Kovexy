@@ -174,7 +174,8 @@ private fun MutableList<String>.validateDomain(owner: String, domain: DomainConf
 
     if (domain.dyndns && domain.routes.isNotEmpty()) add("$owner.dyndns answers only /nic/update, remove the routes of this domain")
     domain.routes.forEachIndexed { j, route -> validateRoute("$owner.routes[$j]", route, backends, profiles) }
-    domain.routes.groupBy { it.path to it.match }.filter { it.value.size > 1 }.keys.forEach { (path, match) ->
+    // Paths match in any case, so /App and /app would be the same route
+    domain.routes.groupBy { it.path.lowercase() to it.match }.filter { it.value.size > 1 }.keys.forEach { (path, match) ->
         add("$owner has more than one ${match.name.lowercase()} route for $path")
     }
 }

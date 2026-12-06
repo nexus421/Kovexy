@@ -52,15 +52,14 @@ In this order:
 7. The most specific route wins:
    - longer paths before shorter ones, exact before prefix,
    - a prefix only matches at path boundaries: `/api` matches `/api/users`, not `/apix`,
-   - upper and lower case count like in Caddy: `/Admin` is not `/admin`,
+   - upper and lower case do not count, like in Caddy: a rule for `/admin` also covers `/Admin`, the path reaches the
+     backend unchanged,
    - rules see the decoded and cleaned path, so `/a/../admin` and `/%61dmin` hit a rule for `/admin`,
    - no matching route: 404.
 8. The access profile of the route, or else of the domain. It also runs without a matching route, so a trap path fires
    on any domain.
 9. Request headers, then the target, then the response headers.
 10. Access log and statistics, written in the background.
-
-An app that ignores case in paths (some Windows or PHP apps) needs a rule for every spelling, or a profile on `/`.
 
 ## Backends
 
