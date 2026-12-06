@@ -80,12 +80,14 @@ suspend fun ApplicationCall.serveStatic(
             return sendFile(safe, extraHeaders)
         }
         if (listing.not()) return notFound(extraHeaders)
+        // Only what can be opened: a link out of the root showed its name before (review of 03.12.2026, H10)
         val entries = Files.list(real).use { stream ->
-            stream.filter { it.fileName.toString().startsWith(".").not() }
+            stream.filter { it.fileName.toString().startsWith(".").not() && contained(rootPath, it) != null }
                 .map { if (Files.isDirectory(it)) "${it.fileName}/" else it.fileName.toString() }.toList()
         }.sortedWith(compareBy<String> { it.endsWith("/").not() }.thenBy { it.lowercase() })
         val html = directoryListingPage(requestPath, entries)
         extraHeaders(this)
+        noSniff()
         respondText(html, ContentType.Text.Html.withCharset(Charsets.UTF_8))
         return StaticResult(200, html.toByteArray().size.toLong())
     }
@@ -95,12 +97,21 @@ suspend fun ApplicationCall.serveStatic(
 
 private val httpDate: DateTimeFormatter = DateTimeFormatter.RFC_1123_DATE_TIME
 
+/**
+ * `X-Content-Type-Options: nosniff` unless the route's header rules set it already: a browser takes the file for what
+ * its type says and never guesses HTML or a script from the content (review of 03.12.2026, H10).
+ */
+private fun ApplicationCall.noSniff() {
+    if (response.headers["X-Content-Type-Options"] == null) response.headers.append("X-Content-Type-Options", "nosniff")
+}
+
 private suspend fun ApplicationCall.sendFile(path: Path, extraHeaders: (ApplicationCall) -> Unit): StaticResult {
     val modified = Files.getLastModifiedTime(path).toMillis() / 1000 * 1000
     val since = request.headers[HttpHeaders.IfModifiedSince]?.let {
         runCatching { ZonedDateTime.parse(it, httpDate).toInstant().toEpochMilli() }.getOrNull()
     }
     extraHeaders(this)
+    noSniff()
     response.headers.append(HttpHeaders.LastModified, httpDate.format(ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(modified), ZoneOffset.UTC)))
     if (since != null && modified <= since) {
         respond(HttpStatusCode.NotModified)

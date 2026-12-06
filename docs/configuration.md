@@ -37,6 +37,8 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 
 [kovexy.example.json](../kovexy.example.json) shows every field.
 
+- Its password hashes (Basic Auth users) are examples. Replace them with your own before you use a profile.
+
 ### Top level
 
 | Field | Default | Meaning |

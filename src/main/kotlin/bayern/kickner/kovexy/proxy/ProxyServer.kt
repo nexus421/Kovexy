@@ -405,11 +405,6 @@ internal class NeutralErrorHandler : ErrorHandler() {
         response.write(true, ByteBuffer.wrap(page(code)), callback)
     }
 
-    override fun badMessageError(status: Int, reason: String?, fields: HttpFields.Mutable): ByteBuffer {
-        fields.put(HttpHeader.CONTENT_TYPE, NEUTRAL_CONTENT_TYPE)
-        return ByteBuffer.wrap(page(status))
-    }
-
     private fun page(code: Int): ByteArray =
         neutralPage(code, HttpStatus.getMessage(code), "This request cannot be answered.").toByteArray(Charsets.UTF_8)
 

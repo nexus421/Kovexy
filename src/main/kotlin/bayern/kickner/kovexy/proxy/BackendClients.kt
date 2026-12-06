@@ -180,6 +180,8 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
             maxRequestsQueuedPerDestination = POOL_CONNECTIONS
             idleTimeout = limits.backendKeepAlive.inWholeMilliseconds
             connectTimeout = limits.backendConnectTimeout.inWholeMilliseconds
+            // Unlimited by default: a backend sending endless header lines filled the heap (review of 03.12.2026)
+            maxResponseHeadersSize = MAX_BACKEND_RESPONSE_HEADER_BYTES
             start()
         }
     }
@@ -195,6 +197,9 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
          * (`limits.maxConnections`).
          */
         private const val POOL_CONNECTIONS = 100_000
+
+        /** Most bytes of response headers from a backend, more gets 502. nginx allows 4 to 8 KiB by default. */
+        const val MAX_BACKEND_RESPONSE_HEADER_BYTES = 64 * 1024
 
         /** [host] `null` builds the Ktor client that accepts every certificate. */
         private fun build(limits: LimitsConfig, host: String?): HttpClient = HttpClient(CIO) {

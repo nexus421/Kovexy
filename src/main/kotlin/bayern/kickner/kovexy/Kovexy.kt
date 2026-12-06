@@ -313,7 +313,8 @@ class Kovexy internal constructor(
         server.updateAdmin(new.admin)
         webSockets.closeAll(scope, new.webSocketCloseDelay)
         // A new client also means a new cookie key, login attempts in flight from the old settings end
-        if (old?.admin?.oidc != new.admin.oidc || old?.admin?.publicUrl != new.admin.publicUrl || old?.admin?.loginMode != new.admin.loginMode) oidc = createOidc(new)
+        val before = old?.admin
+        if (before == null || before.oidc != new.admin.oidc || before.publicUrl != new.admin.publicUrl || before.loginMode != new.admin.loginMode) oidc = createOidc(new)
         val how = if (source == ChangeSource.FILE) "The file was changed on disk." else "Saved by ${actor.name}."
         staticLog(KLogger.Level.INFO, TAG) { "Configuration applied. $how" }
         if (old != null) {

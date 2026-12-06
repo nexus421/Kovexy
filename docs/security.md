@@ -136,7 +136,9 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 
 - Static files never leave their root, also not through symbolic links.
 - Hidden files and directories (`.git`, `.env`) are never served or listed, only `.well-known` is.
-- Directory listings are off by default.
+- Directory listings are off by default. A listing shows only what can be opened, no link out of the root.
+- Static files and listings carry `X-Content-Type-Options: nosniff`, so a browser never takes a text file for HTML
+  or a script.
 - Error pages are neutral and never show internals, also for requests Jetty refuses itself.
 
 ### Other
@@ -148,7 +150,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 
 **Known limits**
 
-- The HTTP clients have no limit for the response headers of a backend. A backend that sends endless header lines can
+- Response headers of a backend are limited to 64 KiB for plain HTTP, more gets 502. WebSocket handshakes and
+  health checks go through another client without that limit. A backend that sends endless header lines there can
   fill the memory and end Kovexy. Only add backends you trust that far.
 - A browser sends each WebSocket message as one frame. An app that sends more than 1 MiB per message from the browser
   does not work behind Kovexy.

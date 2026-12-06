@@ -114,6 +114,7 @@ class AccessLogDropTest {
      * the waiting writer, then both run in that order. That is the order a busy or slow thread pool produces too.
      */
     @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun itemReceivedAsTheBatchTimeEndsIsNotLost(): Unit = runBlocking {
         val scheduler = TestCoroutineScheduler()
         val written = mutableListOf<String>()

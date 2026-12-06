@@ -174,11 +174,11 @@ class DyndnsTest {
             val password = Regex(">([0-9a-f]{48})<").find(created.text)?.groupValues?.get(1)
             assertTrue(password != null, "the password is shown once: ${created.text.take(400)}")
             // The FRITZ!Box guide gives every field of the router form to copy: update URL, domain name, user name, password
-            listOf("https://&lt;username&gt;:&lt;pass&gt;@dyn.test/nic/update?hostname=&lt;domain&gt;&amp;myip=&lt;ipaddr&gt;,&lt;ip6lanprefix&gt;", "dyn.test", "router", password!!).forEach { value ->
+            listOf("https://&lt;username&gt;:&lt;pass&gt;@dyn.test/nic/update?hostname=&lt;domain&gt;&amp;myip=&lt;ipaddr&gt;,&lt;ip6lanprefix&gt;", "dyn.test", "router", password).forEach { value ->
                 assertTrue(Regex("<pre[^>]*>" + Regex.escape(value) + "</pre>").containsMatchIn(created.text), "Copyable: $value")
             }
             val stored = h.kovexy.config.dyndnsClients.single { it.name == "router" }
-            assertEquals(sha256Hex(password!!), stored.passwordHash)
+            assertEquals(sha256Hex(password), stored.passwordHash)
             assertEquals(listOf("p"), stored.profiles)
             assertTrue(password !in get("/dyndns").text && password !in get("/dyndns/router").text, "the password is never shown again")
             assertTrue("router" in get("/dyndns").text)

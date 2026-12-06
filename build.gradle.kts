@@ -87,10 +87,11 @@ application {
 
 tasks.shadowJar {
     archiveFileName.set("kovexy.jar")
-    // Shadow's default EXCLUDE drops duplicate service files before mergeServiceFiles() sees them
+    // Shadow's default EXCLUDE drops duplicates before the transformers see them: the service files for
+    // mergeServiceFiles() and the Kotlin module files for Shadow's KotlinModuleMetadataTransformer
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
     mergeServiceFiles()
-    filesNotMatching("META-INF/services/**") {
+    filesNotMatching(listOf("META-INF/services/**", "META-INF/*.kotlin_module")) {
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
     manifest {
