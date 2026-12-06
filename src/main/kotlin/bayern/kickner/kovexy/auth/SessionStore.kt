@@ -169,9 +169,13 @@ const val LOGIN_MAX_FAILURES = 5
 /** Length of the lockout. */
 const val LOGIN_LOCKOUT_MILLIS = 15L * 60 * 1000
 
+/** Most addresses [LoginThrottle] keeps, about 13 MB. */
+const val LOGIN_THROTTLE_MAX_ENTRIES = 100_000
+
 /**
  * Locks an address out after [LOGIN_MAX_FAILURES] failed logins for [LOGIN_LOCKOUT_MILLIS]. IPv6 addresses count per
- * /64, a household gets a whole /64. In memory, a restart forgets it.
+ * /64, a household gets a whole /64. In memory, a restart forgets it. At most [LOGIN_THROTTLE_MAX_ENTRIES] addresses,
+ * a full table is cleared, like the rate limited security events.
  *
  * Every attempt counts as failure before the password is checked ([begin]) and only a success clears it, so parallel
  * requests cannot get more guesses than allowed.
@@ -200,6 +204,9 @@ class LoginThrottle(private val clock: () -> Long = System::currentTimeMillis) {
             lastPurge = now
             states.values.removeIf { now - it.first > LOGIN_LOCKOUT_MILLIS && it.lockedUntil <= now }
         }
+        // A flood from very many addresses (a failed OIDC callback costs nothing) must not fill the heap: when full,
+        // start over. Lockouts of that moment end early, the password checks stay limited by their slots anyway
+        if (states.size >= LOGIN_THROTTLE_MAX_ENTRIES) states.clear()
         var locked: Long? = null
         states.compute(key(ip, scope)) { _, old ->
             if (old != null && old.lockedUntil > now) return@compute old.also { locked = it.lockedUntil }
@@ -210,6 +217,9 @@ class LoginThrottle(private val clock: () -> Long = System::currentTimeMillis) {
         }
         return locked
     }
+
+    /** Addresses in the table, for tests. */
+    internal val size: Int get() = states.size
 
     /** Forgets the failures of [ip] after a successful login. */
     fun success(ip: String, scope: String = "") {

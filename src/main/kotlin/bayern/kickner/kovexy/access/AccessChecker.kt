@@ -125,10 +125,17 @@ class RateLimiter(private val clock: () -> Long = System::currentTimeMillis) {
 
     private val windows = ConcurrentHashMap<String, Window>()
 
+    /** The second of the last clean-up, at most one per second instead of one per request above 100000 keys. */
+    @Volatile
+    private var purged = 0L
+
     /** Counts a request and tells whether it is above [limit] in the current second. */
     fun exceeded(profile: String, key: String, limit: Int): Boolean {
         val second = clock() / 1000
-        if (windows.size > 100_000) windows.values.removeIf { it.second < second }
+        if (windows.size > 100_000 && second != purged) {
+            purged = second
+            windows.values.removeIf { it.second < second }
+        }
         val window = windows.computeIfAbsent("$profile|$key") { Window(second) }
         synchronized(window) {
             if (window.second != second) {

@@ -22,6 +22,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - At most two password checks run at a time. No free check within 5 seconds: 503, not counted.
   - Failed OIDC callbacks count on the same counter. `/auth/callback` is public, a locked address gets 429 there,
     writes nothing and reaches no provider.
+  - The lockout keeps at most 100000 addresses in memory. A full table is cleared, so a flood from many addresses
+    cannot fill the heap.
   - A cancelled OIDC login, a login cookie older than 10 minutes or two tabs at once count as failures too.
   - Every failure is logged and sent as webhook event `adminLoginFailed` (bundled).
 - **Sessions:**
@@ -203,7 +205,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - 5 failures from one address lock it out of that profile for 15 minutes,
   - at most 4 hash checks at a time, a request waiting longer than 2 seconds gets 503 and does not count,
   - the credentials are removed before the request goes to the backend, also on excepted paths.
-- **Rate limits** count per profile and address in one second windows.
+- **Rate limits** count per profile and address in one second windows. Old windows are cleared at most once per
+  second.
 - **Captcha:**
   - page tokens are signed with a key that is new on every start,
   - the return address only takes paths on the same host, never `//host` or a URL,
