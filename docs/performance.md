@@ -60,7 +60,8 @@ garbage collector takes what it is allowed to, because a large heap means it has
 gives memory back only slowly. What Kovexy really holds is far less: 10000 open TLS connections took about 90 MB of
 heap, the country data about 22 MB, and after a full garbage collection under load about 50 MB of heap were in use.
 
-So the limit can be much lower. Measured on 05 December 2026 with 2 cores, the same load for every limit:
+So the limit can be much lower. Measured on 05 December 2026 with Kovexy pinned to 2 cores, the same load for every
+limit:
 
 | Heap limit | Memory at idle | Peak under load | 60 seconds after |
 |---|---|---|---|
@@ -68,7 +69,8 @@ So the limit can be much lower. Measured on 05 December 2026 with 2 cores, the s
 | `-Xmx512m` | 188 MB | 591 MB | 552 MB |
 | `-Xmx384m` | 190 MB | 527 MB | 405 MB |
 
-Throughput stayed the same and no run ran out of memory. The systemd unit uses `-Xmx512m`, which leaves room for rare
+Throughput stayed the same and no run ran out of memory. The idle value of `-Xmx1g` is too high: that machine has 64 GB,
+and the JVM sizes its starting heap by the memory of the machine, only `-Xmx` caps it. The systemd unit uses `-Xmx512m`, which leaves room for rare
 peaks such as large WebSocket messages, see [Deployment](deployment.md#memory).
 
 ## Why Kovexy keeps Ktor
@@ -95,3 +97,5 @@ Ktor.
   default settings.
 - CPU shares from Java Flight Recorder, 60 seconds under full load.
 - Measured on 03 and 04 December 2026.
+- The heap limits: a desktop with 32 threads and 64 GB, Java 25, Kovexy pinned to 2 cores with `taskset`, a load
+  generator and an echo backend written in Java on other cores, 05 December 2026.
