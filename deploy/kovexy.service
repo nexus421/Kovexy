@@ -38,6 +38,26 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+# Further sandboxing, tested on Debian 13 (systemd-analyze security: 1.8 instead of 6.0). Not set on purpose:
+# MemoryDenyWriteExecute (the JIT writes executable memory), ProcSubset=pid (the list of listening ports reads
+# /proc/net/tcp), PrivateNetwork (it is a proxy)
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+# AF_UNIX for systemd-notify, the watchdog report
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

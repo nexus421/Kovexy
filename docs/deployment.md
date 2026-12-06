@@ -65,6 +65,10 @@ sudo java -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy reset-password
 - Only right it gets: `CAP_NET_BIND_SERVICE` for ports 80 and 443.
 - The file system is read only (`ProtectSystem=strict`). Kovexy writes only to `/var/lib/kovexy`. That is why
   `kovexy.json` lives there and not under `/etc`: the admin UI must be able to write it.
+- Further sandboxing: no devices, kernel settings, kernel modules, clock, namespaces or other processes, only IPv4,
+  IPv6 and Unix sockets and the usual system calls of a service (`systemd-analyze security kovexy`: 1.8). Not set
+  on purpose: `MemoryDenyWriteExecute` (the JIT needs it), `ProcSubset=pid` (the list of listening ports reads
+  `/proc/net/tcp`).
 - `LimitNOFILE=1048576` like Caddy, otherwise the limit of open files caps the number of connections.
 
 ## Directories
