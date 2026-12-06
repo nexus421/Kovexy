@@ -71,11 +71,21 @@ Kovexy with the settings of the systemd unit (`-Xmx512m`):
 | 4 | 165 MB | 220 MB | 675 MB | 358 MB |
 | 8 (16 threads) | 215 MB | 229 MB | 1082 MB | 410 MB |
 
-- After the load Zoraxy is back near its idle value within a minute. Kovexy gives memory back slowly: on 2 cores it
-  went from 580 to 374 MB in 3 minutes and to 359 MB in 10.
-- Above the heap limit of 512 MB the rest lies outside the heap: Jetty's buffers, the threads, the compiled code and
-  the memory allocator of the system keep more with more cores.
+- Most of the peak is not memory Kovexy needs. After a full garbage collection under load only about 50 MB of heap
+  were in use, the rest is room the garbage collector took because it was allowed to (see below).
+- Above the heap limit of 512 MB, with 4 and 8 cores, the rest lies outside the heap: Jetty's buffers, the threads,
+  the compiled code and the memory allocator of the system keep more with more cores.
 - A download of 100 MB over 4 connections reaches 45 to 80 percent of Zoraxy, 2.6 against 4.9 GB/s on 2 cores.
+
+How fast the memory comes back after the load, on 2 cores:
+
+| | Peak | 1 minute after | 3 minutes after | 10 minutes after |
+|---|---|---|---|---|
+| Kovexy | 590 MB | 580 MB | 374 MB | 359 MB |
+| Zoraxy 3.3.5 | 360 MB | 273 MB | 217 MB | 187 MB |
+
+- Zoraxy gives memory back right away, Kovexy only in steps: the garbage collector of the JVM shrinks the heap at an
+  idle cleanup once a minute and keeps up to 30 percent free as a reserve for the next load.
 
 The memory under load needs a word. `-Xmx` does not say how much Kovexy needs, it says how much the JVM may use. The
 garbage collector takes what it is allowed to, because a large heap means it has to clean up less often, and it
