@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.config
 
+import bayern.kickner.kovexy.proxy.REFUSED_METHODS
 import bayern.kickner.kovexy.i18n.LANGUAGES
 import bayern.kickner.kovexy.auth.isValidBcryptHash
 import bayern.kickner.kovexy.auth.isValidPasswordHash
@@ -252,6 +253,7 @@ private fun MutableList<String>.validateProfile(owner: String, profile: AccessPr
         if (code !in countryCodes) add("$where.$field \"$code\" is no ISO 3166 country code like DE")
     }
     profile.allowedMethods.forEach { if (methodName.matches(it).not()) add("$where.allowedMethods \"$it\" must be an upper case HTTP method like GET") }
+    profile.allowedMethods.filter { it in REFUSED_METHODS }.forEach { add("$where.allowedMethods \"$it\" is always refused with 405, remove it") }
     profile.rateLimit?.let {
         if (it.requestsPerSecond < 1) add("$where.rateLimit.requestsPerSecond must be at least 1")
         if (it.ipv6Prefix !in 16..128) add("$where.rateLimit.ipv6Prefix must be between 16 and 128")

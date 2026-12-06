@@ -226,6 +226,15 @@ class ProxyHandler(
             return
         }
 
+        // 0a. TRACE and TRACK echo a request with its cookies, no service needs them (review of 03.12.2026, H2)
+        if (call.request.httpMethod.value in REFUSED_METHODS) {
+            trace.reason = "method ${call.request.httpMethod.value} not allowed"
+            trace.block = BlockKind.METHOD
+            call.response.headers.append(HttpHeaders.Allow, "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+            respondText(call, trace, "Method Not Allowed", ContentType.Text.Plain, HttpStatusCode.MethodNotAllowed)
+            return
+        }
+
         // 0b. The domain is picked by the request's authority, the backend gets the Host header. HTTP/2 without
         // :authority would let them differ, so a Host naming another domain than the routed one is refused
         val hostHeader = call.request.headers[HttpHeaders.Host]
@@ -963,6 +972,9 @@ private inline fun <T> visitorSide(isVisitor: Boolean, block: () -> T): T = try 
 /** The `Referer` without query and fragment, at most 512 characters, empty if none. Queries never reach the statistics. */
 internal fun refererWithoutQuery(value: String?): String =
     cleanText(value.orEmpty().substringBefore('?').substringBefore('#'), 512).orEmpty()
+
+/** Methods every proxy port refuses with 405, before any route: they echo a request with its cookies. */
+val REFUSED_METHODS = setOf("TRACE", "TRACK")
 
 /** Cookies Kovexy sets on proxied domains, removed before a request goes to a backend. */
 private val KOVEXY_COOKIES = setOf(CAPTCHA_COOKIE)

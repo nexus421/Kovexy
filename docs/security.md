@@ -141,6 +141,7 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 
 ### Other
 
+- `TRACE` and `TRACK` always get 405 and never reach a backend, a profile cannot allow them.
 - A profile that cannot read the visitor's address refuses the request instead of skipping its checks.
 - A ban also cuts running downloads and server-sent events of that address and closes its WebSockets. Static files
   that are being sent finish.

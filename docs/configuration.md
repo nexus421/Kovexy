@@ -240,7 +240,7 @@ Basic Auth. A refused visitor sees a neutral page, the reason goes to the access
 | `trapPaths.banDuration` | `"1h"` | IPv6 per /64 |
 | `rateLimit.requestsPerSecond` | required if set | Per IP and profile, one second windows, more get 429 |
 | `rateLimit.ipv6Prefix` | `64` | IPv6 counts per prefix |
-| `allowedMethods` | `[]` (all) | Others get 405 |
+| `allowedMethods` | `[]` (all) | Others get 405. `TRACE` and `TRACK` are always refused and not allowed here |
 | `basicAuth.users` | required if set | `{ "name": "...", "hash": "..." }`, bcrypt or Argon2id. The admin UI hashes the password |
 | `basicAuth.realm` | `"Restricted"` | |
 | `basicAuth.exceptions` | `[]` | `{ "pathPrefix": "/public" }` or `{ "cidr": "192.168.1.0/24" }` |
