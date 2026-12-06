@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
 import java.net.URLEncoder
@@ -122,9 +123,14 @@ class CaptchaSessions(private val max: Int = MAX_CAPTCHA_SESSIONS, private val c
     }
 }
 
+/** The action the captcha script sends with a v3 answer (`kovexy-captcha.js`), Kovexy expects exactly it. */
+const val CAPTCHA_ACTION = "kovexy"
+
 /**
  * Checks reCAPTCHA answers at Google on the server, like Zoraxy: `secret`, `response` and `remoteip` as form, `success`
- * must be true, for v3 the score must reach the threshold.
+ * must be true, for v3 the score must reach the threshold. Google's `hostname` must be the domain the captcha guards and,
+ * for v3, `action` must be [CAPTCHA_ACTION]: a token solved on another site with the same key does not count here
+ * (review of 03.12.2026, H5).
  *
  * @param endpoint Google's endpoint, tests pass a fake.
  */
@@ -139,19 +145,20 @@ class GoogleVerifier(private val endpoint: String = GOOGLE_SITEVERIFY) {
      *
      * @return `null` if the address already has that many checks running.
      */
-    suspend fun verifyLimited(config: CaptchaConfig, token: String, remoteIp: String): Boolean? {
+    suspend fun verifyLimited(config: CaptchaConfig, token: String, remoteIp: String, domain: String): Boolean? {
         val key = parseIpLiteral(remoteIp)?.let { addressKey(java.net.InetAddress.getByAddress(it)) } ?: remoteIp
         var taken = true
         running.compute(key) { _, count -> ((count ?: 0) + 1).let { if (it > MAX_GOOGLE_CHECKS_PER_ADDRESS) count.also { taken = false } else it } }
         if (taken.not()) return null
         return try {
-            verify(config, token, remoteIp)
+            verify(config, token, remoteIp, domain)
         } finally {
             running.compute(key) { _, count -> count?.minus(1)?.takeIf { it > 0 } }
         }
     }
 
-    suspend fun verify(config: CaptchaConfig, token: String, remoteIp: String): Boolean {
+    /** Asks Google whether [token] was solved for [domain] by [remoteIp], see the class description. */
+    suspend fun verify(config: CaptchaConfig, token: String, remoteIp: String, domain: String): Boolean {
         if (token.isBlank()) return false
         val form = listOf("secret" to config.secretKey, "response" to token, "remoteip" to remoteIp)
             .joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8)}" }
@@ -163,7 +170,10 @@ class GoogleVerifier(private val endpoint: String = GOOGLE_SITEVERIFY) {
             val body = json.parseToJsonElement(response.body().take(100_000)).jsonObject
             val success = body["success"]?.jsonPrimitive?.booleanOrNull == true
             val score = body["score"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-            success && (config.recaptchaVersion == RecaptchaVersion.V2 || score >= config.recaptchaScore)
+            val hostname = body["hostname"]?.jsonPrimitive?.contentOrNull
+            val action = body["action"]?.jsonPrimitive?.contentOrNull
+            val forThisSite = hostname.equals(domain, ignoreCase = true)
+            success && forThisSite && (config.recaptchaVersion == RecaptchaVersion.V2 || (score >= config.recaptchaScore && action == CAPTCHA_ACTION))
         }.onFailure { staticLog(KLogger.Level.WARN, TAG) { "reCAPTCHA verification failed: ${it.message}" } }.getOrDefault(false)
     }
 }

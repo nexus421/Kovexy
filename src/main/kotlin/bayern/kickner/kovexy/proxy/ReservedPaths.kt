@@ -72,7 +72,7 @@ class ReservedPaths(
             ?: return page(call, 400, "Expired", "This page is too old. Please load the address again.", "captcha token invalid")
         val config = table.profile(profileName)?.captcha
         if (config == null || tokenDomain != domain) return page(call, 400, "Expired", "This page is too old. Please load the address again.", "captcha token for another site")
-        val valid = captcha.google.verifyLimited(config, params["g-recaptcha-response"].orEmpty(), clientIp)
+        val valid = captcha.google.verifyLimited(config, params["g-recaptcha-response"].orEmpty(), clientIp, domain)
             ?: return page(call, 503, "Busy", "A check from this address is still running. Please try again in a moment.", "captcha check busy")
         if (valid.not()) {
             security.record(SecurityEventType.ACCESS_DENIED, clientIp, domain, "captcha failed")

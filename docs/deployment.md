@@ -152,6 +152,16 @@ certificate. It means the route is missing, not that the firewall blocks.
   [Coming back by itself](#coming-back-by-itself)).
 - An admin address that cannot be bound does not stop the proxy.
 
+## A tunnel or proxy in front of Kovexy
+
+- With cloudflared, frp, an SSH reverse tunnel or another proxy on the same host, every visitor arrives from
+  `127.0.0.1`.
+- Kovexy then sees one address for all of them: a ban, a rate limit or a login lockout hits every visitor.
+  Loopback has no limit of connections per address either.
+- Put the tunnel's address into `trustedProxies` and let it set `X-Forwarded-For`. Kovexy then takes the real
+  visitor from that header, for bans, limits, the access log and the statistics.
+- Only addresses that really are your proxy belong there, any other could fake its visitor's address.
+
 ## Outgoing connections
 
 Kovexy only connects to:

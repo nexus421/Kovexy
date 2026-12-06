@@ -11,7 +11,7 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - Authorization Code Flow with PKCE S256, `state` and `nonce`, a confidential client with `client_secret_basic`.
   - The login attempt lives in a signed cookie, the server keeps no state for it.
   - The ID token comes straight from the token endpoint over TLS. `iss`, `aud`, `azp`, `exp`, `iat` and `nonce` are
-    checked.
+    checked. `iat` is required, `azp` must name Kovexy whenever it is there.
   - At most 4 calls to the provider at a time, 2 per address, so one visitor cannot block other logins.
   - A login whose token exchange ends after a change of the login mode or the provider creates no session.
   - Restrict the client to a group at the provider. `allowedSubjects` is a second barrier, checked again in the
@@ -221,6 +221,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - solved captchas are random IDs in memory, valid for one profile on one domain, at most 100000, oldest go first,
   - cookie `__Host-`, `HttpOnly`, `SameSite=Lax`, `Secure`,
   - answers are checked at Google from the server, at most 2 per address at a time,
+  - Google's `hostname` must be the guarded domain and the v3 `action` must be `kovexy`, a token solved on another
+    site with the same key does not count,
   - a WebSocket the captcha lets in needs an `Origin` of the same domain,
   - the rate limit of the profile also covers `/.kovexy/`.
 

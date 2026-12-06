@@ -30,8 +30,9 @@ const val MAX_NAME_LENGTH = 80
  * The signature is deliberately not checked. OpenID Connect Core 1.0 section 3.1.3.7 allows the TLS server
  * validation of the token endpoint to replace the signature check when the token comes straight from that endpoint,
  * which is the only way Kovexy ever receives one. That saves a JWT library and a JWKS cache. Everything else is
- * checked: `iss` byte for byte, `aud` contains the client ID (and `azp` matches if there are several audiences),
- * `exp` in the future, `iat` not in the future, `nonce` equal to the one sent with the authorization request.
+ * checked: `iss` byte for byte, `aud` contains the client ID, `azp` names this client whenever it is there and is
+ * required with several audiences, `exp` in the future, `iat` present and not in the future, `nonce` equal to the one
+ * sent with the authorization request.
  *
  * @param idToken The compact JWT.
  * @param issuer Expected `iss`.
@@ -65,13 +66,16 @@ fun validateIdToken(
         else -> emptyList()
     }
     if (clientId !in audiences) return ResultOf2.Failure("ID token was not issued for this client")
-    val azpMismatch = audiences.size > 1 && payload.string("azp") != clientId
-    if (azpMismatch) return ResultOf2.Failure("ID token has several audiences and azp is not this client")
+    // OpenID Connect Core 3.1.3.7: azp is needed with several audiences, and if it is there it must be this client
+    val azp = payload.string("azp")
+    if (audiences.size > 1 && azp == null) return ResultOf2.Failure("ID token has several audiences and no azp")
+    if (azp != null && azp != clientId) return ResultOf2.Failure("ID token azp is not this client")
 
     val exp = payload.long("exp") ?: return ResultOf2.Failure("ID token has no exp")
     if (nowSeconds > exp + leewaySeconds) return ResultOf2.Failure("ID token expired")
-    val iat = payload.long("iat")
-    if (iat != null && iat > nowSeconds + leewaySeconds) return ResultOf2.Failure("ID token issued in the future")
+    // iat is required by OpenID Connect Core 2
+    val iat = payload.long("iat") ?: return ResultOf2.Failure("ID token has no iat")
+    if (iat > nowSeconds + leewaySeconds) return ResultOf2.Failure("ID token issued in the future")
 
     val tokenNonce = payload.string("nonce") ?: return ResultOf2.Failure("ID token has no nonce")
     if (constantTimeEquals(tokenNonce, nonce).not()) return ResultOf2.Failure("ID token nonce does not match")

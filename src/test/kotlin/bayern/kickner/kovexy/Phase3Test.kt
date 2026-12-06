@@ -65,7 +65,7 @@ class CaptchaUnitTest {
     @Test
     fun googleAnswersAreCheckedOnTheServer(): Unit = runBlocking {
         val received = CopyOnWriteArrayList<String>()
-        var answer = """{"success": true, "score": 0.9}"""
+        var answer = """{"success": true, "score": 0.9, "hostname": "a.test", "action": "kovexy"}"""
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/siteverify") { ex ->
             received += ex.requestBody.readBytes().decodeToString()
@@ -78,17 +78,26 @@ class CaptchaUnitTest {
             val verifier = GoogleVerifier("http://127.0.0.1:${server.address.port}/siteverify")
             val v2 = CaptchaConfig("domain", "the secret")
             val v3 = v2.copy(recaptchaVersion = RecaptchaVersion.V3, recaptchaScore = 0.5)
-            assertTrue(verifier.verify(v2, "token-1", "203.0.113.7"))
+            assertTrue(verifier.verify(v2, "token-1", "203.0.113.7", "a.test"))
             assertTrue(received.last().contains("secret=the+secret") && received.last().contains("response=token-1") && received.last().contains("remoteip=203.0.113.7"), received.last())
-            assertTrue(verifier.verify(v3, "token-2", "203.0.113.7"))
-            answer = """{"success": true, "score": 0.3}"""
-            assertFalse(verifier.verify(v3, "token-3", "203.0.113.7"), "v3 below the threshold")
-            assertTrue(verifier.verify(v2, "token-4", "203.0.113.7"), "v2 has no score")
+            assertTrue(verifier.verify(v3, "token-2", "203.0.113.7", "a.test"))
+            assertTrue(verifier.verify(v2, "token-2b", "203.0.113.7", "A.TEST"), "The hostname is compared without case")
+            answer = """{"success": true, "score": 0.3, "hostname": "a.test", "action": "kovexy"}"""
+            assertFalse(verifier.verify(v3, "token-3", "203.0.113.7", "a.test"), "v3 below the threshold")
+            assertTrue(verifier.verify(v2, "token-4", "203.0.113.7", "a.test"), "v2 has no score")
+            // Review of 03.12.2026, H5: a token solved on another site with the same key
+            answer = """{"success": true, "score": 0.9, "hostname": "other.example", "action": "kovexy"}"""
+            assertFalse(verifier.verify(v2, "token-7", "203.0.113.7", "a.test"), "solved on another site")
+            answer = """{"success": true, "score": 0.9, "action": "kovexy"}"""
+            assertFalse(verifier.verify(v2, "token-8", "203.0.113.7", "a.test"), "no hostname")
+            answer = """{"success": true, "score": 0.9, "hostname": "a.test", "action": "login"}"""
+            assertFalse(verifier.verify(v3, "token-9", "203.0.113.7", "a.test"), "v3 with another action")
+            assertTrue(verifier.verify(v2, "token-10", "203.0.113.7", "a.test"), "v2 has no action")
             answer = """{"success": false}"""
-            assertFalse(verifier.verify(v2, "token-5", "203.0.113.7"))
-            assertFalse(verifier.verify(v2, "", "203.0.113.7"), "An empty answer never reaches Google")
+            assertFalse(verifier.verify(v2, "token-5", "203.0.113.7", "a.test"))
+            assertFalse(verifier.verify(v2, "", "203.0.113.7", "a.test"), "An empty answer never reaches Google")
             answer = "garbage"
-            assertFalse(verifier.verify(v2, "token-6", "203.0.113.7"))
+            assertFalse(verifier.verify(v2, "token-6", "203.0.113.7", "a.test"))
         } finally {
             server.stop(0)
         }

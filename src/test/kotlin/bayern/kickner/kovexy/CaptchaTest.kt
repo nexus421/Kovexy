@@ -19,7 +19,10 @@ private fun form(vararg pairs: Pair<String, String>) = pairs.joinToString("&") {
 
 private val formHeader = "Content-Type" to "application/x-www-form-urlencoded"
 
-/** A stand-in for Google's verification endpoint: the answer `good` passes, everything else fails. */
+/**
+ * A stand-in for Google's verification endpoint: the answer `good` passes for `a.test`, `good-<host>` for that host,
+ * everything else fails. Like Google it reports the host the captcha was solved on and the v3 action.
+ */
 private class FakeGoogle : AutoCloseable {
     /** The form of every check, as Kovexy sent it. */
     val received = CopyOnWriteArrayList<String>()
@@ -31,7 +34,9 @@ private class FakeGoogle : AutoCloseable {
         server.createContext("/siteverify") { ex ->
             val body = ex.requestBody.readBytes().decodeToString()
             received += body
-            val bytes = """{"success": ${"response=good" in body}, "score": 0.9}""".toByteArray()
+            val answer = body.substringAfter("response=").substringBefore('&')
+            val host = if (answer == "good") "a.test" else answer.removePrefix("good-")
+            val bytes = """{"success": ${answer.startsWith("good")}, "score": 0.9, "hostname": "$host", "action": "kovexy"}""".toByteArray()
             ex.sendResponseHeaders(200, bytes.size.toLong())
             ex.responseBody.use { it.write(bytes) }
         }
@@ -123,7 +128,7 @@ class GoogleCaptchaTest {
                     assertEquals(403, page.status)
                     assertTrue(page.text.contains("data-provider=\"recaptcha3\"") && page.text.contains("data-sitekey=\"domain-v3\""), page.text)
                     assertTrue(page.text.contains("name=\"g-recaptcha-response\""), "The script fills the answer in")
-                    assertEquals(302, verify(h, "d.test", hidden(page.text, "token")!!, "good").status)
+                    assertEquals(302, verify(h, "d.test", hidden(page.text, "token")!!, "good-d.test").status)
                 }
             }
         }
@@ -136,7 +141,7 @@ class GoogleCaptchaTest {
                 Harness(config(backend.port), googleSiteverify = google.url).use { h ->
                     val page = tlsRequest(h, "b.test", "/")
                     assertEquals(403, page.status)
-                    val solved = verify(h, "b.test", hidden(page.text, "token")!!, "good")
+                    val solved = verify(h, "b.test", hidden(page.text, "token")!!, "good-b.test")
                     val cookie = solved.headerAll("Set-Cookie").first { it.startsWith("__Host-kovexy-captcha=") }.substringBefore(';')
                     assertEquals(200, tlsRequest(h, "b.test", "/", headers = listOf("Cookie" to cookie)).status)
                     val bot = tlsRequest(h, "b.test", "/", headers = listOf("Cookie" to cookie, "User-Agent" to "GPTBot/1.1"))
