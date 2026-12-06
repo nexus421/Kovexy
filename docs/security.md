@@ -85,8 +85,9 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 - Hop-by-hop headers (`Connection` and every header it names, `Keep-Alive`, `Proxy-*`, `Te`, `Trailer`,
   `Transfer-Encoding`, `Upgrade`) are never forwarded.
 - Kovexy's captcha cookie is removed before a request goes to a backend, an app never sees a session it could replay.
-- The client towards backends keeps no cookies and answers no `401` or `407` itself, like Jetty's own proxy: a cookie a
-  backend sets for one visitor never reaches another, and every answer reaches the visitor as the backend sent it.
+- The client towards backends keeps no cookies, answers no `401` or `407` itself and decodes nothing, like Jetty's own
+  proxy: a cookie a backend sets for one visitor never reaches another, the backend gets no `Accept-Encoding` the
+  visitor did not send, and every answer reaches the visitor as the backend sent it, compressed ones included.
 
 ### Paths
 

@@ -177,9 +177,8 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
             scheduler = this@BackendClients.scheduler
             byteBufferPool = buffers
             isFollowRedirects = false
-            // No User-Agent of its own and no decoding: the backend gets the visitor's request, the visitor the answer
+            // No User-Agent of its own: the backend gets the visitor's request
             userAgentField = null
-            contentDecoderFactories.clear()
             // The pool limit is the visitors' connection limit (limits.maxConnections), not this one, see POOL_CONNECTIONS
             maxConnectionsPerDestination = POOL_CONNECTIONS
             maxRequestsQueuedPerDestination = POOL_CONNECTIONS
@@ -194,6 +193,9 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
             // Jetty's ProxyHandler again: only the interim answers are handled by the client, everything else reaches
             // the visitor as it is. The default authentication handlers buffered every 401 and 407 and failed above
             // 16 KiB (review of 06.12.2026, R38-2). Jetty adds its defaults on start, so this comes after it
+            // No decoding either: start() fills an empty decoder list, cleared before it Jetty sent Accept-Encoding: gzip
+            // with every request and unpacked gzip answers for the visitor (review of 06.12.2026, R39-1)
+            contentDecoderFactories.clear()
             protocolHandlers.clear()
             protocolHandlers.put(ContinueProtocolHandler())
             protocolHandlers.put(ProcessingProtocolHandler())

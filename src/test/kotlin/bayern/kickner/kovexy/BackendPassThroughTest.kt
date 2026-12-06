@@ -5,6 +5,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.receive
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -14,12 +15,15 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
 /**
  * What a backend answers reaches the visitor as it is, and nothing of one visitor's exchange reaches another. Jetty's
  * HttpClient kept cookies and handled 401 itself by default (review of 06.12.2026, R38-1 and R38-2), both tests were
- * red before the fix.
+ * red before the fix. It also decoded gzip on its own (review of 06.12.2026, R39-1).
  */
 class BackendPassThroughTest {
     private val backendPort = freePort()
@@ -34,6 +38,11 @@ class BackendPassThroughTest {
             post("/upload") {
                 val bytes = call.receive<ByteArray>()
                 call.respondText("got ${bytes.size}")
+            }
+            get("/encoding") { call.respondText("accept-encoding=" + call.request.headers.getAll("Accept-Encoding").orEmpty().joinToString("|")) }
+            get("/gzip") {
+                call.response.headers.append("Content-Encoding", "gzip")
+                call.respondBytes(GZIPPED, ContentType.Text.Plain)
             }
             post("/limit") { call.respondText("too big", ContentType.Text.Plain, HttpStatusCode.PayloadTooLarge) }
             get("/big401") {
@@ -111,5 +120,25 @@ class BackendPassThroughTest {
         val response = harness.https("a.test", "/upload", method = "POST", headers = listOf("Expect" to "100-continue"), body = testBytes(200_000))
         assertEquals(200, response.status)
         assertEquals("got 200000", response.body.decodeToString())
+    }
+
+    /** Jetty asks for gzip on its own unless its decoders are removed after the start. The backend must see what the visitor sent. */
+    @Test
+    fun theBackendGetsNoAcceptEncodingTheVisitorDidNotSend(): Unit = runBlocking {
+        assertEquals("accept-encoding=", harness.https("a.test", "/encoding").body.decodeToString())
+        assertEquals("accept-encoding=br", harness.https("a.test", "/encoding", headers = listOf("Accept-Encoding" to "br")).body.decodeToString())
+    }
+
+    /** A compressed answer reaches the visitor compressed, with its Content-Encoding, byte for byte. */
+    @Test
+    fun aGzipAnswerIsNotDecoded(): Unit = runBlocking {
+        val response = harness.https("a.test", "/gzip", headers = listOf("Accept-Encoding" to "gzip"))
+        assertEquals(200, response.status)
+        assertEquals("gzip", response.header("Content-Encoding"))
+        assertContentEquals(GZIPPED, response.body)
+    }
+
+    private companion object {
+        val GZIPPED: ByteArray = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write("hello ".repeat(1000).toByteArray()) } }.toByteArray()
     }
 }
