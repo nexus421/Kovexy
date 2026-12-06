@@ -7,7 +7,11 @@ import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.websocket.ChannelOverflow
 import io.ktor.http.HttpStatusCode
+import org.eclipse.jetty.client.ContinueProtocolHandler
+import org.eclipse.jetty.client.EarlyHintsProtocolHandler
+import org.eclipse.jetty.client.ProcessingProtocolHandler
 import org.eclipse.jetty.client.transport.HttpClientTransportOverHTTP
+import org.eclipse.jetty.http.HttpCookieStore
 import org.eclipse.jetty.io.ArrayByteBufferPool
 import org.eclipse.jetty.io.ClientConnector
 import org.eclipse.jetty.util.ssl.SslContextFactory
@@ -92,7 +96,8 @@ typealias JettyHttpClient = org.eclipse.jetty.client.HttpClient
  * Servers with `skipCertVerify` share one client of each kind that accepts any certificate. Every other HTTPS server
  * host gets its own clients whose trust manager also checks the certificate against that host
  * ([HostCheckingTrustManager]). Plain HTTP servers use the clients of their host too, they simply never do TLS. No
- * client follows redirects, retries, decodes or adds content: what the backend sends goes to the visitor as it is.
+ * client follows redirects, retries, decodes, keeps cookies, answers authentication challenges or adds content: what
+ * the backend sends goes to the visitor as it is, like Jetty's own `ProxyHandler` configures its client.
  * All Jetty clients share one thread pool, one scheduler and one buffer pool, so many backend hosts do not start a
  * pool each.
  *
@@ -182,7 +187,17 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
             connectTimeout = limits.backendConnectTimeout.inWholeMilliseconds
             // Unlimited by default: a backend sending endless header lines filled the heap (review of 03.12.2026)
             maxResponseHeadersSize = MAX_BACKEND_RESPONSE_HEADER_BYTES
+            // Jetty keeps cookies by default and sent one visitor's Set-Cookie along with every later request to the
+            // backend, also other visitors' (review of 06.12.2026, R38-1). Same as Jetty's own ProxyHandler
+            httpCookieStore = HttpCookieStore.Empty()
             start()
+            // Jetty's ProxyHandler again: only the interim answers are handled by the client, everything else reaches
+            // the visitor as it is. The default authentication handlers buffered every 401 and 407 and failed above
+            // 16 KiB (review of 06.12.2026, R38-2). Jetty adds its defaults on start, so this comes after it
+            protocolHandlers.clear()
+            protocolHandlers.put(ContinueProtocolHandler())
+            protocolHandlers.put(ProcessingProtocolHandler())
+            protocolHandlers.put(EarlyHintsProtocolHandler())
         }
     }
 
