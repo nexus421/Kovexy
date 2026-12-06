@@ -14,9 +14,15 @@ like to hide, and the part that has to stay easy to follow.
 ## Made for my homelab
 
 The second reason is a practical one. Kovexy is tailored to what I need at home, and it stays as simple as possible.
-Features I missed in other proxies got in: a web UI for everything, protection against scanners built in,
-statistics and an audit log. Features a homelab rarely needs stay out, even when they would be nice to have, load
-balancing for example. Less code means less to maintain and less that can break.
+Features a homelab rarely needs stay out, even when they would be nice to have, load balancing for example. Fewer
+features mean less to maintain and less that can break.
+
+A few things work differently from what I knew:
+
+- Backends are defined once, domains and routes only point to them.
+- When you add a backend, Kovexy lists the services already listening on the host.
+- A protection covers everything below it. You name what stays open, not what to protect, so a forgotten path is
+  protected rather than open.
 
 ## What Kovexy is not
 
