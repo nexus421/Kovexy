@@ -371,6 +371,13 @@ class AccessChecker(
 private val cidrCache = ConcurrentHashMap<String, java.util.Optional<Cidr>>()
 
 /**
+ * Whether this profile lets visitors in by something a browser sends along by itself: their address (an allow list),
+ * cached Basic Auth credentials or the captcha cookie. A WebSocket it admits then needs an `Origin` of the same domain.
+ */
+val AccessProfile.admitsByVisitor: Boolean
+    get() = captcha != null || basicAuth != null || allowIps.isNotEmpty() || allowCountries.isNotEmpty()
+
+/**
  * Whether [address] is named in [AccessProfile.allowIps]. Only the IP list counts, not the countries and not
  * `allowLocal`, so an address that is trusted by name can never be banned, wherever it ends up.
  */

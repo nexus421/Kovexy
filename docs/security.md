@@ -130,6 +130,10 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   the handshake, so parallel handshakes cannot get past the limit.
 - The relay waits until each frame is written, a side that stops reading slows the other down instead of filling
   the memory.
+- A WebSocket that a profile lets in by who the visitor is (an allow list, Basic Auth, a captcha) needs an `Origin`
+  of the same domain, else 403. A browser sends the address and cached credentials along with a WebSocket any page
+  opens. Clients without `Origin` are no browsers and pass. A WebSocket to another domain of the same app is refused
+  too on such a profile.
 - A response a visitor does not read holds up to 1 MiB (Ktor's buffer) and a backend connection. So at most 64
   requests per address (IPv6 per /56) are forwarded at once, one more gets 503. Loopback is exempt.
 - HTTP/2: at most 32 streams per connection. A stream whose data the visitor does not take for 30 seconds is cut. A
@@ -259,7 +263,7 @@ What Kovexy protects and how. Known limits are named at the end of a section.
     network,
   - Google's `hostname` must be the guarded domain and the v3 `action` must be `kovexy`, a token solved on another
     site with the same key does not count,
-  - a WebSocket the captcha lets in needs an `Origin` of the same domain,
+  - a WebSocket the captcha lets in needs an `Origin` of the same domain (see "Connections and WebSockets"),
   - the rate limit of the profile also covers `/.kovexy/`.
 
 ## DynDNS

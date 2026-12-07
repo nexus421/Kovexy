@@ -12,6 +12,7 @@ import bayern.kickner.kovexy.access.AccessResult
 import bayern.kickner.kovexy.access.BanStore
 import bayern.kickner.kovexy.access.BlockKind
 import bayern.kickner.kovexy.access.REASON_HTTPS_REDIRECT
+import bayern.kickner.kovexy.access.admitsByVisitor
 import bayern.kickner.kovexy.access.allowsIp
 import bayern.kickner.kovexy.access.isDrop
 import bayern.kickner.kovexy.access.isForeignInitiated
@@ -380,11 +381,12 @@ class ProxyHandler(
             when (val result = access.check(profile, request)) {
                 is AccessResult.Allow -> {
                     basicAuthUser = result.basicAuthUser
-                    // A foreign page must not open a WebSocket that Kovexy's own captcha cookie lets in (cross-site
-                    // WebSocket hijacking). Browsers always send Origin with a WebSocket, other clients carry no visitor's
-                    // cookies (decided on 19.11.2026)
+                    // A foreign page must not open a WebSocket that the visitor's address, cached Basic Auth or captcha
+                    // cookie lets in (cross-site WebSocket hijacking). Browsers always send Origin with a WebSocket, other
+                    // clients carry nothing of a visitor (decided on 19.11.2026, for allow lists and Basic Auth since
+                    // 07.12.2026, audit run 3, N4)
                     val origin = call.request.headers[HttpHeaders.Origin]
-                    if (request.isWebSocket && profile.captcha != null && origin != null && originHost(origin) != trace.host) {
+                    if (request.isWebSocket && profile.admitsByVisitor && origin != null && originHost(origin) != trace.host) {
                         route?.let { trace.route = it.path }
                         trace.reason = "websocket from another origin"
                         trace.block = BlockKind.ORIGIN
