@@ -206,6 +206,13 @@ Fixed limits against visitors who send slowly on purpose (Slowloris), not config
 - A request body must arrive at 512 bytes per second on average at least (about 4 kbit/s). A short stall does not
   count.
 
+Fixed limits against visitors who do not read their answers, not configurable:
+
+- At most 64 requests per address (IPv6 per /56) are forwarded to a backend at once, one more gets 503. Loopback is
+  exempt.
+- HTTP/2: at most 32 streams per connection. A response whose data the visitor does not take for 30 seconds is cut.
+  A quiet response is cut only after `clientIdleTimeout`.
+
 ### `retention`
 
 | Field | Default |

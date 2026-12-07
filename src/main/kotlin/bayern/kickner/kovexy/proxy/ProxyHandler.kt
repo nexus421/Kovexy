@@ -90,6 +90,13 @@ private const val COPY_BUFFER = 64 * 1024
 /** Status code logged when the visitor went away before an answer was sent, like nginx. */
 const val STATUS_CLIENT_GONE = 499
 
+/**
+ * Requests of one visitor address (IPv6 per /56, like WebSockets) that are forwarded to a backend at once. One more
+ * gets 503. A response the visitor does not read holds up to 1 MiB, so one address holds at most about 64 MiB of the
+ * heap instead of any amount (audit run 3, F2). Loopback is exempt, like from the connection limit.
+ */
+const val MAX_FORWARDS_PER_ADDRESS = 64
+
 /** Status codes whose responses never have a body. */
 private val NO_BODY_STATUSES = setOf(204, 304)
 
@@ -620,7 +627,32 @@ class ProxyHandler(
             }
             return
         }
-        forwardHttp(call, clients().httpFor(server.config.skipCertVerify, server.address.host), server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, route, trace, tag)
+        // Each forward can hold a response of up to 1 MiB the visitor does not read, the number per address bounds it
+        val forwardKey = parseIpLiteral(trace.clientIp)?.let { InetAddress.getByAddress(it) }
+            ?.takeUnless { exemptLoopback && it.isLoopbackAddress }?.let { addressKey(it, WEBSOCKET_IPV6_PREFIX) }
+        if (forwards.reserve(forwardKey).not()) {
+            trace.reason = "too many requests at once"
+            trace.block = BlockKind.RATE_LIMIT
+            respondText(call, trace, neutralPage(503, "Service Unavailable", "Too many requests at once, please try again later."), ContentType.Text.Html, HttpStatusCode.ServiceUnavailable)
+            return
+        }
+        try {
+            forwardHttp(call, clients().httpFor(server.config.skipCertVerify, server.address.host), server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, route, trace, tag)
+        } finally {
+            forwards.release(forwardKey)
+        }
+    }
+
+    /** Forwards in progress per visitor address, [MAX_FORWARDS_PER_ADDRESS] each, no limit in total. */
+    private val forwards = AddressSlots(0, MAX_FORWARDS_PER_ADDRESS)
+
+    /** Whether loopback visitors are exempt from [MAX_FORWARDS_PER_ADDRESS], like from the connection limit. */
+    @Volatile
+    private var exemptLoopback = true
+
+    /** Turns the loopback exemption of [MAX_FORWARDS_PER_ADDRESS] off, for tests. */
+    internal fun limitLoopbackForTests() {
+        exemptLoopback = false
     }
 
     /** The request headers for the backend: hop-by-hop removed, `X-Forwarded-*` and `X-Real-IP` set, route rules applied. */

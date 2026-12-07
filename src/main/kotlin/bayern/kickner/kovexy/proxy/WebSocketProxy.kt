@@ -95,34 +95,17 @@ class WebSocketRegistry {
     /** Number of open WebSockets. */
     val count: Int get() = open.size
 
-    private val reservedTotal = java.util.concurrent.atomic.AtomicInteger()
-    private val reservedBy = ConcurrentHashMap<String, Int>()
+    private val places = AddressSlots(MAX_WEBSOCKETS, MAX_WEBSOCKETS_PER_ADDRESS)
 
     /**
      * Takes one of the [MAX_WEBSOCKETS] places, and one of the [MAX_WEBSOCKETS_PER_ADDRESS] places of [key], before the
      * handshake, so parallel handshakes cannot get past the limits. `false` if one is full. Every `true` needs a
      * [release].
      */
-    internal fun reserve(key: String?): Boolean {
-        if (reservedTotal.incrementAndGet() > MAX_WEBSOCKETS) {
-            reservedTotal.decrementAndGet()
-            return false
-        }
-        if (key == null) return true
-        var taken = true
-        reservedBy.compute(key) { _, count ->
-            val next = (count ?: 0) + 1
-            if (next > MAX_WEBSOCKETS_PER_ADDRESS) count.also { taken = false } else next
-        }
-        if (taken.not()) reservedTotal.decrementAndGet()
-        return taken
-    }
+    internal fun reserve(key: String?): Boolean = places.reserve(key)
 
     /** Gives back a place taken with [reserve]. */
-    internal fun release(key: String?) {
-        reservedTotal.decrementAndGet()
-        if (key != null) reservedBy.compute(key) { _, count -> count?.minus(1)?.takeIf { it > 0 } }
-    }
+    internal fun release(key: String?) = places.release(key)
 
     internal fun add(visitor: WebSocketSession, backend: WebSocketSession, job: Job, tag: WebSocketTag): Any =
         Open(visitor, backend, job, tag).also { open += it }

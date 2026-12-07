@@ -1,0 +1,236 @@
+package bayern.kickner.kovexy
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import java.io.DataInputStream
+import java.io.InputStream
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import kotlin.concurrent.thread
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Visitors that open HTTP/2 streams and never open their flow control window. Each such response kept about 1 MiB of
+ * heap and a backend connection, without a limit per address, so a few connections from one address could fill the
+ * 512 MiB heap (audit run 3, F2). Now a connection has at most 32 streams, one address at most 64 forwards at once,
+ * and a stream without progress is cut.
+ */
+class StalledHttp2Test {
+    /**
+     * A backend that answers every request with a body of 1 MiB and counts the answers it is still writing. Idle
+     * connections Kovexy keeps for the next request do not count.
+     */
+    private class CountingBackend : AutoCloseable {
+        private val server = ServerSocket(0, 1024, java.net.InetAddress.getLoopbackAddress())
+        val port: Int get() = server.localPort
+        val busy = AtomicInteger()
+        val maxBusy = AtomicInteger()
+
+        init {
+            thread(isDaemon = true) {
+                while (server.isClosed.not()) {
+                    val socket = runCatching { server.accept() }.getOrNull() ?: break
+                    thread(isDaemon = true) { serve(socket) }
+                }
+            }
+        }
+
+        private fun serve(socket: Socket) {
+            runCatching {
+                socket.use {
+                    val input = it.getInputStream()
+                    val body = ByteArray(1024 * 1024) { 'x'.code.toByte() }
+                    while (true) {
+                        if (readHead(input).not()) break
+                        maxBusy.accumulateAndGet(busy.incrementAndGet(), ::maxOf)
+                        try {
+                            it.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray())
+                            it.getOutputStream().write(body)
+                            it.getOutputStream().flush()
+                        } finally {
+                            busy.decrementAndGet()
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun readHead(input: InputStream): Boolean {
+            var last = 0
+            var ends = 0
+            while (ends < 4) {
+                val b = input.read()
+                if (b < 0) return false
+                ends = if ((b == '\r'.code && (ends == 0 || ends == 2)) || (b == '\n'.code && (ends == 1 || ends == 3))) ends + 1 else 0
+                last = b
+            }
+            return last == '\n'.code
+        }
+
+        override fun close() = server.close()
+    }
+
+    /** Answers of one raw HTTP/2 connection: stream id to the first byte of its response header block. */
+    private class Answers {
+        val statusByte = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+        val reset = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        val ended = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        val body = StringBuffer()
+        @Volatile var closed = false
+    }
+
+    /**
+     * Opens one TLS connection with ALPN `h2`, sends SETTINGS with an initial window of 0 (unless [stall] is false),
+     * then [streams] GET requests for [path] on [host], and answers the server's SETTINGS and PINGs from a reader
+     * thread. HPACK without Huffman, only static table names.
+     */
+    private fun stalledConnection(port: Int, host: String, streams: Int, path: String = "/big", stall: Boolean = true): Pair<SSLSocket, Answers> {
+        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(TrustAllManager), null) }
+        val socket = context.socketFactory.createSocket("127.0.0.1", port) as SSLSocket
+        socket.sslParameters = socket.sslParameters.apply {
+            serverNames = listOf(SNIHostName(host))
+            applicationProtocols = arrayOf("h2")
+        }
+        socket.startHandshake()
+        check(socket.applicationProtocol == "h2") { "no h2: ${socket.applicationProtocol}" }
+        val out = socket.outputStream
+        val lock = Any()
+        fun frame(type: Int, flags: Int, stream: Int, payload: ByteArray = ByteArray(0)) = synchronized(lock) {
+            val head = ByteBuffer.allocate(9).put((payload.size ushr 16).toByte()).put((payload.size ushr 8).toByte()).put(payload.size.toByte())
+                .put(type.toByte()).put(flags.toByte()).putInt(stream)
+            // One write per frame: Jetty 12.1 refuses a SETTINGS frame whose body comes in another TLS record
+            out.write(head.array() + payload)
+            out.flush()
+        }
+        out.write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toByteArray())
+        frame(4, 0, 0, if (stall) ByteBuffer.allocate(6).putShort(4).putInt(0).array() else ByteArray(0))
+        fun literal(index: Int, value: String) = byteArrayOf(index.toByte(), value.length.toByte()) + value.toByteArray()
+        repeat(streams) { i ->
+            val block = byteArrayOf(0x82.toByte(), 0x87.toByte()) + literal(4, "$path?s=$i") + literal(1, host)
+            frame(1, 0x5, 1 + 2 * i, block)
+        }
+        val answers = Answers()
+        thread(isDaemon = true) {
+            runCatching {
+                val input = DataInputStream(socket.inputStream)
+                while (true) {
+                    val head = ByteArray(9).also(input::readFully)
+                    val length = ((head[0].toInt() and 0xff) shl 16) or ((head[1].toInt() and 0xff) shl 8) or (head[2].toInt() and 0xff)
+                    val type = head[3].toInt()
+                    val flags = head[4].toInt()
+                    val stream = ByteBuffer.wrap(head, 5, 4).int and 0x7fffffff
+                    val payload = ByteArray(length).also(input::readFully)
+                    when {
+                        type == 4 && flags and 1 == 0 -> frame(4, 1, 0)
+                        type == 6 && flags and 1 == 0 -> frame(6, 1, 0, payload)
+                        type == 1 -> answers.statusByte[stream] = firstField(payload)
+                        type == 0 -> {
+                            answers.body.append(payload.decodeToString())
+                            if (flags and 1 != 0) answers.ended += stream
+                        }
+                        type == 3 -> answers.reset += stream
+                        type == 7 -> answers.closed = true
+                    }
+                }
+            }
+            answers.closed = true
+        }
+        return socket to answers
+    }
+
+    /** The first byte of a header block after any dynamic table size updates, `0x88` is `:status 200`. */
+    private fun firstField(block: ByteArray): Int {
+        var i = 0
+        while (i < block.size && block[i].toInt() and 0xe0 == 0x20) {
+            if (block[i].toInt() and 0x1f == 0x1f) while (++i < block.size && block[i].toInt() and 0x80 != 0) Unit
+            i++
+        }
+        return if (i < block.size) block[i].toInt() and 0xff else 0
+    }
+
+    private fun config(backendPort: Int) = """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "big", "address": "127.0.0.1:$backendPort" } ],
+        "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "big" } } ] } ] }"""
+
+    @Test
+    fun oneAddressHoldsAtMost64ForwardsAndAConnectionAtMost32Streams(): Unit = runBlocking {
+        CountingBackend().use { backend ->
+            Harness(config(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.proxy.limitLoopbackForTests()
+                val connections = List(3) { stalledConnection(h.ports.https, "a.test", 48) }
+                try {
+                    delay(3.seconds)
+                    val answers = connections.map { it.second }
+                    val ok = answers.sumOf { a -> a.statusByte.values.count { it == 0x88 } }
+                    val refused = answers.sumOf { a -> a.statusByte.values.count { it != 0x88 } }
+                    assertTrue(backend.maxBusy.get() <= 64, "backend answers at once: ${backend.maxBusy.get()}")
+                    assertEquals(64, ok, "64 forwards are allowed")
+                    assertTrue(refused > 0, "the rest gets an answer other than 200")
+                    answers.forEach { a -> assertTrue(a.statusByte.size + a.reset.size <= 48 && a.statusByte.size <= 32, "at most 32 streams per connection: ${a.statusByte.size}") }
+                } finally {
+                    connections.forEach { runCatching { it.first.close() } }
+                }
+                repeat(100) { if (backend.busy.get() > 0) delay(50) }
+                assertEquals(0, backend.busy.get(), "closing the visitor ends the backend answers")
+            }
+        }
+    }
+
+    @Test
+    fun aStreamWithoutProgressIsCut(): Unit = runBlocking {
+        CountingBackend().use { backend ->
+            Harness(config(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.server.stalledStreamTimeoutForTests(1.seconds)
+                val (socket, answers) = stalledConnection(h.ports.https, "a.test", 1)
+                socket.use {
+                    repeat(100) { if (answers.reset.isEmpty() && answers.closed.not()) delay(100) }
+                    assertTrue(answers.reset.isNotEmpty() || answers.closed, "the stalled stream is cut")
+                    repeat(100) { if (backend.busy.get() > 0) delay(50) }
+                    assertEquals(0, backend.busy.get(), "and its backend answer is ended")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aSlowBackendIsNoStalledStream(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(config(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.server.stalledStreamTimeoutForTests(1.seconds)
+                val (socket, answers) = stalledConnection(h.ports.https, "a.test", 1, path = "/slow/3000", stall = false)
+                socket.use {
+                    repeat(100) { if (answers.statusByte.isEmpty() && answers.reset.isEmpty() && answers.closed.not()) delay(100) }
+                    assertEquals(0x88, answers.statusByte[1], "a backend that thinks longer than the stall time is not cut: ${answers.reset} ${answers.closed}")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aQuietStreamIsNotCut(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(config(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.server.stalledStreamTimeoutForTests(1.seconds)
+                // Headers and a first part at once, the rest after 3 seconds of silence, like an event stream
+                val (socket, answers) = stalledConnection(h.ports.https, "a.test", 1, path = "/drip/3000", stall = false)
+                socket.use {
+                    repeat(100) { if (answers.ended.isEmpty() && answers.reset.isEmpty() && answers.closed.not()) delay(100) }
+                    assertEquals(setOf(1), answers.ended, "the quiet stream ends normally: reset ${answers.reset}, closed ${answers.closed}")
+                    assertEquals("first second", answers.body.toString())
+                }
+            }
+        }
+    }
+}

@@ -43,6 +43,8 @@ import java.security.KeyStore
 import java.util.concurrent.TimeoutException
 import java.util.function.Predicate
 import javax.net.ssl.SSLContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private const val TAG = "Server"
 
@@ -59,6 +61,19 @@ data class Ports(val http: Int = 80, val https: Int = 443)
  * per second is about 4 kbit/s, no real upload is that slow, a brief stall does not count against the average.
  */
 const val MIN_UPLOAD_BYTES_PER_SECOND = 512L
+
+/**
+ * Streams a visitor may open at once on one HTTP/2 connection, instead of Jetty's 128. Browsers use far fewer. Each
+ * stream can hold a response of up to 1 MiB that the visitor does not read (audit run 3, F2).
+ */
+const val MAX_HTTP2_STREAMS = 32
+
+/**
+ * Time an HTTP/2 response may wait for a visitor who does not take its data (flow control window closed) before
+ * Jetty cuts the stream. A stream that is only quiet, a backend thinking or a silent event stream, is not cut by this,
+ * only after `limits.clientIdleTimeout` as before (audit run 3, F2).
+ */
+val STALLED_STREAM_TIMEOUT: Duration = 30.seconds
 
 /**
  * The Jetty server behind Ktor, with three kinds of connectors:
@@ -93,6 +108,14 @@ class ProxyServer(
     @Volatile
     private var admin: Pair<AdminConfig, ServerConnector>? = null
 
+    /** `limits.clientIdleTimeout` in milliseconds, how long a quiet HTTP/2 stream may stay, see [WaitWithoutIdleTimeout]. */
+    @Volatile
+    private var quietLimit: Long = limits.clientIdleTimeout.inWholeMilliseconds
+
+    /** The stream idle timeout of HTTP/2 connections in milliseconds, [STALLED_STREAM_TIMEOUT] except in tests. */
+    @Volatile
+    private var stallPeriod: Long = STALLED_STREAM_TIMEOUT.inWholeMilliseconds
+
     /** Port the admin UI listens on, `-1` before it opened. */
     @Volatile
     var adminPort: Int = -1
@@ -123,7 +146,7 @@ class ProxyServer(
                         handler?.let {
                             // A request body must arrive at MIN_UPLOAD_BYTES_PER_SECOND at least, a header in time
                             // (Slowloris, review of 03.12.2026, S1)
-                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(it, MIN_UPLOAD_BYTES_PER_SECOND, 0)))
+                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(it, MIN_UPLOAD_BYTES_PER_SECOND, 0)), { quietLimit }, { stallPeriod })
                         }
                     }
                 })
@@ -139,9 +162,13 @@ class ProxyServer(
                             factory.addExcludeCipherSuites(".*_CBC_.*")
                         }
                     }
-                    // Without extended CONNECT browsers open WebSockets over HTTP/1.1, which the proxy relays
                     connector.connectionFactories.filterIsInstance<AbstractHTTP2ServerConnectionFactory>().forEach {
+                        // Without extended CONNECT browsers open WebSockets over HTTP/1.1, which the proxy relays
                         it.isConnectProtocolEnabled = false
+                        // A visitor who opens streams and never reads them holds memory and backend connections
+                        // (audit run 3, F2)
+                        it.maxConcurrentStreams = MAX_HTTP2_STREAMS
+                        it.streamIdleTimeout = STALLED_STREAM_TIMEOUT.inWholeMilliseconds
                     }
                 }
                 // The gate exists from the start and only its values change later. Jetty's ConnectionLimit is not used:
@@ -283,6 +310,7 @@ class ProxyServer(
     /** Applies new limits to the proxy connectors, for new connections and requests. */
     fun updateLimits(limits: LimitsConfig) {
         val connectors = proxyConnectors()
+        quietLimit = limits.clientIdleTimeout.inWholeMilliseconds
         connectors.forEach { connector ->
             connector.idleTimeout = limits.clientIdleTimeout.inWholeMilliseconds
             connector.getConnectionFactory(HttpConnectionFactory::class.java)?.httpConfiguration?.requestHeaderSize = limits.maxRequestHeaderBytes
@@ -295,6 +323,14 @@ class ProxyServer(
     /** Addresses the per address limit does not apply to, from `trustedProxies`. */
     fun updateTrustedProxies(trusted: List<Cidr>) {
         gate.trusted = trusted
+    }
+
+    /** Sets the time after which a stalled HTTP/2 stream is cut ([STALLED_STREAM_TIMEOUT]), for new connections, for tests. */
+    internal fun stalledStreamTimeoutForTests(timeout: Duration) {
+        stallPeriod = timeout.inWholeMilliseconds
+        proxyConnectors().forEach { connector ->
+            connector.connectionFactories.filterIsInstance<AbstractHTTP2ServerConnectionFactory>().forEach { it.streamIdleTimeout = stallPeriod }
+        }
     }
 
     /** Turns the loopback exemption of the per address limit off, for tests. */
@@ -422,15 +458,41 @@ internal class NeutralErrorHandler : ErrorHandler() {
  * that fails the request with 500. It is asked only once the response has started (a body that stalls is cut as
  * before), until then the timeout is ignored and Jetty waits another idle period. A connection without a request, a
  * visitor that stops sending its headers or body and one that stops reading are still cut by Jetty as before.
+ *
+ * HTTP/2 streams time out after [STALLED_STREAM_TIMEOUT] already, so a write the visitor does not take is cut early
+ * (Jetty fails a pending write without asking the listeners). A stream that is only quiet reaches the listeners after
+ * every such period ([stallPeriod] milliseconds). It is passed on only once it has been quiet for [quietLimit]
+ * milliseconds in a row, as long as on HTTP/1.1.
  */
-internal class WaitWithoutIdleTimeout(handler: Handler) : Handler.Wrapper(handler) {
+internal class WaitWithoutIdleTimeout(handler: Handler, private val quietLimit: () -> Long, private val stallPeriod: () -> Long) : Handler.Wrapper(handler) {
     override fun handle(request: Request, response: Response, callback: Callback): Boolean =
-        super.handle(OnlyAfterCommit(request, response), response, callback)
+        super.handle(OnlyAfterCommit(request, response, quietLimit, stallPeriod), response, callback)
 
     /** Passes idle timeout listeners on with the condition that the [response] has started. */
-    private class OnlyAfterCommit(request: Request, private val response: Response) : Request.Wrapper(request) {
+    private class OnlyAfterCommit(
+        request: Request,
+        private val response: Response,
+        private val quietLimit: () -> Long,
+        private val stallPeriod: () -> Long,
+    ) : Request.Wrapper(request) {
+        private val http2 = request.connectionMetaData.httpVersion == org.eclipse.jetty.http.HttpVersion.HTTP_2
+        private var quietSince = 0L
+        private var lastTimeout = 0L
+
         override fun addIdleTimeoutListener(onIdleTimeout: Predicate<TimeoutException>) {
-            super.addIdleTimeoutListener { timeout -> response.isCommitted && onIdleTimeout.test(timeout) }
+            super.addIdleTimeoutListener { timeout -> response.isCommitted && quietLongEnough() && onIdleTimeout.test(timeout) }
+        }
+
+        /** Always on HTTP/1.1, whose idle period is the limit itself. On HTTP/2 once the timeouts came in a row for [quietLimit]. */
+        @Synchronized
+        private fun quietLongEnough(): Boolean {
+            if (http2.not()) return true
+            val now = System.nanoTime() / 1_000_000
+            val period = stallPeriod()
+            // A gap longer than one period means the stream was active in between, the quiet time starts again
+            if (lastTimeout == 0L || now - lastTimeout > 2 * period) quietSince = now - period
+            lastTimeout = now
+            return now - quietSince >= quietLimit()
         }
     }
 }

@@ -127,6 +127,10 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   the handshake, so parallel handshakes cannot get past the limit.
 - The relay waits until each frame is written, a side that stops reading slows the other down instead of filling
   the memory.
+- A response a visitor does not read holds up to 1 MiB (Ktor's buffer) and a backend connection. So at most 64
+  requests per address (IPv6 per /56) are forwarded at once, one more gets 503. Loopback is exempt.
+- HTTP/2: at most 32 streams per connection. A stream whose data the visitor does not take for 30 seconds is cut. A
+  quiet stream (a backend thinking, an event stream) is not cut by this, only after `clientIdleTimeout`.
 
 ### Backends
 
