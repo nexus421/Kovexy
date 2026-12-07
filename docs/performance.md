@@ -5,14 +5,18 @@ How fast Kovexy is, where the time goes and why it keeps Ktor on the proxy path.
 
 ## In short
 
-- Kovexy runs on the JVM, Zoraxy is written in Go. Even so, from 2 cores on Kovexy handles 72 to 100 percent of
-  Zoraxy's requests per second. On 2 cores it reaches 93 percent, with many connections it is level.
-- At homelab load, tens to a few hundred requests per second, Kovexy adds about 1 ms, the same as Zoraxy.
-- At idle Kovexy needs less memory than Zoraxy, about 145 against 235 MB.
-- With two settings for glibc Kovexy gives memory back within a few minutes after a load spike. On 8 cores it goes
-  from about 1 GB to about 330 MB. Zoraxy still ends lower.
-- The weak spots are a single core, 40 to 60 percent of Zoraxy, and large downloads, 45 to 80 percent. Even the
-  slower downloads run at 2.6 GB/s, far more than any home connection carries.
+- Kovexy runs on the JVM and Zoraxy is written in Go, yet from 2 cores on the two are close: Kovexy handles 72 to 100
+  percent of Zoraxy's requests per second. On 2 cores it reaches 93 percent, with many connections it is level.
+- The JVM is not the limit. A bare Jetty proxy on the JVM handles about as many requests as Zoraxy. The gap comes
+  mostly from the comfortable layers Kovexy chose on purpose, Ktor and coroutines.
+- Kovexy handles about three times as many requests as up to 0.5.0.
+- At homelab load, tens to a few hundred requests per second, Kovexy adds about 1 ms, the same as Zoraxy. Even on a
+  single core it handles 8400 requests per second.
+- At idle Kovexy needs less memory than Zoraxy, on 1 and 2 cores about 145 against 240 MB.
+- After a load spike Kovexy gives memory back within a few minutes, with the glibc settings of the unit. On 2 cores
+  it settles at about 270 MB, Zoraxy at about 190 MB.
+- Go stays ahead on a single core and with large downloads. Even there Kovexy is far beyond what a homelab needs: 8400
+  requests per second and 2.6 GB/s.
 - Every comparison ran on one machine, Kovexy and Zoraxy in turns under the same load, proxy, backend and load on
   separate cores.
 
@@ -30,17 +34,17 @@ Kovexy's requests per second as a percentage of Zoraxy's:
 
 With 500 connections the share is higher: 60, 100, 94 and 85 percent.
 
-- One core is the only setup with a large gap. It was not profiled, the likely reasons: Go is compiled ahead of time
-  and runs its goroutines on few threads. The JVM shares the single core with its JIT compiler, which keeps
-  compiling in the background, with the threads of its garbage collector and with the many threads of Jetty and
-  Ktor. From 2 cores on that work has room beside the requests.
+- One core is the only setup with a large gap, and a rare one: a current Raspberry Pi has 4. It was not profiled,
+  the likely reasons: Go is compiled ahead of time and runs its goroutines on few threads. The JVM shares the single
+  core with its JIT compiler, which keeps compiling in the background, with the threads of its garbage collector and
+  with the many threads of Jetty and Ktor. From 2 cores on that work has room beside the requests.
 - With 8 cores the load generator may already have been the limit, Zoraxy's number is rather a lower bound.
 - The JVM needs a short warm up: right after a start, before the JIT has compiled the hot code, Kovexy handles about a
   third of these numbers.
-- Up to 0.5.0 Kovexy handled about a third of today's requests. The Ktor CIO client opened a new backend connection
-  for every request, the Jetty client keeps a pool. Profiling with Java Flight Recorder found hot spots in Kovexy's own
-  code: the central dispatch method was too large for the JIT, header names were lower cased again and again, the
-  access log built one statement per row.
+- Since 0.5.0 Kovexy handles about three times as many requests. Up to then the Ktor CIO client opened a new backend
+  connection for every request, the Jetty client keeps a pool. Profiling with Java Flight Recorder found hot spots in
+  Kovexy's own code: the central dispatch method was too large for the JIT, header names were lower cased again and
+  again, the access log built one statement per row.
 
 ## What the JVM can do
 
