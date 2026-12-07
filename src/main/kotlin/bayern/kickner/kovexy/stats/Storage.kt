@@ -154,7 +154,8 @@ private val ALL_TABLES = arrayOf(
  * Whether [file] is a sound Kovexy database to restore: SQLite opens it read-only, `PRAGMA quick_check` says `ok` and
  * every table of [ALL_TABLES] is there. All of them exist since the first release, so every backup Kovexy wrote has
  * them. SQLite's `restore from` checks nothing of that: it took text without an error and an empty file as an empty
- * database (review of 03.12.2026, R1).
+ * database (review of 03.12.2026, R1). It has no trigger and no view either, Kovexy creates none. `restore from`
+ * would make them live, a trigger could bring back a session after every logout (audit run 3, F14).
  */
 fun isRestorableDatabase(file: File): Boolean = runCatching {
     val readOnly = SQLiteConfig().apply { setReadOnly(true) }.toProperties()
@@ -164,7 +165,10 @@ fun isRestorableDatabase(file: File): Boolean = runCatching {
         val tables = connection.createStatement().use { st ->
             st.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table'").use { rows -> buildSet { while (rows.next()) add(rows.getString(1)) } }
         }
-        ALL_TABLES.all { it.tableName in tables }
+        val logic = connection.createStatement().use { st ->
+            st.executeQuery("SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')").use { if (it.next()) it.getInt(1) else 1 }
+        }
+        logic == 0 && ALL_TABLES.all { it.tableName in tables }
     }
 }.getOrDefault(false)
 

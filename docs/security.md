@@ -185,10 +185,12 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   the password hash and webhook secrets.
 - The backup ZIP holds the private keys and is not encrypted. Keep it safe.
 - **Restore:**
-  - only `kovexy.json`, `kovexy.db` and `.pem` files in certificate directories, with size limits,
+  - only `kovexy.json`, `kovexy.db` and `.pem` files in certificate directories, with size limits: 4 MiB for
+    `kovexy.json`, 256 KiB per `.pem`, 1 GiB in total,
   - config and database are checked completely before anything is replaced. The database must pass SQLite's
-    `quick_check` and hold Kovexy's tables,
-  - upload and database are streamed through files, never held in memory,
+    `quick_check`, hold Kovexy's tables and have no trigger or view,
+  - upload and database are streamed through files, never held in memory. Temporary files an interrupted restore
+    left are deleted at the next start,
   - bans are reloaded at once,
   - a restored database ends every admin login, sessions in the backup may have been ended since.
 - A stored key that does not match its certificate is not loaded, the domain gets a new certificate.

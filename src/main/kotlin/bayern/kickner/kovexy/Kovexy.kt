@@ -429,6 +429,7 @@ fun createKovexy(
 /** Creates the data directory layout: `www` with the neutral default page, `logs`, `backups`. */
 private fun prepareDataDir(dataDir: File) {
     dataDir.mkdirs()
+    bayern.kickner.kovexy.backup.deleteLeftoverTempFiles(dataDir)
     val www = File(dataDir, "www")
     if (www.exists().not()) {
         www.mkdirs()

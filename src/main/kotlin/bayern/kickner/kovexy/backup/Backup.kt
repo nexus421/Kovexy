@@ -30,8 +30,28 @@ private const val TAG = "Backup"
 /** Largest backup accepted for a restore, compressed. */
 const val MAX_BACKUP_BYTES = 512L * 1024 * 1024
 
-/** Largest sum of the unpacked entries, so a zip bomb cannot fill the disk or the heap. */
+/** Largest sum of the unpacked entries, so a zip bomb cannot fill the disk. Only the database goes to disk. */
 private const val MAX_UNPACKED_BYTES = 1024L * 1024 * 1024
+
+/**
+ * Largest unpacked `kovexy.json` and certificate file. Both are kept in memory, a shared limit of 1 GiB let a ZIP
+ * below 1 MB end the process in the 512 MiB heap before anything was checked (audit run 3, F13).
+ */
+private const val MAX_CONFIG_BYTES = 4L * 1024 * 1024
+private const val MAX_PEM_BYTES = 256L * 1024
+
+/** Prefixes of the temporary files of uploads, restores and backups in the data directory. */
+private val TEMP_FILE_PREFIXES = listOf(".upload-", ".restore-", ".backup-")
+
+/**
+ * Deletes temporary files an interrupted upload, restore or backup left in [dataDir], called at start before
+ * anything else uses the directory.
+ */
+fun deleteLeftoverTempFiles(dataDir: File) {
+    dataDir.listFiles { f -> f.isFile && TEMP_FILE_PREFIXES.any { f.name.startsWith(it) } }?.forEach { file ->
+        if (file.delete()) staticLog(KLogger.Level.INFO, TAG) { "Deleted the leftover temporary file ${file.name}" }
+    }
+}
 
 /** Most entries in a backup. */
 private const val MAX_ENTRIES = 10_000
@@ -149,12 +169,20 @@ private fun readEntries(zipFile: File, database: File): Map<String, ByteArray> {
             require(name == CONFIG_FILE_NAME || name == DATABASE_FILE_NAME || certEntry.matches(name)) { "Unexpected file in the backup: $name" }
             require(++count <= MAX_ENTRIES) { "Too many files in the backup" }
             val out = if (name == DATABASE_FILE_NAME) database.outputStream() else ByteArrayOutputStream()
+            val limit = when {
+                name == DATABASE_FILE_NAME -> MAX_UNPACKED_BYTES
+                name == CONFIG_FILE_NAME -> MAX_CONFIG_BYTES
+                else -> MAX_PEM_BYTES
+            }
+            var size = 0L
             out.use {
                 while (true) {
                     val n = zip.read(buffer)
                     if (n < 0) break
                     total += n
+                    size += n
                     require(total <= MAX_UNPACKED_BYTES) { "The backup unpacks to more than 1 GiB" }
+                    require(size <= limit) { "$name in the backup is larger than ${limit / 1024} KiB" }
                     it.write(buffer, 0, n)
                 }
             }
