@@ -2,6 +2,7 @@ package bayern.kickner.kovexy.access
 
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
+import bayern.kickner.kovexy.config.parseIpLiteral
 import bayern.kickner.kovexy.config.writeAtomically
 import bayern.kickner.kovexy.OWNER_ONLY_FILE
 import bayern.kickner.kovexy.ensurePrivateDir
@@ -132,6 +133,9 @@ class GeoDatabase private constructor(
     companion object {
         /**
          * Reads the IPv4 and IPv6 CSV files. Lines that cannot be read are skipped, the files are sorted by range start.
+         * Only IP literals and two letter country codes count, nothing is resolved: `InetAddress.getByName` turned every
+         * row that was no IP into a DNS lookup before the proxy ports opened (audit run 3, F16). Skipped lines count
+         * towards [MAX_GEO_ROWS] too.
          */
         fun load(ipv4: File, ipv6: File): GeoDatabase {
             listOf(ipv4, ipv6).forEach { check(it.length() <= MAX_GEO_FILE_BYTES) { "${it.name} is larger than ${MAX_GEO_FILE_BYTES / 1024 / 1024} MB" } }
@@ -141,15 +145,16 @@ class GeoDatabase private constructor(
             val e4 = LongList()
             val c4 = ArrayList<String>()
             ipv4.useLines { lines ->
-                lines.forEach { line ->
-                    check(c4.size < MAX_GEO_ROWS) { "${ipv4.name} has more than $MAX_GEO_ROWS rows" }
+                lines.forEachIndexed { index, line ->
+                    check(index < MAX_GEO_ROWS) { "${ipv4.name} has more than $MAX_GEO_ROWS rows" }
                     val parts = line.split(',')
-                    if (parts.size < 3) return@forEach
-                    val start = runCatching { toV4(InetAddress.getByName(parts[0]).address) }.getOrNull() ?: return@forEach
-                    val end = runCatching { toV4(InetAddress.getByName(parts[1]).address) }.getOrNull() ?: return@forEach
-                    s4 += start
-                    e4 += end
-                    c4 += intern(parts[2].trim().uppercase())
+                    if (parts.size < 3) return@forEachIndexed
+                    val start = parseIpLiteral(parts[0].trim())?.takeIf { it.size == 4 } ?: return@forEachIndexed
+                    val end = parseIpLiteral(parts[1].trim())?.takeIf { it.size == 4 } ?: return@forEachIndexed
+                    val country = countryCode(parts[2]) ?: return@forEachIndexed
+                    s4 += toV4(start)
+                    e4 += toV4(end)
+                    c4 += intern(country)
                 }
             }
             val sh = LongList()
@@ -158,17 +163,18 @@ class GeoDatabase private constructor(
             val el = LongList()
             val c6 = ArrayList<String>()
             ipv6.useLines { lines ->
-                lines.forEach { line ->
-                    check(c6.size < MAX_GEO_ROWS) { "${ipv6.name} has more than $MAX_GEO_ROWS rows" }
+                lines.forEachIndexed { index, line ->
+                    check(index < MAX_GEO_ROWS) { "${ipv6.name} has more than $MAX_GEO_ROWS rows" }
                     val parts = line.split(',')
-                    if (parts.size < 3 || ':' !in parts[0]) return@forEach
-                    val start = runCatching { InetAddress.getByName(parts[0]).address }.getOrNull()?.takeIf { it.size == 16 } ?: return@forEach
-                    val end = runCatching { InetAddress.getByName(parts[1]).address }.getOrNull()?.takeIf { it.size == 16 } ?: return@forEach
+                    if (parts.size < 3 || ':' !in parts[0]) return@forEachIndexed
+                    val start = parseIpLiteral(parts[0].trim())?.takeIf { it.size == 16 } ?: return@forEachIndexed
+                    val end = parseIpLiteral(parts[1].trim())?.takeIf { it.size == 16 } ?: return@forEachIndexed
+                    val country = countryCode(parts[2]) ?: return@forEachIndexed
                     sh += toLong(start, 0)
                     sl += toLong(start, 8)
                     eh += toLong(end, 0)
                     el += toLong(end, 8)
-                    c6 += intern(parts[2].trim().uppercase())
+                    c6 += intern(country)
                 }
             }
             return GeoDatabase(
@@ -176,6 +182,9 @@ class GeoDatabase private constructor(
                 sh.toArray(), sl.toArray(), eh.toArray(), el.toArray(), c6.toTypedArray(),
             )
         }
+
+        /** [text] as upper case ISO country code, `null` unless it is two letters. */
+        private fun countryCode(text: String): String? = text.trim().uppercase().takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }
 
         private fun toV4(bytes: ByteArray): Long =
             ((bytes[0].toLong() and 0xFF) shl 24) or ((bytes[1].toLong() and 0xFF) shl 16) or ((bytes[2].toLong() and 0xFF) shl 8) or (bytes[3].toLong() and 0xFF)
@@ -319,33 +328,43 @@ class Geo(
         lastCheck = now
         ensurePrivateDir(dir)
         var changed = false
+        // Downloaded files with their checksum, they replace the stored ones only once both loaded (audit run 3, F16)
+        val downloads = mutableMapOf<String, Pair<File, String>>()
         val result = runCatching {
-            GEO_FILES.forEach { name ->
-                val remoteSum = remoteChecksum(name)
-                val local = File(dir, name)
-                val localSum = File(dir, "$name.sha256").takeIf { it.isFile }?.readText()?.trim()
-                if (local.isFile && localSum == remoteSum) return@forEach
-                val temp = File(dir, ".$name.download")
-                try {
+            try {
+                GEO_FILES.forEach { name ->
+                    val remoteSum = remoteChecksum(name)
+                    val local = File(dir, name)
+                    val localSum = File(dir, "$name.sha256").takeIf { it.isFile }?.readText()?.trim()
+                    if (local.isFile && localSum == remoteSum) return@forEach
+                    val temp = File(dir, ".$name.download")
+                    downloads[name] = temp to remoteSum
                     val status = fetch("$GEO_DOWNLOAD_BASE/latest/$name", temp)
                     check(status == 200) { "Download of $name answered $status" }
                     val actual = fileSha256(temp)
                     check(actual == remoteSum) { "Checksum of $name does not match the published one" }
                     setPermissions(temp.toPath(), OWNER_ONLY_FILE)
-                    Files.move(temp.toPath(), local.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                    writeAtomically(File(dir, "$name.sha256"), remoteSum)
-                    changed = true
-                } finally {
-                    temp.delete()
                 }
+                if (downloads.isNotEmpty()) {
+                    val (v4, v6) = GEO_FILES.map { downloads[it]?.first ?: File(dir, it) }
+                    val candidate = runCatching { GeoDatabase.load(v4, v6) }.getOrElse { error("The new country data does not load: ${it.message}") }
+                    downloads.forEach { (name, download) ->
+                        Files.move(download.first.toPath(), File(dir, name).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                        writeAtomically(File(dir, "$name.sha256"), download.second)
+                    }
+                    database = candidate
+                    changed = true
+                }
+            } finally {
+                downloads.values.forEach { it.first.delete() }
             }
         }
         result.onSuccess {
             lastError = null
             nextCheck = now + plannedWait()
             runCatching { writeAtomically(File(dir, LAST_CHECK_FILE), now.toString()) }
-            if (changed || database == null) loadFromDisk()
-            if (changed) staticLog(KLogger.Level.INFO, TAG) { "Country data updated" }
+            if (changed.not() && database == null) loadFromDisk()
+            if (changed) staticLog(KLogger.Level.INFO, TAG) { "Country data updated: ${database?.rows} ranges" }
         }.onFailure {
             lastError = it.message ?: it.toString()
             nextCheck = now + GEO_RETRY_INTERVAL.inWholeMilliseconds

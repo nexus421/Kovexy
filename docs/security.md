@@ -217,7 +217,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   not block it, an allowed country does not let it in, only `allowIps` and `allowLocal` can. IP rules always apply.
   The status page warns while no data is loaded and a profile allows countries.
 - **Country data:** checked against the published SHA-256 sum, stored as `0600`, at most 64 MiB and 1.5 million rows
-  per file, so a broken file cannot fill the heap.
+  per file, so a broken file cannot fill the heap. Only IP addresses and two letter codes count, a host name in the
+  file is never looked up. A new download replaces the stored files only after it loaded.
 - **Exploit filter:**
   - patterns of Nginx Proxy Manager (MIT) on the raw and the decoded query and on the user agent,
   - the list of ai.robots.txt (MIT) for AI crawlers,

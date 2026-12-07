@@ -303,7 +303,8 @@ Kovexy puts no login in front of apps. Apps protect themselves or sit behind Bas
 - Kovexy downloads `user-country` (IPv4 and IPv6, about 26 MB) from https://github.com/sapics/ip-location-db to
   `<dataDir>/geo/`. It is never part of the JAR.
 - Once a week (plus up to 6 hours at random) it checks the published SHA-256 sums and downloads only on a change.
-  Every file is checked against its sum before use.
+  Every file is checked against its sum and loaded once before it replaces the stored one, a file that does not load
+  leaves the old data in use.
 - A failed check is repeated after an hour. Access, Country data, "Update now" checks at once.
 - Stored data is read before the proxy ports open, so a restart has no gap.
 - Without data (first start, failed download) every country is unknown: blocked countries block nobody, allowed
