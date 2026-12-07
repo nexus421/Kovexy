@@ -12,8 +12,11 @@ StartLimitIntervalSec=0
 DynamicUser=yes
 StateDirectory=kovexy
 WorkingDirectory=/var/lib/kovexy
-# Sized for hosts from 2 cores and 2 GB, see docs/deployment.md "Memory" for smaller ones
-ExecStart=/usr/bin/java -Xmx512m -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+ExitOnOutOfMemoryError --enable-native-access=ALL-UNNAMED -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy
+# Sized for hosts from 2 cores and 2 GB, see docs/deployment.md "Memory" for smaller ones.
+# MALLOC_ARENA_MAX caps the memory areas of glibc at about one per core (4 for a host with 4 cores),
+# TrimNativeHeapInterval hands memory glibc no longer needs back to the system every minute
+Environment=MALLOC_ARENA_MAX=4
+ExecStart=/usr/bin/java -Xmx512m -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=60000 -XX:+ExitOnOutOfMemoryError --enable-native-access=ALL-UNNAMED -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy
 # Restart after every end except systemctl stop, also after a rejected config or a port that is taken (exit 78):
 # once the cause is gone Kovexy comes back by itself. The delay grows from 2 seconds to 2 minutes in 10 steps
 Restart=always

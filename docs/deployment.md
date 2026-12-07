@@ -174,17 +174,26 @@ Kovexy only connects to:
 
 ## Memory
 
-The unit is sized for hosts from 2 cores and 2 GB: at most 512 MB of heap (`-Xmx512m`) with the G1 collector. G1
-hands memory back to the system while there is little traffic.
+The unit is sized for hosts from 2 cores and 2 GB: at most 512 MB of heap (`-Xmx512m`) with the G1 collector.
 
-`-Xmx` is a limit, not the need. The JVM fills the heap it may use, so it has to collect garbage less often. What
-Kovexy really holds is small: about 50 MB after a full collection under load. The measurements are in
-[Performance](performance.md#downloads-and-memory).
+- `-Xmx` is a limit, not the need. Under load the heap grows to about 300 MB, then G1 shrinks it within a few minutes
+  to 50 to 100 MB. What Kovexy really holds is about 50 MB.
+- Memory outside the heap, such as buffers and threads, comes from glibc, the C library of the system. glibc keeps
+  freed memory for itself and spreads it over many areas, up to 8 per core. Two settings make it give memory back:
+  - `-XX:TrimNativeHeapInterval=60000` lets Java hand the memory glibc no longer needs back to the system every
+    minute.
+  - `Environment=MALLOC_ARENA_MAX=4` caps glibc at 4 areas. Fewer areas leave fewer scattered remains behind.
+- Set `MALLOC_ARENA_MAX` to about the number of cores. Fewer areas save more memory, but on many cores threads then
+  wait for each other. The unit uses 4, for a host with 4 cores.
+- Each setting alone gives back a good part, both together almost all. On 2 cores they cost no measurable
+  throughput. Removing the two lines is harmless.
+- The measurements are in [Performance](performance.md#memory).
 
-On a small host (1 core, 1 GB) use the serial collector and a smaller heap in `ExecStart`:
+On a small host (1 core, 1 GB) use the serial collector, a smaller heap and one glibc area:
 
 ```
-/usr/bin/java -Xmx384m -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+ExitOnOutOfMemoryError --enable-native-access=ALL-UNNAMED -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy
+Environment=MALLOC_ARENA_MAX=1
+ExecStart=/usr/bin/java -Xmx384m -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=60000 -XX:+ExitOnOutOfMemoryError --enable-native-access=ALL-UNNAMED -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy
 ```
 
 If the heap ever runs full, `-XX:+ExitOnOutOfMemoryError` ends Kovexy and systemd starts it again.
