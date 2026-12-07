@@ -1,6 +1,7 @@
 package bayern.kickner.kovexy.dyndns
 
 import bayern.kickner.kovexy.ResultOf2
+import bayern.kickner.kovexy.config.DyndnsClient
 import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.sha256Hex
 import java.net.URLDecoder
@@ -59,7 +60,7 @@ class DyndnsEndpoint(
             is ResultOf2.Success -> listOf(source.value)
         }
         // 911 is the dyndns2 answer for a problem on the server side
-        val changed = when (val stored = store.report(client, addresses)) {
+        val changed = when (val stored = store.report(client.name, client.passwordHash, addresses)) {
             is ResultOf2.Failure -> return DyndnsAnswer(500, "911", "dyndns ${stored.value}")
             is ResultOf2.Success -> stored.value
         }
@@ -68,8 +69,8 @@ class DyndnsEndpoint(
         return if (changed) DyndnsAnswer(200, "good $shown", "dyndns good") else DyndnsAnswer(200, "nochg $shown", "dyndns nochg")
     }
 
-    /** The name of the client whose name and password [authorization] carries, `null` if there is none. */
-    private fun authenticate(authorization: String?): String? {
+    /** The client whose name and password [authorization] carries, `null` if there is none. */
+    private fun authenticate(authorization: String?): DyndnsClient? {
         val encoded = authorization?.takeIf { it.startsWith("Basic ", ignoreCase = true) }?.substring(6)?.trim() ?: return null
         val text = runCatching { String(Base64.getDecoder().decode(encoded), Charsets.UTF_8) }.getOrNull() ?: return null
         val name = text.substringBefore(':')
@@ -78,7 +79,7 @@ class DyndnsEndpoint(
         // Compared against a fixed value for an unknown name too, so the answer time does not tell which names exist
         val expected = client?.passwordHash ?: "0".repeat(64)
         val same = MessageDigest.isEqual(sha256Hex(password).toByteArray(), expected.toByteArray())
-        return if (client != null && same) client.name else null
+        return if (client != null && same) client else null
     }
 
     /** The decoded query, the last value of a name wins. `null` for broken percent encoding. */

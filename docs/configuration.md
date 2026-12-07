@@ -153,7 +153,8 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
   the config version, the backups or the audit log.
 - The allow list of a profile is its `allowIps` plus the addresses of all its clients. A client only ever changes its
   own addresses.
-- Stored reports count right from the start. The report of a removed client is deleted.
+- Stored reports count right from the start. The report of a removed client is deleted. A report counts only while
+  the client's `passwordHash` is the one it was made with.
 - A profile whose clients have no address at all lets nobody in by IP (fails closed).
 
 ### `fallback`

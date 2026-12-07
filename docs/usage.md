@@ -111,7 +111,8 @@ Rules:
 - Accepted: a public IPv4 address, a global IPv6 address or prefix from /48 to /128. Without a parameter the source
   address counts. Parameters: `myip` (comma separated, FRITZ!Box `<ipaddr>,<ip6lanprefix>`), `myipv4`, `ip`,
   `myipv6`, `myip6`, `ipv6`.
-- A lost password is replaced with "New password".
+- A lost password is replaced with "New password". An address reported with the old password no longer counts,
+  until the router reports with the new one the client adds no address.
 
 | Answer | HTTP | Meaning |
 |---|---|---|

@@ -174,6 +174,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   to deny) refuses new requests at once. Responses that already run, a download, server-sent events or a camera
   stream, go on until the visitor ends them. WebSockets are closed. To cut everything at once, restart Kovexy
   (`systemctl restart kovexy`).
+- A DynDNS report counts only while the client has the password it was made with, a new password drops an address a
+  leaked one reported.
 - A DynDNS client that reports a new address removes the old one from the allow lists for new requests. WebSockets
   and responses already open from the old address go on. After a router reconnect they are broken anyway.
 

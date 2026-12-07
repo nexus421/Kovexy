@@ -760,6 +760,7 @@
  "Use for DynDNS": "Für DynDNS verwenden",
  "Use it for admin areas and private services.": "Nutze es für Admin-Bereiche und private Dienste.",
  "Use this login on one device only, add a client for every further device.": "Nutze diesen Login nur auf einem Gerät, lege für jedes weitere Gerät einen eigenen Client an.",
+ "Only addresses reported with this password count. Until the router reports with it, this client adds no address to the allow lists.": "Es zählen nur Adressen, die mit diesem Passwort gemeldet wurden. Bis der Router damit meldet, trägt dieser Client keine Adresse in die Allow-Listen ein.",
  "Used by": "Genutzt von",
  "User": "Benutzer",
  "User agents": "User-Agents",

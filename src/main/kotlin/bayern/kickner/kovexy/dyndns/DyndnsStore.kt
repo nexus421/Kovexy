@@ -5,6 +5,7 @@ import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.ResultOf2
 import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.config.writeAtomically
+import bayern.kickner.kovexy.sha256Hex
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -27,9 +28,15 @@ const val DYNDNS_STATE_FILE = "dyndns-state.json"
  * @property ipv4 The IPv4 address as `address/32`, `null` if none was reported.
  * @property ipv6 The IPv6 host or prefix as `address/prefix`, `null` if none was reported.
  * @property updated Unix milliseconds of the last report.
+ * @property credential [credentialTag] of the password the report was made with. A report counts only while it
+ *   matches the client's password, so a new password drops what an old (maybe leaked) one reported (audit run 3,
+ *   F10). Reports from before 07.12.2026 have none and count no more.
  */
 @Serializable
-data class ClientReport(val ipv4: String? = null, val ipv6: String? = null, val updated: Long = 0)
+data class ClientReport(val ipv4: String? = null, val ipv6: String? = null, val updated: Long = 0, val credential: String = "")
+
+/** A short tag of a DynDNS client's [passwordHash] for [ClientReport.credential], the hash itself stays in the config. */
+fun credentialTag(passwordHash: String): String = sha256Hex("kovexy-dyndns-report:$passwordHash").take(16)
 
 @Serializable
 private data class DyndnsState(val clients: Map<String, ClientReport> = emptyMap())
@@ -66,16 +73,16 @@ class DyndnsStore(private val file: File, private val clock: () -> Long = System
      *   why the state file could not be written. Nothing changes then.
      */
     @Synchronized
-    fun report(client: String, addresses: List<ReportedAddress>): ResultOf2<Boolean, String> {
+    fun report(client: String, passwordHash: String, addresses: List<ReportedAddress>): ResultOf2<Boolean, String> {
         val before = reports[client]
-        val report = ClientReport(addresses.firstOrNull { it.isV4 }?.text, addresses.firstOrNull { it.isV4.not() }?.text, clock())
+        val report = ClientReport(addresses.firstOrNull { it.isV4 }?.text, addresses.firstOrNull { it.isV4.not() }?.text, clock(), credentialTag(passwordHash))
         val next = reports + (client to report)
         runCatching { writeAtomically(file, stateJson.encodeToString(DyndnsState(next))) }.onFailure {
             staticLog(KLogger.Level.WARN, TAG) { "The DynDNS state file could not be written, the report of $client is dropped: ${it.javaClass.simpleName}" }
             return ResultOf2.Failure("state file not written")
         }
         reports = next
-        return ResultOf2.Success(before?.ipv4 != report.ipv4 || before?.ipv6 != report.ipv6)
+        return ResultOf2.Success(before?.ipv4 != report.ipv4 || before?.ipv6 != report.ipv6 || before?.credential != report.credential)
     }
 
     /**
@@ -93,9 +100,14 @@ class DyndnsStore(private val file: File, private val clock: () -> Long = System
         }
     }
 
-    /** The addresses of every client that uses [profile] and is still in [config], as allow list entries. */
+    /**
+     * The addresses of every client that uses [profile] and is still in [config], as allow list entries. Only reports
+     * made with the client's current password count.
+     */
     fun allowIpsFor(config: KovexyConfig, profile: String): List<String> =
-        config.dyndnsClients.filter { profile in it.profiles }.flatMap { client -> reports[client.name]?.let { listOfNotNull(it.ipv4, it.ipv6) }.orEmpty() }
+        config.dyndnsClients.filter { profile in it.profiles }.flatMap { client ->
+            reports[client.name]?.takeIf { it.credential == credentialTag(client.passwordHash) }?.let { listOfNotNull(it.ipv4, it.ipv6) }.orEmpty()
+        }
 }
 
 /** Names of the DynDNS clients in this config. */

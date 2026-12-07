@@ -195,6 +195,7 @@ private suspend fun ApplicationCall.passwordPage(kovexy: Kovexy, name: String, p
         pageHeader(t("DynDNS client {0}", name)) { linkButton("/dyndns", "All clients", "ghost") }
         notice("warn", "This is the only time the password is shown. Copy it into the router now.")
         notice("warn", "Use this login on one device only, add a client for every further device.")
+        notice("warn", "Only addresses reported with this password count. Until the router reports with it, this client adds no address to the allow lists.")
         if (host == null) notice("warn", "No domain is used for DynDNS yet. Tick \"Use for DynDNS\" on a domain and use its name below.")
         card("Password") {
             copyBlock(password)

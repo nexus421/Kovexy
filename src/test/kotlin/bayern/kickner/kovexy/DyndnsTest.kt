@@ -75,7 +75,7 @@ class DyndnsTest {
             val file = File(dir, "state.json")
             val store = DyndnsStore(file)
             val config = KovexyConfig(accessProfiles = listOf(AccessProfile("p", allowIps = listOf("10.0.0.0/8")), AccessProfile("q")), dyndnsClients = listOf(client("a", "p"), client("b", "p")))
-            fun report(name: String, vararg raw: String) = (store.report(name, raw.map { ok(it) }) as ResultOf2.Success).value
+            fun report(name: String, vararg raw: String) = (store.report(name, hash, raw.map { ok(it) }) as ResultOf2.Success).value
             assertTrue(report("a", "1.2.3.4"))
             assertTrue(report("b", "1.2.3.4", "2003:d5:df4a:a5ff::1/56"))
             report("ghost", "5.6.7.8")
@@ -265,7 +265,7 @@ class DyndnsTest {
             assertEquals(listOf(bayern.kickner.kovexy.dyndns.NOBODY_ALLOW_ENTRY), profiles().getValue("land").allowIps)
             assertEquals(listOf("DE"), profiles().getValue("land").allowCountries, "the countries still let their visitors in")
             assertEquals(emptyList(), profiles().getValue("free").allowIps, "a profile without clients is not touched")
-            store.report("a", listOf(ok("8.8.8.8")))
+            store.report("a", hash, listOf(ok("8.8.8.8")))
             assertEquals(listOf("8.8.8.8/32"), profiles().getValue("only").allowIps)
         } finally {
             dir.deleteRecursively()
@@ -301,10 +301,15 @@ class DyndnsTest {
 
     @Test
     fun reportsCountRightAfterAStart(): Unit {
-        val state = """{ "clients": { "home": { "ipv4": "8.8.8.8/32", "updated": 1 } } }"""
+        val state = """{ "clients": { "home": { "ipv4": "8.8.8.8/32", "updated": 1, "credential": "${bayern.kickner.kovexy.dyndns.credentialTag(hash)}" } } }"""
         Harness(endpointConfig, prepare = { File(it, "dyndns-state.json").writeText(state) }).use { h ->
             assertEquals("8.8.8.8/32", h.kovexy.dyndns.lastReport("home")?.ipv4)
             assertTrue("8.8.8.8/32" in h.kovexy.routing.profile("p")!!.allowIps, "the stored report is on the allow list without a new update")
+        }
+        // A report from before 07.12.2026 has no credential and does not count (audit run 3, F10)
+        val old = """{ "clients": { "home": { "ipv4": "8.8.8.8/32", "updated": 1 } } }"""
+        Harness(endpointConfig, prepare = { File(it, "dyndns-state.json").writeText(old) }).use { h ->
+            assertTrue("8.8.8.8/32" !in h.kovexy.routing.profile("p")!!.allowIps)
         }
     }
 
