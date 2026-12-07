@@ -6,6 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.exposed.v1.core.LikePattern
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.sum
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.between
 import org.jetbrains.exposed.v1.core.or
@@ -19,6 +20,7 @@ import org.jetbrains.exposed.v1.core.like
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.batchUpsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.upsert
 import java.time.Instant
@@ -142,7 +144,8 @@ private fun topKeys(r: AccessRecord): List<Pair<TopKind, String>> = listOfNotNul
     TopKind.PATH to r.path,
     TopKind.USER_AGENT to r.userAgent.ifEmpty { TOP_KEY_NO_USER_AGENT },
     r.referer.takeIf { it.isNotEmpty() }?.let { TopKind.REFERER to it },
-    TopKind.METHOD to r.method,
+    // Cut like in the access log, a visitor's method is no reason for 512 characters (audit run 3, F17)
+    TopKind.METHOD to r.method.take(16),
     r.block.takeIf { it.isNotEmpty() }?.let { TopKind.BLOCK_KIND to it },
     r.reason.takeIf { it.isNotEmpty() && r.status >= 400 }?.let { TopKind.BLOCK_REASON to it },
 ).map { it.first to it.second.take(512) }
@@ -447,19 +450,23 @@ fun sumHistograms(histograms: Collection<LongArray>): LongArray {
 }
 
 /**
- * The top lists of a time range, summed over its days.
+ * The top lists of a time range, summed over its days. SQLite sums and sorts, only [limit] entries per kind reach the
+ * heap. Loading every key of the range first took about 120 MB per domain for a year of full lists (audit run 3,
+ * F17). Kinds without entries are missing from the map.
  *
  * @param from First day, inclusive.
  * @param domain Only this domain, `null` for all.
  * @param limit Entries per kind.
  */
 fun Storage.topLists(from: Long, domain: String?, limit: Int = 10): Map<TopKind, List<Pair<String, Long>>> = tx {
-    val query = StatsTopTable.selectAll().where { StatsTopTable.day greaterEq from }
-    domain?.let { s -> query.andWhere { StatsTopTable.domain eq s } }
-    query.groupBy({ TopKind.entries.firstOrNull { k -> k.name == it[StatsTopTable.kind] } }, { it[StatsTopTable.key] to it[StatsTopTable.count] })
-        .filterKeys { it != null }
-        .mapKeys { it.key!! }
-        .mapValues { (_, rows) -> rows.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }.entries.sortedByDescending { it.value }.take(limit).map { it.key to it.value } }
+    val total = StatsTopTable.count.sum()
+    TopKind.entries.associateWith { kind ->
+        val query = StatsTopTable.select(StatsTopTable.key, total)
+            .where { (StatsTopTable.day greaterEq from) and (StatsTopTable.kind eq kind.name) }
+        domain?.let { s -> query.andWhere { StatsTopTable.domain eq s } }
+        query.groupBy(StatsTopTable.key).orderBy(total to SortOrder.DESC, StatsTopTable.key to SortOrder.ASC).limit(limit)
+            .map { it[StatsTopTable.key] to (it[total] ?: 0L) }
+    }.filterValues { it.isNotEmpty() }
 }
 
 /**
