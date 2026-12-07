@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.config
 
+import bayern.kickner.kovexy.proxy.ADMIN_RELAY_HEADER
 import bayern.kickner.kovexy.proxy.REFUSED_METHODS
 import bayern.kickner.kovexy.i18n.LANGUAGES
 import bayern.kickner.kovexy.auth.MAX_HASH_MEMORY_MIB
@@ -217,6 +218,9 @@ private fun MutableList<String>.validateRoute(owner: String, route: RouteConfig,
         is Target.Deny -> if (target.status !in 200..599) add("$owner.target.status must be between 200 and 599")
     }
     route.requestHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.requestHeaders[$k]", rule) }
+    // Kovexy hands the visitor's address to its admin UI in this header, a rule would make every visitor one address
+    // for the login lockout (audit run 3, H-10)
+    if (route.requestHeaders.any { it.name.equals(ADMIN_RELAY_HEADER, ignoreCase = true) }) add("$owner.requestHeaders must not touch $ADMIN_RELAY_HEADER, Kovexy sets it itself")
     route.responseHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.responseHeaders[$k]", rule) }
 }
 

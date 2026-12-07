@@ -1,5 +1,7 @@
 package bayern.kickner.kovexy.site
 
+import bayern.kickner.klogger.KLogger
+import bayern.kickner.klogger.staticLog
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -39,13 +41,17 @@ data class StaticResult(val status: Int, val bytes: Long)
  *   listing easily shows files nobody meant to publish), otherwise 404.
  * - Only `GET` and `HEAD`, other methods get 405.
  * - `Last-Modified` and `If-Modified-Since` are supported.
+ * - A [root] that holds [dataDir] serves nothing: `.` or `/` would hand out `kovexy.json`, the database and the
+ *   private keys (audit run 3, H-1). A root inside the data directory, like the default `www`, is fine.
  *
+ * @param dataDir Kovexy's data directory.
  * @param requestPath The full request path, for the redirect and the listing heading.
  * @param relative The normalized path below the route, starting with `/`.
  * @param extraHeaders Response headers of the route, applied to every answer.
  */
 suspend fun ApplicationCall.serveStatic(
     root: File,
+    dataDir: File,
     requestPath: String,
     relative: String,
     listing: Boolean,
@@ -60,6 +66,14 @@ suspend fun ApplicationCall.serveStatic(
     }
 
     val rootPath = runCatching { root.toPath().toRealPath() }.getOrNull() ?: return notFound(extraHeaders)
+    if (runCatching { dataDir.toPath().toRealPath().startsWith(rootPath) }.getOrDefault(true)) {
+        val now = System.currentTimeMillis()
+        if (now - rootWarnedAt > 60_000) {
+            rootWarnedAt = now
+            staticLog(KLogger.Level.ERROR, "StaticFiles") { "Static root $rootPath holds the data directory, it serves nothing. Use a folder like www" }
+        }
+        return notFound(extraHeaders)
+    }
     // A path the file system cannot take (NUL and the like) is simply not there
     val target = runCatching { rootPath.resolve(relative.removePrefix("/")).normalize() }.getOrNull() ?: return notFound(extraHeaders)
     if (target.startsWith(rootPath).not() || Files.exists(target).not()) return notFound(extraHeaders)
@@ -94,6 +108,10 @@ suspend fun ApplicationCall.serveStatic(
     if (Files.isRegularFile(real).not()) return notFound(extraHeaders)
     return sendFile(real, extraHeaders)
 }
+
+/** Unix milliseconds of the last error about a root that holds the data directory. */
+@Volatile
+private var rootWarnedAt = 0L
 
 private val httpDate: DateTimeFormatter = DateTimeFormatter.RFC_1123_DATE_TIME
 

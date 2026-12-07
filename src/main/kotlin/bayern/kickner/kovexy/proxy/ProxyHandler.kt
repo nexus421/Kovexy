@@ -471,7 +471,7 @@ class ProxyHandler(
             }
 
             is Target.Static -> {
-                val result = call.serveStatic(resolveRoot(target.root), rawPath, pathBelow(route, path), target.directoryListing) { applyResponseRules(it, route) }
+                val result = call.serveStatic(resolveRoot(target.root), dataDir, rawPath, pathBelow(route, path), target.directoryListing) { applyResponseRules(it, route) }
                 trace.status = result.status
                 trace.bytesOut.set(result.bytes)
             }
@@ -535,7 +535,7 @@ class ProxyHandler(
         when (val fallback = table.config.fallback) {
             is Fallback.Static -> {
                 val root = if (fallback.root.isBlank()) File(dataDir, "www") else resolveRoot(fallback.root)
-                val result = call.serveStatic(root, rawPath, path, fallback.directoryListing) { }
+                val result = call.serveStatic(root, dataDir, rawPath, path, fallback.directoryListing) { }
                 trace.status = result.status
                 trace.bytesOut.set(result.bytes)
             }

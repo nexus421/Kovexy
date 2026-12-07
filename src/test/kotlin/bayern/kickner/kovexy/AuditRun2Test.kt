@@ -194,7 +194,7 @@ class DecisionsTest {
         val forged = listOf(
             "X-Real-IP" to "10.9.9.9", "X_Real_IP" to "10.9.9.8", "Forwarded" to "for=10.9.9.9", "True-Client-IP" to "10.9.9.9",
             "CF-Connecting-IP" to "10.9.9.9", "X-Client-IP" to "10.9.9.9", "X-Cluster-Client-IP" to "10.9.9.9",
-            "X-Forwarded-For" to "10.9.9.9", "X-Forwarded-Port" to "8443",
+            "X-Forwarded-For" to "10.9.9.9", "X-Forwarded-Port" to "8443", "X-Forwarded-Ssl" to "on",
             // Added on 04.12.2026 (review of 03.12.2026, B3), Client-IP is what PHP reads first as HTTP_CLIENT_IP
             "Client-IP" to "10.9.9.9", "Client_IP" to "10.9.9.8", "X-Originating-IP" to "10.9.9.9", "X-Remote-IP" to "10.9.9.9",
             "X-Remote-Addr" to "10.9.9.9", "Fastly-Client-IP" to "10.9.9.9", "X-Forwarded" to "for=10.9.9.9", "Forwarded-For" to "10.9.9.9",
@@ -208,13 +208,15 @@ class DecisionsTest {
         assertEquals("203.0.113.5", direct["X-Forwarded-For"], "X-Forwarded-For is always Kovexy's")
         assertEquals(listOf("X-Real-IP" to "203.0.113.5"), direct.entries.filter { it.first.replace('_', '-').equals("X-Real-IP", ignoreCase = true) }, "X-Real-IP is the visitor, no other spelling stays")
         addressHeaders.forEach { assertNull(direct[it], "$it is removed") }
-        assertEquals("8443", direct["X-Forwarded-Port"], "Headers without an address still pass")
+        assertEquals("on", direct["X-Forwarded-Ssl"], "Headers without an address still pass")
+        assertNull(direct["X-Forwarded-Port"], "The port only from a trusted proxy since 07.12.2026 (audit run 3, H-7)")
 
         val viaProxy = HeaderList(forged)
         viaProxy.setForwarded("10.0.0.1", "198.51.100.7", "https", "a.test", trusted = true)
         assertEquals("198.51.100.7", viaProxy["X-Real-IP"], "X-Real-IP is the visitor Kovexy found behind the trusted proxy")
         assertEquals("10.9.9.9", viaProxy["CF-Connecting-IP"], "A trusted proxy's own headers stay")
         assertEquals("for=10.9.9.9", viaProxy["Forwarded"])
+        assertEquals("8443", viaProxy["X-Forwarded-Port"], "A trusted proxy's port stays")
         addressHeaders.forEach { assertTrue(viaProxy[it] != null, "$it from a trusted proxy stays") }
     }
 

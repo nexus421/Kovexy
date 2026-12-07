@@ -120,7 +120,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `accessLog` | `true` | Requests go to the access log. Statistics count them anyway |
 | `dyndns` | `false` | Answers only `GET /nic/update` (dyndns2), everything else 404. No routes allowed |
 | `routes[].path` | required | Starts with `/`. A prefix path has no trailing slash |
-| `routes[].match` | `"prefix"` | `"prefix"` or `"exact"` |
+| `routes[].match` | `"prefix"` | `"prefix"` or `"exact"`. Exact matches that path only, `/status/` is another path. Use a prefix to cover both |
 | `routes[].stripPrefix` | `false` | Only for backend targets, see below |
 | `routes[].target` | required | See below |
 | `routes[].requestHeaders` | `[]` | `{ "action": "set" \| "add" \| "remove", "name": "...", "value": "..." }` |
@@ -250,7 +250,7 @@ Basic Auth. A refused visitor sees a neutral page, the reason goes to the access
 | `trapPaths.banDuration` | `"1h"` | IPv6 per /64 |
 | `rateLimit.requestsPerSecond` | required if set | Per IP and profile, one second windows, more get 429 |
 | `rateLimit.ipv6Prefix` | `64` | IPv6 counts per prefix |
-| `allowedMethods` | `[]` (all) | Others get 405. `TRACE` and `TRACK` are always refused and not allowed here |
+| `allowedMethods` | `[]` (all) | Others get 405. `TRACE` and `TRACK` are always refused and not allowed here. Checks the HTTP method only, an app that takes the method from `X-HTTP-Method-Override` or a `_method` field is not covered |
 | `basicAuth.users` | required if set | `{ "name": "...", "hash": "..." }`, bcrypt or Argon2id (at most 64 MiB). The admin UI hashes the password |
 | `basicAuth.realm` | `"Restricted"` | |
 | `basicAuth.exceptions` | `[]` | `{ "pathPrefix": "/public" }` or `{ "cidr": "192.168.1.0/24" }` |
@@ -295,8 +295,9 @@ top level `aiCrawlers` for every profile:
 - `/.kovexy/` belongs to Kovexy on every domain and never reaches a backend. The rate limit of the profile counts it
   too.
 
-Kovexy puts no login in front of apps. Apps protect themselves or sit behind Basic Auth. `X-Forwarded-User`,
-`X-Forwarded-Email` and `X-Forwarded-Preferred-Username` are removed from every request.
+Kovexy puts no login in front of apps. Apps protect themselves or sit behind Basic Auth. The user headers of forward
+auth tools (`X-Forwarded-User`, `Remote-User`, `X-Auth-Request-User` and their relatives) are removed from every
+request, see docs/security.md "Headers".
 
 ### Country data
 

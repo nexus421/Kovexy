@@ -17,7 +17,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - Restrict the client to a group at the provider. `allowedSubjects` is a second barrier, checked again in the
     password step of mode `both`.
 - **Mode `both`:** a signed cookie of 5 minutes carries the OIDC identity to the password step.
-- **Lockout:** 5 failed logins from one address (IPv6 per /64) lock it out for 15 minutes.
+- **Lockout:** 5 failed logins from one address (IPv6 per /64) lock it out for 15 minutes. Lockouts live in memory,
+  a restart ends them.
   - Every attempt counts before the password is checked, so parallel requests get no extra guesses.
   - At most two password checks run at a time. No free check within 5 seconds: 503, not counted.
   - Failed OIDC callbacks count on the same counter. `/auth/callback` is public, a locked address gets 429 there,
@@ -79,9 +80,14 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 - `X-Real-IP` is always the visitor address Kovexy uses itself. Vaultwarden, for example, reads it.
 - Removed unless a trusted proxy sent them: `Forwarded`, `True-Client-IP`, `CF-Connecting-IP`, `X-Client-IP`,
   `X-Cluster-Client-IP`, `Client-IP`, `X-Originating-IP`, `X-Remote-IP`, `X-Remote-Addr`, `Fastly-Client-IP`,
-  `X-Forwarded`, `Forwarded-For`. Many PHP apps read `Client-IP` first.
-- Always removed: `X-Forwarded-User`, `-Email`, `-Preferred-Username`. Kovexy has no login in front of apps, so an app
-  that trusts them is not fooled by a visitor.
+  `X-Forwarded`, `Forwarded-For`. Many PHP apps read `Client-IP` first. The same for `X-Forwarded-Prefix`,
+  `X-Forwarded-Port`, `X-Forwarded-Server`, `X-Original-URL` and `X-Rewrite-URL`, some apps build links or route by
+  them.
+- Always removed, the user headers of forward auth tools: `X-Forwarded-User`, `-Email`, `-Preferred-Username`,
+  `-Groups`, `Remote-User`, `-Email`, `-Groups`, `-Name`, `X-Remote-User`, `X-WEBAUTH-USER`, `X-Auth-Request-User`,
+  `-Email`, `-Groups`, `-Preferred-Username`. Kovexy has no login in front of apps, so an app that trusts them is not
+  fooled by a visitor.
+- A route header rule cannot touch `X-Kovexy-Client`, the visitor address Kovexy hands to its admin UI.
 - Removed headers are also caught in spellings with `_`, `.` or another character instead of `-`, which CGI servers
   read as the same header (`X_Real_IP`).
 - `X-Forwarded-Port`, `-Prefix` and `-Server` pass unchanged, they name no address.
@@ -154,6 +160,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 ### Static files and error pages
 
 - Static files never leave their root, also not through symbolic links.
+- A root that holds the data directory (`.` or `/`) serves nothing and logs an error, it would hand out
+  `kovexy.json`, the database and the private keys. Use a folder like `www`.
 - Hidden files and directories (`.git`, `.env`) are never served or listed, only `.well-known` is.
 - Directory listings are off by default. A listing shows only what can be opened, no link out of the root.
 - Static files and listings carry `X-Content-Type-Options: nosniff`, so a browser never takes a text file for HTML
@@ -293,7 +301,8 @@ can do one thing: add reported addresses to the allow lists of the profiles of t
   - every config change, from the admin UI with the admin's name, from the file on disk as "File on disk",
   - certificates issued and expired ones removed,
   - backup downloads and restores, password changes, lifted bans.
-- Config changes come with a line diff. Secrets show as `***`, a changed secret is only named.
+- Config changes come with a line diff. Secrets show as `***`, a changed secret is only named. Values of route
+  request headers count as secrets, they often carry a token.
 - Security events record bans, blocked requests by kind, failed Basic Auth and admin logins. Rate limit events at most
   once per address, domain and minute.
 - Both live in SQLite and are kept 60 days by default.

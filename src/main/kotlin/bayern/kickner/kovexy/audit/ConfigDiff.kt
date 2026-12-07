@@ -26,6 +26,11 @@ fun maskSecrets(config: KovexyConfig): KovexyConfig = config.copy(
         )
     },
     dyndnsClients = config.dyndnsClients.map { it.copy(passwordHash = it.passwordHash.mask()) },
+    // A request header for the backend often carries a token (`Authorization: Bearer ...`), like webhook headers
+    // (audit run 3, H-4)
+    domains = config.domains.map { domain ->
+        domain.copy(routes = domain.routes.map { route -> route.copy(requestHeaders = route.requestHeaders.map { it.copy(value = it.value.mask()) }) })
+    },
     webhooks = config.webhooks.map { hook -> hook.copy(url = maskUrl(hook.url), headers = hook.headers.mapValues { it.value.mask() }) },
 )
 
@@ -53,6 +58,15 @@ private fun secretChanges(old: KovexyConfig, new: KovexyConfig): List<String> = 
     new.dyndnsClients.forEach { client ->
         val before = old.dyndnsClients.firstOrNull { it.name == client.name }?.passwordHash
         if (before != null && before != client.passwordHash) add("password of DynDNS client ${client.name}")
+    }
+    new.domains.forEach { domain ->
+        val oldDomain = old.domains.firstOrNull { it.names.firstOrNull() == domain.names.firstOrNull() } ?: return@forEach
+        domain.routes.forEach { route ->
+            val before = oldDomain.routes.firstOrNull { it.path == route.path && it.match == route.match }?.requestHeaders.orEmpty().associate { it.name to it.value }
+            route.requestHeaders.forEach { rule ->
+                if (before[rule.name] != null && before[rule.name] != rule.value) add("request header ${rule.name} of route ${route.path} on ${domain.names.firstOrNull()}")
+            }
+        }
     }
     new.webhooks.forEach { hook ->
         val oldUrl = old.webhooks.firstOrNull { it.name == hook.name }?.url

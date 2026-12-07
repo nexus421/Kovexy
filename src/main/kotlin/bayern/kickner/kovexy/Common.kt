@@ -130,23 +130,26 @@ private fun appendSpace(out: StringBuilder, lastWasSpace: Boolean) {
 }
 
 /**
- * Makes one log message safe for a line based log: control characters become escape sequences (`\u001b`), so a
- * value from a request can never forge a log line or move the cursor of a terminal. Line breaks stay, every
- * following line is indented, so a stack trace still reads as one entry. Tabs become four spaces.
+ * Makes one log message safe for a line based log: control, format and line or paragraph separator characters become
+ * escape sequences (`\u001b`), so a value from a request can never forge a log line or move the cursor of a terminal.
+ * Line breaks stay, every following line is indented, so a stack trace still reads as one entry. Tabs become four
+ * spaces. Works on code points, a format character outside the basic plane (tag characters) is one, U+2028 and U+2029
+ * passed before 07.12.2026 (audit run 3, H-20).
  */
 fun escapeLogMessage(message: String): String = buildString(message.length + 16) {
     var index = 0
     while (index < message.length) {
-        val char = message[index]
+        val cp = message.codePointAt(index)
+        val type = Character.getType(cp).toByte()
         when {
-            char == '\r' && message.getOrNull(index + 1) == '\n' -> Unit
-            char == '\n' || char == '\r' -> append("\n    ")
-            char == '\t' -> append("    ")
-            Character.getType(char) == Character.CONTROL.toInt() || Character.getType(char) == Character.FORMAT.toInt() ->
-                append("\\u").append(String.format(Locale.ROOT, "%04x", char.code))
-            else -> append(char)
+            cp == '\r'.code && message.getOrNull(index + 1) == '\n' -> Unit
+            cp == '\n'.code || cp == '\r'.code -> append("\n    ")
+            cp == '\t'.code -> append("    ")
+            type == Character.CONTROL || type == Character.FORMAT || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR ->
+                append("\\u").append(String.format(Locale.ROOT, "%04x", cp))
+            else -> appendCodePoint(cp)
         }
-        index++
+        index += Character.charCount(cp)
     }
 }
 

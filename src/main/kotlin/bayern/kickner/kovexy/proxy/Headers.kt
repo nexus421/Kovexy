@@ -151,10 +151,18 @@ val CLIENT_IP_HEADERS = listOf(
 )
 
 /**
+ * Headers a proxy in front sets about the path, port and server, some apps build links or route by them (Spring's
+ * `X-Forwarded-Prefix`, IIS's `X-Original-URL`). Like [CLIENT_IP_HEADERS] they only pass from a trusted proxy (audit
+ * run 3, H-7).
+ */
+val PROXY_PATH_HEADERS = listOf("X-Forwarded-Prefix", "X-Forwarded-Port", "X-Forwarded-Server", "X-Original-URL", "X-Rewrite-URL")
+
+/**
  * Sets the headers that name the visitor. `X-Forwarded-*` like Caddy: from a trusted proxy the incoming values stay and
  * the client address is appended to `X-Forwarded-For`, from anybody else incoming values are replaced, so a client
  * cannot fake its address or the scheme. `X-Real-IP` is always [visitor]. The [CLIENT_IP_HEADERS] stay only from a
- * trusted proxy (decided on 30.11.2026, before they passed unchanged like in Caddy). The other `X-Forwarded-*` pass.
+ * trusted proxy (decided on 30.11.2026, before they passed unchanged like in Caddy), the [PROXY_PATH_HEADERS] too. The
+ * other `X-Forwarded-*` pass.
  *
  * @param clientIp Address of the direct peer.
  * @param visitor The real visitor address ([visitorIp]), the peer itself unless that is a trusted proxy.
@@ -164,7 +172,7 @@ val CLIENT_IP_HEADERS = listOf(
  */
 fun HeaderList.setForwarded(clientIp: String, visitor: String, scheme: String, host: String, trusted: Boolean) {
     set(X_REAL_IP, visitor)
-    if (trusted.not()) CLIENT_IP_HEADERS.forEach(::remove)
+    if (trusted.not()) (CLIENT_IP_HEADERS + PROXY_PATH_HEADERS).forEach(::remove)
     if (trusted) {
         val prior = all(X_FORWARDED_FOR).joinToString(", ").ifBlank { null }
         set(X_FORWARDED_FOR, if (prior == null) clientIp else "$prior, $clientIp")
@@ -192,4 +200,9 @@ fun visitorIp(peer: String, forwardedFor: List<String>, trusted: List<Cidr>): St
  * none of them, so every one a visitor sends is forged and removed from the request, an app that trusts them behind
  * Kovexy must not be fooled.
  */
-val IDENTITY_HEADERS = listOf("X-Forwarded-User", "X-Forwarded-Email", "X-Forwarded-Preferred-Username")
+val IDENTITY_HEADERS = listOf(
+    "X-Forwarded-User", "X-Forwarded-Email", "X-Forwarded-Preferred-Username", "X-Forwarded-Groups",
+    // Authelia, Authentik and other forward auth tools, Gitea and Grafana (audit run 3, H-6)
+    "Remote-User", "Remote-Email", "Remote-Groups", "Remote-Name", "X-Remote-User", "X-WEBAUTH-USER",
+    "X-Auth-Request-User", "X-Auth-Request-Email", "X-Auth-Request-Groups", "X-Auth-Request-Preferred-Username",
+)
