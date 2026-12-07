@@ -229,6 +229,10 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - a request a browser sends for another site (`Sec-Fetch-Site`, a foreign `Origin` or `Referer`) is only refused,
     never banned. Otherwise any web page could get its visitors banned with an image pointing to `/.env`. Best
     effort: a scanner that sends such headers is refused but not banned.
+  - a request from the same site or opened from outside the browser (a link in a mail or messenger, typed in) is
+    banned. A browser sends the same headers as a scanner that drives a real browser, the two cannot be told apart.
+    So a link to a trap path that someone sends you, or a picture pointing at one on a site with user content, bans
+    your address for an hour. Keep trap paths off domains where others post content.
 - **Basic Auth** (like Caddy):
   - bcrypt with cost 14 or Argon2id, any password length. An Argon2id hash may ask for at most 64 MiB, so the hash
     checks running at once stay below the heap,
