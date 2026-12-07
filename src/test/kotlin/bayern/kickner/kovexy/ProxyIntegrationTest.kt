@@ -114,11 +114,14 @@ class ProxyIntegrationTest {
         assertEquals(listOf("/apix"), echo(https("a.test", "/apix"))["uri"])
     }
 
-    /** The raw request keeps its dot segments up to Kovexy, the backend must still never get a path above its root (B1). */
+    /**
+     * The backend never gets a path above its root (B1): a `.` segment is normalized before the prefix is cut, a `..`
+     * segment gets 400 since 07.12.2026 (audit run 3, N1).
+     */
     @Test
     fun aStrippedPathWithDotSegmentsStaysBelowTheBackendRoot(): Unit = run {
-        assertEquals(listOf("/users"), echo(https("a.test", "/api/../api/users"))["uri"])
-        assertEquals(listOf("/users"), echo(https("a.test", "/api/x/../../api/users"))["uri"])
+        assertEquals(400, https("a.test", "/api/../api/users").status)
+        assertEquals(400, https("a.test", "/api/x/../../api/users").status)
         assertEquals(listOf("/users"), echo(https("a.test", "/api/./users"))["uri"])
     }
 
@@ -129,7 +132,8 @@ class ProxyIntegrationTest {
         assertEquals(403, https("a.test", "/%61dmin").status, "Encoded paths hit the same rule")
         // Jetty refuses empty path segments as ambiguous (URI compliance), so they never reach a rule
         assertEquals(400, https("a.test", "//admin").status)
-        assertEquals(403, https("a.test", "/x/../admin").status, "Dot segments hit the same rule")
+        assertEquals(403, https("a.test", "/./admin").status, "A . segment hits the same rule")
+        assertEquals(400, https("a.test", "/x/../admin").status, "A .. segment is refused")
         assertEquals(200, https("a.test", "/administrator").status, "A prefix only matches at path boundaries")
         assertEquals(410, https("a.test", "/exact").status)
         assertEquals(200, https("a.test", "/exact/more").status)

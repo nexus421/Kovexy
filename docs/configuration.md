@@ -129,8 +129,8 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `routes[].enabled` | `true` | |
 
 - Domains are reachable over HTTPS only. Port 80 answers everything except ACME challenges with `308` to HTTPS.
-- `stripPrefix`: the backend gets the raw path below the prefix. A path with `.` or `..` segments is normalized first,
-  so it never leads above the backend's root.
+- `stripPrefix`: the backend gets the raw path below the prefix. A path with `.` segments is normalized first. A
+  path with `..` gets 400 on every route (docs/security.md "Paths").
 
 `target` is one of:
 
