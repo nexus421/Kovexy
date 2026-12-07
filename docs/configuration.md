@@ -98,7 +98,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | required | Unique, targets refer to it |
-| `address` | required | `host:port`, IPv6 as `[address]:port` |
+| `address` | required | `host:port`, IPv6 as `[address]:port`. Not `0.0.0.0` or `::` |
 | `tls` | `false` | HTTPS to the backend |
 | `skipCertVerify` | `false` | Accepts any certificate, for example self-signed |
 | `healthCheck.path` | empty | Without a path only passive checks |

@@ -142,7 +142,12 @@ private fun MutableList<String>.validateAcme(acme: AcmeConfig) {
 
 private fun MutableList<String>.validateBackend(owner: String, backend: BackendConfig) {
     if (backend.name.isBlank()) add("$owner.name must not be blank")
-    if (HostPort.parse(backend.address) == null) add("$owner.address \"${backend.address}\" must be host:port, IPv6 as [address]:port")
+    val address = HostPort.parse(backend.address)
+    if (address == null) add("$owner.address \"${backend.address}\" must be host:port, IPv6 as [address]:port")
+    // A wildcard reaches whatever listens locally on that port, the admin UI too without being recognized (audit run 3, F4)
+    if (address != null && parseIpLiteral(address.host)?.let { java.net.InetAddress.getByAddress(it).isAnyLocalAddress } == true) {
+        add("$owner.address \"${backend.address}\" must not be 0.0.0.0 or ::, use 127.0.0.1 or the address of the server")
+    }
     if (backend.skipCertVerify && backend.tls.not()) add("$owner.skipCertVerify only makes sense with tls")
     val check = backend.healthCheck
     if (check.path.isNotEmpty() && check.path.startsWith("/").not()) add("$owner.healthCheck.path must start with /")

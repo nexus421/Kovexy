@@ -190,6 +190,7 @@ class Kovexy internal constructor(
         },
         geo = geo,
         adminPort = { server.adminPort },
+        adminHost = { server.adminHost },
         responseTimeout = { config.limits.backendResponseTimeout },
         clock = clock,
     )

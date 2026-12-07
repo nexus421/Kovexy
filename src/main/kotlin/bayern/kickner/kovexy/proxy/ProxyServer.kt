@@ -121,6 +121,9 @@ class ProxyServer(
     var adminPort: Int = -1
         private set
 
+    /** Address the admin UI listens on (`admin.host`), `null` before it opened. */
+    val adminHost: String? get() = admin?.first?.host
+
     init {
         val password = randomToken(18).toCharArray()
         val keyStore = KeyStore.getInstance("PKCS12").apply {

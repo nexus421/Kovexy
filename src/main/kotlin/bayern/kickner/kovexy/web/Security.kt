@@ -73,13 +73,18 @@ fun allowedOrigins(admin: AdminConfig, port: Int): Set<String> = buildSet {
  * with the per-process secret. `X-Forwarded-For` is never believed here, any local process could set it.
  */
 val ApplicationCall.adminClientIp: String
-    get() {
-        val peer = plainAddress(request.local.remoteAddress)
-        if (isLoopbackHost(peer).not()) return peer
-        val relay = request.headers[ADMIN_RELAY_HEADER] ?: return peer
-        if (relay.substringBefore(' ') != ADMIN_RELAY_SECRET) return peer
-        return relay.substringAfter(' ', "").ifEmpty { peer }
-    }
+    get() = relayedClientIp(plainAddress(request.local.remoteAddress), request.headers[ADMIN_RELAY_HEADER])
+
+/**
+ * The visitor's address for a request from [peer] with the relay header [relay]: the address in the header when the
+ * peer is loopback, the secret matches and the rest is an IP address, else [peer]. Text that is no address was taken
+ * as is before 07.12.2026 (audit run 3, F5).
+ */
+fun relayedClientIp(peer: String, relay: String?): String {
+    if (relay == null || isLoopbackHost(peer).not()) return peer
+    if (relay.substringBefore(' ') != ADMIN_RELAY_SECRET) return peer
+    return relay.substringAfter(' ', "").takeIf { parseIpLiteral(it) != null } ?: peer
+}
 
 /**
  * The address of the admin who looks at the page, as bytes, to mark it in lists. `null` when it is loopback (an SSH

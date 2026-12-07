@@ -40,6 +40,9 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - the live status stream when its session ends.
 - **Admin UI behind a domain:** that domain must not lead to another backend or serve static files. An app on the same
   origin could call the admin UI with the admin's cookie. The configuration check refuses it.
+  - The proxy tells the admin UI the real visitor's address with a per-process secret, only when the backend is the
+    admin address itself (or `localhost` for `127.0.0.1`). Behind the secret only an IP address is believed.
+  - `0.0.0.0` and `::` are refused as backend addresses, they reach the admin UI without being recognized as it.
 - **Admin address not available at start:** the proxy runs anyway, the admin UI is tried again every 30 seconds on the
   same address, never on another one.
 - **Watchdog probe port:** only on `127.0.0.1`, answers every request with `ok`, serves nothing else.

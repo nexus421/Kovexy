@@ -145,6 +145,8 @@ private class Trace(val start: Long, val clientIp: String, val method: String, v
  * @param reserved Answers `/.kovexy/` and shows captcha pages.
  * @param dyndns Answers `/nic/update` on domains with `dyndns`.
  * @param geo Country of the visitor for the statistics.
+ * @param adminPort Port the admin UI listens on, `-1` while it is not open.
+ * @param adminHost Address the admin UI listens on, `null` while it is not open, see [reachesAdmin].
  * @param responseTimeout Time a backend may take for its response headers, zero is off (`limits.backendResponseTimeout`).
  * @param clock Unix milliseconds.
  */
@@ -164,6 +166,7 @@ class ProxyHandler(
     private val dyndns: DyndnsEndpoint,
     private val geo: Geo,
     private val adminPort: () -> Int = { -1 },
+    private val adminHost: () -> String? = { null },
     private val responseTimeout: () -> kotlin.time.Duration = { kotlin.time.Duration.ZERO },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -662,7 +665,7 @@ class ProxyHandler(
         headers.remove(ADMIN_RELAY_HEADER)
         // The admin UI published through a domain learns the real visitor from Kovexy itself, never from a header a
         // visitor or a local process could set
-        if (server.address.port == adminPort() && isLoopbackHost(server.address.host)) headers.set(ADMIN_RELAY_HEADER, "$ADMIN_RELAY_SECRET $clientIp")
+        if (reachesAdmin(server.address.host, server.address.port, adminHost(), adminPort())) headers.set(ADMIN_RELAY_HEADER, "$ADMIN_RELAY_SECRET $clientIp")
         IDENTITY_HEADERS.forEach(headers::remove)
         // The captcha cookie is Kovexy's, a backend must never see a session it could replay
         headers.removeCookies(KOVEXY_COOKIES)
@@ -1023,6 +1026,28 @@ const val ADMIN_RELAY_HEADER = "X-Kovexy-Client"
 
 /** Random per process, so only Kovexy's own proxy can tell the admin UI a visitor address. */
 val ADMIN_RELAY_SECRET: String = randomToken()
+
+/**
+ * Whether a backend at [host]:[port] is Kovexy's own admin UI listening on [adminHost]:[adminPort], so it may get the
+ * visitor's address with [ADMIN_RELAY_SECRET]. Only the admin address itself, `localhost` for an admin on
+ * `127.0.0.1`, and for an admin on a wildcard address the loopback addresses of its family. Before 07.12.2026 every
+ * loopback address on the admin port got the secret, a local service on `127.0.0.2` too (audit run 3, F5).
+ *
+ * @param adminHost `null` while the admin UI is not open.
+ */
+fun reachesAdmin(host: String, port: Int, adminHost: String?, adminPort: Int): Boolean {
+    if (adminHost == null || port != adminPort) return false
+    val admin = parseIpLiteral(adminHost)
+    val backend = parseIpLiteral(host)
+    return when {
+        admin == null || backend == null ->
+            host.equals(adminHost, ignoreCase = true) || (host.equals("localhost", ignoreCase = true) && admin?.contentEquals(LOOPBACK_V4) == true)
+        InetAddress.getByAddress(admin).isAnyLocalAddress -> backend.size == admin.size && InetAddress.getByAddress(backend).isLoopbackAddress
+        else -> backend.contentEquals(admin)
+    }
+}
+
+private val LOOPBACK_V4 = byteArrayOf(127, 0, 0, 1)
 
 /** Whether [host] is a loopback address or `localhost`. */
 internal fun isLoopbackHost(host: String): Boolean =
