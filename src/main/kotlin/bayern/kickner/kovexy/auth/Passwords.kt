@@ -22,8 +22,13 @@ private const val HASH_BYTES = 32
 /** Length of the random salt in bytes. */
 private const val SALT_BYTES = 16
 
-/** Upper bounds for parameters read from the file, a manipulated hash must not exhaust the heap or hang the login. */
-private const val MAX_MEMORY_KIB = 1024 * 1024
+/**
+ * Upper bounds for parameters read from the file, a manipulated hash must not exhaust the heap or hang the login.
+ * The memory is Kovexy's own value: up to 4 Basic Auth and 2 admin checks run at once, with 64 MiB each they stay
+ * below the 512 MiB heap. Up to 07.12.2026 1 GiB was accepted and 4 checks of a 128 MiB hash ended the process
+ * (audit run 3, F3).
+ */
+private const val MAX_MEMORY_KIB = MEMORY_KIB
 private const val MAX_ITERATIONS = 20
 private const val MAX_PARALLELISM = 16
 
@@ -87,7 +92,10 @@ fun hashPassword(password: String): String {
     return "\$argon2id\$v=19\$m=$MEMORY_KIB,t=$ITERATIONS,p=$PARALLELISM\$${b64.encodeToString(salt)}\$${b64.encodeToString(hash)}"
 }
 
-/** Whether [hash] is an Argon2id hash in PHC format with parameters inside the accepted bounds. */
+/** The largest memory an Argon2id hash may ask for, in MiB, for messages. */
+const val MAX_HASH_MEMORY_MIB = MAX_MEMORY_KIB / 1024
+
+/** Whether [hash] is an Argon2id hash in PHC format with parameters inside the accepted bounds (at most [MAX_HASH_MEMORY_MIB]). */
 fun isValidPasswordHash(hash: String): Boolean = parsePhc(hash) != null
 
 /**

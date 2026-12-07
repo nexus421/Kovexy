@@ -68,7 +68,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `port` | `8000` | Port, not 80 or 443 |
 | `publicUrl` | empty | Address in the browser when reached through a domain, for example `https://proxy.example.com`. The only `Origin` accepted besides the local address |
 | `loginMode` | `"password"` | `"password"`, `"oidc"` or `"both"` (OIDC, then the password). OIDC needs `oidc` and `publicUrl`, `both` also a password |
-| `passwordHash` | empty | Argon2id hash. Empty on the first start, Kovexy then creates a password and prints it once |
+| `passwordHash` | empty | Argon2id hash (at most 64 MiB). Empty on the first start, Kovexy then creates a password and prints it once |
 | `oidc` | empty | See below |
 | `session.idleTimeout` | `"60m"` | `1m` to `6h` |
 | `session.maxAge` | `"12h"` | `idleTimeout` to `24h` |
@@ -250,7 +250,7 @@ Basic Auth. A refused visitor sees a neutral page, the reason goes to the access
 | `rateLimit.requestsPerSecond` | required if set | Per IP and profile, one second windows, more get 429 |
 | `rateLimit.ipv6Prefix` | `64` | IPv6 counts per prefix |
 | `allowedMethods` | `[]` (all) | Others get 405. `TRACE` and `TRACK` are always refused and not allowed here |
-| `basicAuth.users` | required if set | `{ "name": "...", "hash": "..." }`, bcrypt or Argon2id. The admin UI hashes the password |
+| `basicAuth.users` | required if set | `{ "name": "...", "hash": "..." }`, bcrypt or Argon2id (at most 64 MiB). The admin UI hashes the password |
 | `basicAuth.realm` | `"Restricted"` | |
 | `basicAuth.exceptions` | `[]` | `{ "pathPrefix": "/public" }` or `{ "cidr": "192.168.1.0/24" }` |
 | `captcha.sessionDuration` | `"1h"` | `1m` to `30d`, per profile and domain |

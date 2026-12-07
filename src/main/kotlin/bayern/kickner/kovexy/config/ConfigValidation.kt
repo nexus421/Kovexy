@@ -2,6 +2,7 @@ package bayern.kickner.kovexy.config
 
 import bayern.kickner.kovexy.proxy.REFUSED_METHODS
 import bayern.kickner.kovexy.i18n.LANGUAGES
+import bayern.kickner.kovexy.auth.MAX_HASH_MEMORY_MIB
 import bayern.kickner.kovexy.auth.isValidBcryptHash
 import bayern.kickner.kovexy.auth.isValidPasswordHash
 import java.net.URI
@@ -103,7 +104,7 @@ private fun MutableList<String>.validateAdmin(admin: AdminConfig) {
         if ("openid" !in oidc.scopes) add("admin.oidc.scopes must contain \"openid\"")
     }
     if (admin.passwordHash.isNotEmpty() && isValidPasswordHash(admin.passwordHash).not()) {
-        add("admin.passwordHash is no Argon2id hash, leave it empty to get a new password or run reset-password")
+        add("admin.passwordHash is no Argon2id hash with at most $MAX_HASH_MEMORY_MIB MiB, leave it empty to get a new password or run reset-password")
     }
     if (admin.session.idleTimeout < 1.minutes) add("admin.session.idleTimeout must be at least 1m")
     if (admin.session.idleTimeout > MAX_SESSION_IDLE) add("admin.session.idleTimeout must be at most ${MAX_SESSION_IDLE.inWholeHours}h")
@@ -277,7 +278,7 @@ private fun MutableList<String>.validateProfile(owner: String, profile: AccessPr
         if (auth.users.isEmpty()) add("$where.basicAuth needs at least one user")
         auth.users.forEach { user ->
             if (user.name.isBlank() || ':' in user.name) add("$where.basicAuth user name \"${user.name}\" must not be blank or contain a colon")
-            if (isValidBcryptHash(user.hash).not() && isValidPasswordHash(user.hash).not()) add("$where.basicAuth user \"${user.name}\" needs a bcrypt or Argon2id hash")
+            if (isValidBcryptHash(user.hash).not() && isValidPasswordHash(user.hash).not()) add("$where.basicAuth user \"${user.name}\" needs a bcrypt hash or an Argon2id hash with at most $MAX_HASH_MEMORY_MIB MiB")
         }
         auth.users.groupBy { it.name }.filter { it.value.size > 1 }.keys.forEach { add("$where.basicAuth user \"$it\" is listed more than once") }
         if (auth.realm.isBlank() || auth.realm.any { it == '"' || it.isISOControl() }) add("$where.basicAuth.realm must not be blank or contain quotes")

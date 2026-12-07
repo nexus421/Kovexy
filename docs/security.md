@@ -219,7 +219,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
     never banned. Otherwise any web page could get its visitors banned with an image pointing to `/.env`. Best
     effort: a scanner that sends such headers is refused but not banned.
 - **Basic Auth** (like Caddy):
-  - bcrypt with cost 14 or Argon2id, any password length,
+  - bcrypt with cost 14 or Argon2id, any password length. An Argon2id hash may ask for at most 64 MiB, so the hash
+    checks running at once stay below the heap,
   - unknown users are checked against a fake hash, the answer time tells nothing,
   - a successful check is remembered for 10 minutes under a hash of user, password and stored hash, never the password,
   - 5 failures from one address lock it out of that profile for 15 minutes,
