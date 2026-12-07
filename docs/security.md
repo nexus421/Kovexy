@@ -170,6 +170,10 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   fill the memory and end Kovexy. Only add backends you trust that far.
 - A browser sends each WebSocket message as one frame. An app that sends more than 1 MiB per message from the browser
   does not work behind Kovexy.
+- A config change that withdraws access (an address removed from `allowIps`, a new Basic Auth password, a route set
+  to deny) refuses new requests at once. Responses that already run, a download, server-sent events or a camera
+  stream, go on until the visitor ends them. WebSockets are closed. To cut everything at once, restart Kovexy
+  (`systemctl restart kovexy`).
 
 ## Data on disk
 

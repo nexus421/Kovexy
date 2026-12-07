@@ -298,7 +298,7 @@ class Kovexy internal constructor(
     /**
      * Applies a new config while running: new routing table in one step, backends, admin connector, limits,
      * wanted certificates. Open WebSockets are closed after `webSocketCloseDelay`, like Caddy. Requests that already
-     * run finish with the version they started with.
+     * run finish with the version they started with, an endless stream too (decided on 07.12.2026, audit run 3, F8).
      */
     private fun apply(old: KovexyConfig?, new: KovexyConfig, source: ChangeSource, actor: Actor) {
         if (old != null) endSessionsAfterAuthChange(old.admin, new.admin, source)
