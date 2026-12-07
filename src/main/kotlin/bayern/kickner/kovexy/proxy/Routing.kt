@@ -90,15 +90,24 @@ class RoutingTable(val config: KovexyConfig) {
 }
 
 /**
- * Whether [rawPath] can be checked at all: it starts with `/`, has a valid percent encoding and no NUL. Requests with
- * another path get 400, matching them on the raw text would let them pass rules they should hit.
+ * Whether [rawPath] can be checked at all: it starts with `/`, has a valid percent encoding, no NUL and no encoded
+ * `;`, `/` or `\` (`%3B`, `%2F`, `%5C`). Requests with another path get 400, matching them on the raw text would let
+ * them pass rules they should hit.
+ *
+ * Backends read an encoded separator in two ways: some decode first and then cut at `;` or split at `/`, others keep
+ * it as part of the name. Whichever way Kovexy chose, a rule could be skipped for backends of the other kind.
+ * `/admin/..%3B/../x` was checked as `/x` while the backend served `/admin/x` (audit run 3, F1).
  */
 fun isValidPath(rawPath: String): Boolean {
     // `OPTIONS *` and other request targets that are no path would become a broken backend URL (audit run-3)
     if (rawPath.startsWith("/").not()) return false
+    if (ENCODED_SEPARATOR.containsMatchIn(rawPath)) return false
     val decoded = runCatching { decodePath(rawPath) }.getOrNull() ?: return false
     return '\u0000' !in decoded
 }
+
+/** A percent-encoded `;`, `/` or `\` in a raw path, see [isValidPath]. */
+private val ENCODED_SEPARATOR = Regex("%(3[bB]|2[fF]|5[cC])")
 
 private fun decodePath(rawPath: String): String = URLDecoder.decode(rawPath.replace("+", "%2B"), StandardCharsets.UTF_8)
 

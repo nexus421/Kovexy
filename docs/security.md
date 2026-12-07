@@ -99,6 +99,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   side.
 - Invalid encoding, NUL or a target that is no path (`OPTIONS *`) gets 400. Jetty refuses ambiguous paths such as
   `//admin` with 400.
+- An encoded `;`, `/` or `\` (`%3B`, `%2F`, `%5C`) gets 400. Backends read them in different ways (part of the name
+  or a separator), so a rule could be skipped whichever way Kovexy read them.
 - With `stripPrefix` the backend never gets a path above its root and never decodes twice.
 - Paths under `/.kovexy/` are recognized on the cleaned path, `/%2Ekovexy/` never reaches a backend either.
 
