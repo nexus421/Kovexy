@@ -225,6 +225,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 - **Trap paths:**
   - ban the address (IPv6 per /64) for all domains,
   - bans are checked before anything else, live in SQLite and survive a restart,
+  - at most 10000 bans at once. Above that a trap path only refuses until bans expire. A start loads only active
+    bans, the security page shows the newest 200 and the total,
   - they expire on their own or are lifted under Security,
   - a request a browser sends for another site (`Sec-Fetch-Site`, a foreign `Origin` or `Referer`) is only refused,
     never banned. Otherwise any web page could get its visitors banned with an image pointing to `/.env`. Best

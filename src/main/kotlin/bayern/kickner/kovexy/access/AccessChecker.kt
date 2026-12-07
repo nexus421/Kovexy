@@ -305,7 +305,10 @@ class AccessChecker(
             if (request.foreignInitiated) return deny(403, BlockKind.TRAP, "trap path $trap, not banned (sent for another site)", SecurityEventType.ACCESS_DENIED, request)
             // An address on the allow list of the profile is never banned (decided on 20.11.2026), the request is still refused
             if (profile.allowsIp(request.address)) return deny(403, BlockKind.TRAP, "trap path $trap, not banned (on the allow list)", SecurityEventType.ACCESS_DENIED, request)
-            bans.ban(request.address, traps.banDuration, "trap path $trap", request.domain)
+            // A full ban list only refuses, so a flood of addresses cannot grow it without end (audit run 3, F12)
+            if (bans.ban(request.address, traps.banDuration, "trap path $trap", request.domain).not()) {
+                return deny(403, BlockKind.TRAP, "trap path $trap, not banned (ban list full)", SecurityEventType.ACCESS_DENIED, request)
+            }
             return AccessResult.Deny(403, "trap path $trap", BlockKind.TRAP)
         }
 

@@ -462,6 +462,7 @@
  "No server errors.": "Keine Serverfehler.",
  "No webhooks yet. With KNot you get these events as mail.": "Noch keine Webhooks. Mit KNot bekommst du diese Ereignisse als Mail.",
  "Nobody is banned.": "Niemand ist gesperrt.",
+ "The newest {0} of {1} bans.": "Die neuesten {0} von {1} Sperren.",
  "None selected": "Nichts ausgewählt",
  "None.": "Keine.",
  "Not changed": "Nicht geändert",

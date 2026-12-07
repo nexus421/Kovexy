@@ -8,6 +8,8 @@ import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
+import bayern.kickner.kovexy.stats.BanTable
+import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -172,6 +174,25 @@ class AdminWebTest {
         assertEquals(302, post("/certificates/acme", form("version" to harness.store.current.version, "email" to "admin@example.com"), cookie).status)
         assertEquals(own, harness.kovexy.config.acme.directory, "Saving the form keeps the own CA")
         assertEquals("admin@example.com", harness.kovexy.config.acme.email)
+    }
+
+    /** The security page shows the newest 200 bans and the total, all of them could fill the heap (audit run 3, F12). */
+    @Test
+    fun securityPageShowsAtMost200Bans(): Unit = run {
+        val now = System.currentTimeMillis()
+        harness.kovexy.storage.tx {
+            BanTable.batchInsert(0 until 250) { i ->
+                this[BanTable.key] = "10.2.${i / 256}.${i % 256}"
+                this[BanTable.reason] = "trap"
+                this[BanTable.domain] = "a.test"
+                this[BanTable.createdAt] = now
+                this[BanTable.expiresAt] = now + 3_600_000
+            }
+        }
+        harness.kovexy.bans.reload()
+        val page = get("/security", login()).text
+        assertEquals(200, "/security/lift".toRegex().findAll(page).count())
+        assertTrue("The newest 200 of 250 bans." in page, "the total is shown")
     }
 
     @Test

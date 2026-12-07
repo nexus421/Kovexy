@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -24,6 +25,13 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 
 private const val TAG = "Bans"
+
+/**
+ * Active bans at most. Every new address (IPv6 per /64) is one, and a /48 alone holds 65536 of them. Above it a trap
+ * path is only refused, so memory, the database queue, the start and the security page stay bounded (audit run 3,
+ * F12 and N2).
+ */
+const val MAX_BANS = 10_000
 
 /**
  * An active ban.
@@ -42,6 +50,7 @@ data class Ban(val key: String, val reason: String, val domain: String, val crea
  * expire.
  *
  * @param clock Unix milliseconds.
+ * @param maxBans Upper bound of active bans, [MAX_BANS] except in tests.
  * @param onBan Called with the ban key of every new ban, to end what the address already has open.
  */
 class BanStore(
@@ -49,9 +58,17 @@ class BanStore(
     private val events: EventSink,
     private val security: SecurityEvents,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val maxBans: Int = MAX_BANS,
     private val onBan: (String) -> Unit = {},
 ) {
     private val active = ConcurrentHashMap<String, Ban>()
+
+    /** Number of active bans, expired ones not yet removed included. */
+    val count: Int get() = active.size
+
+    /** Unix milliseconds of the last warning about a full ban list. */
+    @Volatile
+    private var fullWarnedAt = 0L
 
     /** Database writes, one after the other in their order, so the proxy path never waits for SQLite. */
     private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -60,10 +77,15 @@ class BanStore(
         reload()
     }
 
-    /** Loads the bans from the database, at start and after a restored backup. */
+    /**
+     * Loads the bans from the database, at start and after a restored backup. Expired rows are deleted first, then at
+     * most [maxBans] of the newest are loaded, so a flood of stored bans cannot stop the start.
+     */
     fun reload() {
+        val now = clock()
         val stored = storage.tx {
-            BanTable.selectAll().associate { row ->
+            BanTable.deleteWhere { expiresAt less now }
+            BanTable.selectAll().orderBy(BanTable.createdAt, SortOrder.DESC).limit(maxBans).associate { row ->
                 row[BanTable.key] to Ban(row[BanTable.key], row[BanTable.reason], row[BanTable.domain], row[BanTable.createdAt], row[BanTable.expiresAt])
             }
         }
@@ -82,10 +104,24 @@ class BanStore(
         return ban
     }
 
-    /** Bans [address] for [duration], or extends an existing ban. */
-    fun ban(address: InetAddress, duration: Duration, reason: String, domain: String) {
+    /**
+     * Bans [address] for [duration], or extends an existing ban.
+     *
+     * @return `false` when the list holds [maxBans] already and [address] is not on it, nothing is banned then.
+     */
+    fun ban(address: InetAddress, duration: Duration, reason: String, domain: String): Boolean {
         val now = clock()
         val key = addressKey(address)
+        if (active.containsKey(key).not() && active.size >= maxBans) {
+            active.values.filter { it.expiresAt <= now }.forEach(::expire)
+            if (active.size >= maxBans) {
+                if (now - fullWarnedAt > 60_000) {
+                    fullWarnedAt = now
+                    staticLog(KLogger.Level.WARN, TAG) { "The ban list is full ($maxBans), trap paths only refuse until bans expire" }
+                }
+                return false
+            }
+        }
         val ban = Ban(key, reason.take(300), domain.take(253), now, now + duration.inWholeMilliseconds)
         val isNew = active.put(key, ban) == null
         writes.launch {
@@ -101,11 +137,12 @@ class BanStore(
                 }
             }.onFailure { staticLog(KLogger.Level.ERROR, TAG) { "Cannot store the ban of $key: ${it.message}" } }
         }
-        if (isNew.not()) return
+        if (isNew.not()) return true
         onBan(key)
         staticLog(KLogger.Level.WARN, TAG) { "Banned $key until ${formatTimestamp(ban.expiresAt)}: $reason" }
         security.record(SecurityEventType.IP_BANNED, key, domain, reason)
         events.emit(Event(WebhookEvent.IP_BANNED, "IP $key banned", "$key was banned until ${formatTimestamp(ban.expiresAt)}: $reason", domain, now, item = key))
+        return true
     }
 
     /** Lifts the ban of [key] before it expires. @return whether there was one. */
@@ -116,11 +153,11 @@ class BanStore(
         return true
     }
 
-    /** Every active ban, newest first. */
-    fun list(): List<Ban> {
+    /** The [limit] newest active bans, newest first. */
+    fun list(limit: Int = Int.MAX_VALUE): List<Ban> {
         val now = clock()
         active.values.filter { it.expiresAt <= now }.forEach(::expire)
-        return active.values.sortedByDescending { it.createdAt }
+        return active.values.sortedByDescending { it.createdAt }.take(limit)
     }
 
     /** Removes expired bans, called regularly. */

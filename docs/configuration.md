@@ -245,7 +245,7 @@ Basic Auth. A refused visitor sees a neutral page, the reason goes to the access
 | `exploitFilter.commonExploits` | `false` | Patterns of Nginx Proxy Manager against query and user agent |
 | `exploitFilter.aiBots` | `false` | AI crawlers by user agent, see below |
 | `exploitFilter.response` | `"forbidden"` | `"forbidden"` (403), `"notFound"` (404), `"badRequest"` (400), `"drop"` (empty 204, connection closed) |
-| `trapPaths.enabled` | `false` | Bans whoever calls a trap path, for all domains |
+| `trapPaths.enabled` | `false` | Bans whoever calls a trap path, for all domains. At most 10000 bans at once, above that a trap path only refuses |
 | `trapPaths.paths` | 15 typical scanner targets | Path prefixes |
 | `trapPaths.banDuration` | `"1h"` | IPv6 per /64 |
 | `rateLimit.requestsPerSecond` | required if set | Per IP and profile, one second windows, more get 429 |

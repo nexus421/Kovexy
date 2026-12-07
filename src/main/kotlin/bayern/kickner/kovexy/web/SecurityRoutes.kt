@@ -23,17 +23,22 @@ import kotlinx.html.th
 import kotlinx.html.thead
 import kotlinx.html.tr
 
+/** Bans shown on the security page, the newest. Many more would make one page view fill the heap (audit run 3, F12). */
+private const val SHOWN_BANS = 200
+
 /** Active bans and security events, and the audit log. */
 fun Route.securityRoutes(kovexy: Kovexy) {
     get("/security") {
         val type = SecurityEventType.entries.firstOrNull { it.name == call.request.queryParameters["type"] }
-        val bans = kovexy.bans.list()
+        val bans = kovexy.bans.list(SHOWN_BANS)
+        val total = kovexy.bans.count
         val events = kovexy.security.latest(type)
         call.page("Security", call.session, Nav.SECURITY) {
             pageHeader("Security", t("Bans from trap paths and everything the access profiles refused. Kept {0}.", kovexy.config.retention.securityEvents))
             card("Active bans") {
                 if (bans.isEmpty()) p("muted") { +t("Nobody is banned.") }
-                else div("table-wrap") {
+                else if (total > bans.size) p("muted") { +t("The newest {0} of {1} bans.", bans.size, total) }
+                if (bans.isNotEmpty()) div("table-wrap") {
                     table("stack-mobile") {
                         thead { tr { th { +t("Address") }; th { +t("Reason") }; th { +t("Domain") }; th { +t("Until") }; th { } } }
                         tbody {
