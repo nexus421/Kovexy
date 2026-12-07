@@ -103,7 +103,7 @@ private val HELP: Map<String, HelpText> = mapOf(
         "10000.",
     ),
     "maxConnectionsPerAddress" to HelpText(
-        "The most open connections from one address (IPv6 per /64). 0 is unlimited. Loopback and trusted proxies are not limited.",
+        "The most open connections from one address (IPv6 per /56). 0 is unlimited. Loopback and trusted proxies are not limited.",
         "Stops one client from using all connections. Many users behind one shared address, like an office, share this limit.",
         "256.",
     ),

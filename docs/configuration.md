@@ -188,7 +188,7 @@ Delivery is tried three times, with 1 and 3 seconds in between.
 | `clientIdleTimeout` | `"5m"` | A visitor connection without traffic is closed |
 | `maxRequestHeaderBytes` | `16384` | Larger request headers get 431 |
 | `maxConnections` | `10000` | Open connections on the proxy ports in total, `0` is unlimited |
-| `maxConnectionsPerAddress` | `256` | Per address, IPv6 per /64, `0` is unlimited. Loopback and `trustedProxies` are not limited |
+| `maxConnectionsPerAddress` | `256` | Per address, IPv6 per /56, `0` is unlimited. Loopback and `trustedProxies` are not limited |
 | `maxAcceptsPerSecond` | `0` (off) | New connections per second, shared by everybody |
 
 - Running downloads, server-sent events and WebSockets are never cut by `backendResponseTimeout`.

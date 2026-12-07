@@ -534,7 +534,7 @@ data class WebhookConfig(
  *   unlimited. Keeps a connection flood from filling the memory.
  * @property maxAcceptsPerSecond New connections per second on the proxy ports (Jetty `AcceptRateLimit`), `0` is off.
  *   Off by default, the limit is shared by everybody and would lock normal visitors out during an attack.
- * @property maxConnectionsPerAddress Open connections on the proxy ports of one address (IPv6 per /64), `0` is
+ * @property maxConnectionsPerAddress Open connections on the proxy ports of one address (IPv6 per /56), `0` is
  *   unlimited. Keeps a single host from taking all [maxConnections] (decided on 19.11.2026). Loopback and
  *   `trustedProxies` are not limited, every visitor comes from them.
  * @property backendResponseTimeout Time a backend may take for the response headers, counted after the request

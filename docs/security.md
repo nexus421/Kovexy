@@ -121,7 +121,7 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 ### Connections and WebSockets
 
 - `limits.maxConnections` closes connections above the total at once.
-- `limits.maxConnectionsPerAddress` (256, IPv6 per /64) keeps a single host from taking all connections. Loopback and
+- `limits.maxConnectionsPerAddress` (256, IPv6 per /56) keeps a single host from taking all connections. Loopback and
   `trustedProxies` are not limited per address.
 - `limits.maxAcceptsPerSecond` pauses accepting.
 - Kovexy counts open TCP connections itself, Jetty's `ConnectionLimit` miscounts TLS connections with ALPN.

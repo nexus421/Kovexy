@@ -399,9 +399,9 @@ class ConnectionGate(private val connectors: List<org.eclipse.jetty.server.Abstr
         if (perAddress > 0) {
             val peer = ((channel as? java.nio.channels.SocketChannel)?.remoteAddress as? java.net.InetSocketAddress)?.address
             if (peer != null && (exemptLoopback.not() || peer.isLoopbackAddress.not()) && trusted.none { it.contains(peer) }) {
-                val key = addressKey(peer)
+                val key = connectionKey(peer)
                 val open = connectors.sumOf { connector ->
-                    connector.connectedEndPoints.count { endPoint -> (endPoint.remoteSocketAddress as? java.net.InetSocketAddress)?.address?.let(::addressKey) == key }
+                    connector.connectedEndPoints.count { endPoint -> (endPoint.remoteSocketAddress as? java.net.InetSocketAddress)?.address?.let(::connectionKey) == key }
                 }
                 if (open >= perAddress) {
                     runCatching { channel.close() }
@@ -433,6 +433,13 @@ class ConnectionGate(private val connectors: List<org.eclipse.jetty.server.Abstr
         }
     }
 }
+
+/**
+ * The key [ConnectionGate] counts connections per: the address, IPv6 per /56 like WebSockets and forwards. A /56 is
+ * what one customer or server usually gets, per /64 its 256 networks were 256 addresses and 40 of them filled
+ * `maxConnections` (audit run 3, N5).
+ */
+internal fun connectionKey(address: java.net.InetAddress): String = addressKey(address, WEBSOCKET_IPV6_PREFIX)
 
 /**
  * Answers the errors Jetty handles itself, before Ktor sees the request (a broken request target like `/%`, a bad
