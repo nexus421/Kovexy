@@ -1,6 +1,7 @@
 package bayern.kickner.kovexy.proxy
 
 import bayern.kickner.kovexy.access.CAPTCHA_COOKIE
+import bayern.kickner.kovexy.access.GoogleCheck
 import bayern.kickner.kovexy.access.CaptchaService
 import bayern.kickner.kovexy.access.safeReturnPath
 import bayern.kickner.kovexy.audit.SecurityEventType
@@ -72,8 +73,12 @@ class ReservedPaths(
             ?: return page(call, 400, "Expired", "This page is too old. Please load the address again.", "captcha token invalid")
         val config = table.profile(profileName)?.captcha
         if (config == null || tokenDomain != domain) return page(call, 400, "Expired", "This page is too old. Please load the address again.", "captcha token for another site")
-        val valid = captcha.google.verifyLimited(config, params["g-recaptcha-response"].orEmpty(), clientIp, domain)
-            ?: return page(call, 503, "Busy", "A check from this address is still running. Please try again in a moment.", "captcha check busy")
+        val valid = when (captcha.google.verifyLimited(config, params["g-recaptcha-response"].orEmpty(), clientIp, domain)) {
+            GoogleCheck.BUSY -> return page(call, 503, "Busy", "A check from this address is still running. Please try again in a moment.", "captcha check busy")
+            GoogleCheck.TOO_MANY -> return page(call, 429, "Too many attempts", "Too many checks from this address. Please try again in a few minutes.", "captcha checks used up")
+            GoogleCheck.FAILED -> false
+            GoogleCheck.PASSED -> true
+        }
         if (valid.not()) {
             security.record(SecurityEventType.ACCESS_DENIED, clientIp, domain, "captcha failed")
             challenge(call, profileName, config, domain, returnTo, "That did not work, please try again.")

@@ -253,7 +253,10 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - the return address only takes paths on the same host, never `//host` or a URL,
   - solved captchas are random IDs in memory, valid for one profile on one domain, at most 100000, oldest go first,
   - cookie `__Host-`, `HttpOnly`, `SameSite=Lax`, `Secure`,
-  - answers are checked at Google from the server, at most 2 per address at a time,
+  - answers are checked at Google from the server, at most 2 per address at a time and 10 per address (IPv6 per
+    /56) in 10 minutes, more get 429 without a call. Each check costs one of Google's free 10000 a month. Many
+    addresses at once can still use them up, set a budget alert at Google and a captcha exception for your own
+    network,
   - Google's `hostname` must be the guarded domain and the v3 `action` must be `kovexy`, a token solved on another
     site with the same key does not count,
   - a WebSocket the captcha lets in needs an `Origin` of the same domain,

@@ -78,6 +78,18 @@ const val MAX_CAPTCHA_SESSIONS = 100_000
 /** reCAPTCHA checks one address may have running at Google at the same time. */
 const val MAX_GOOGLE_CHECKS_PER_ADDRESS = 2
 
+/**
+ * reCAPTCHA checks one address (IPv6 per /56) may cause in [GOOGLE_CHECK_WINDOW_MILLIS]. Each one costs a call with the
+ * operator's key, Google's free quota is 10000 a month. A person needs one to three (audit run 3, N3).
+ */
+const val MAX_GOOGLE_CHECKS_PER_WINDOW = 10
+
+/** The window of [MAX_GOOGLE_CHECKS_PER_WINDOW], 10 minutes. */
+const val GOOGLE_CHECK_WINDOW_MILLIS = 10L * 60 * 1000
+
+/** What [GoogleVerifier.verifyLimited] found. */
+enum class GoogleCheck { PASSED, FAILED, BUSY, TOO_MANY }
+
 /** Expired captcha entries are removed at most this often, never on every request (audit run-2). */
 private const val CAPTCHA_PURGE_MILLIS = 30_000L
 
@@ -133,28 +145,49 @@ const val CAPTCHA_ACTION = "kovexy"
  * (review of 03.12.2026, H5).
  *
  * @param endpoint Google's endpoint, tests pass a fake.
+ * @param clock Unix milliseconds.
  */
-class GoogleVerifier(private val endpoint: String = GOOGLE_SITEVERIFY) {
+class GoogleVerifier(private val endpoint: String = GOOGLE_SITEVERIFY, private val clock: () -> Long = System::currentTimeMillis) {
     private val http: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(10.seconds.toJavaDuration()).followRedirects(HttpClient.Redirect.NEVER).build() }
     private val json = Json { ignoreUnknownKeys = true }
     private val running = ConcurrentHashMap<String, Int>()
 
+    /** Start of the current window and checks in it, per address key (IPv6 per /56). */
+    private val spent = ConcurrentHashMap<String, Pair<Long, Int>>()
+
     /**
-     * [verify] with at most [MAX_GOOGLE_CHECKS_PER_ADDRESS] checks of one address (IPv6 per /64) at the same time, each
-     * costs a call with the operator's key (decided on 19.11.2026).
-     *
-     * @return `null` if the address already has that many checks running.
+     * [verify] with at most [MAX_GOOGLE_CHECKS_PER_ADDRESS] checks of one address (IPv6 per /64) at the same time
+     * (decided on 19.11.2026) and at most [MAX_GOOGLE_CHECKS_PER_WINDOW] in [GOOGLE_CHECK_WINDOW_MILLIS] (IPv6 per /56).
+     * Each check costs a call with the operator's key. A blank answer costs nothing and does not count.
      */
-    suspend fun verifyLimited(config: CaptchaConfig, token: String, remoteIp: String, domain: String): Boolean? {
-        val key = parseIpLiteral(remoteIp)?.let { addressKey(java.net.InetAddress.getByAddress(it)) } ?: remoteIp
+    suspend fun verifyLimited(config: CaptchaConfig, token: String, remoteIp: String, domain: String): GoogleCheck {
+        if (token.isBlank()) return GoogleCheck.FAILED
+        val address = parseIpLiteral(remoteIp)?.let { java.net.InetAddress.getByAddress(it) }
+        val key = address?.let { addressKey(it) } ?: remoteIp
+        if (spend(address?.let { addressKey(it, 56) } ?: remoteIp).not()) return GoogleCheck.TOO_MANY
         var taken = true
         running.compute(key) { _, count -> ((count ?: 0) + 1).let { if (it > MAX_GOOGLE_CHECKS_PER_ADDRESS) count.also { taken = false } else it } }
-        if (taken.not()) return null
+        if (taken.not()) return GoogleCheck.BUSY
         return try {
-            verify(config, token, remoteIp, domain)
+            if (verify(config, token, remoteIp, domain)) GoogleCheck.PASSED else GoogleCheck.FAILED
         } finally {
             running.compute(key) { _, count -> count?.minus(1)?.takeIf { it > 0 } }
         }
+    }
+
+    /** Counts one check of [key], `false` when its window is used up. Old windows go once the map grows. */
+    private fun spend(key: String): Boolean {
+        val now = clock()
+        if (spent.size > 10_000) spent.values.removeIf { now - it.first >= GOOGLE_CHECK_WINDOW_MILLIS }
+        var allowed = true
+        spent.compute(key) { _, window ->
+            when {
+                window == null || now - window.first >= GOOGLE_CHECK_WINDOW_MILLIS -> now to 1
+                window.second >= MAX_GOOGLE_CHECKS_PER_WINDOW -> window.also { allowed = false }
+                else -> window.first to window.second + 1
+            }
+        }
+        return allowed
     }
 
     /** Asks Google whether [token] was solved for [domain] by [remoteIp], see the class description. */

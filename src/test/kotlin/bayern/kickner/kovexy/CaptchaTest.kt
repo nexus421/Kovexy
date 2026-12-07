@@ -119,6 +119,26 @@ class GoogleCaptchaTest {
         }
     }
 
+    /**
+     * Each check costs a call with the operator's key, an address gets 10 in 10 minutes. Before 07.12.2026 one visitor
+     * could make any number of them one after the other (audit run 3, N3).
+     */
+    @Test
+    fun anAddressGetsTenChecksInTenMinutes(): Unit = runBlocking {
+        FakeGoogle().use { google ->
+            TestBackend().use { backend ->
+                Harness(config(backend.port), googleSiteverify = google.url).use { h ->
+                    val token = hidden(tlsRequest(h, "a.test", "/page").text, "token")!!
+                    repeat(10) { assertEquals(403, verify(h, "a.test", token, "bad-$it").status) }
+                    assertEquals(10, google.received.size)
+                    val refused = verify(h, "a.test", token, "good")
+                    assertEquals(429, refused.status, "the 11th check gets no call to Google")
+                    assertEquals(10, google.received.size)
+                }
+            }
+        }
+    }
+
     @Test
     fun theInvisibleCaptchaPageCarriesTheDomainKeyForTheScript(): Unit = runBlocking {
         FakeGoogle().use { google ->
