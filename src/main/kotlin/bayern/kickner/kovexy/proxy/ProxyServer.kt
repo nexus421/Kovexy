@@ -64,14 +64,14 @@ const val MIN_UPLOAD_BYTES_PER_SECOND = 512L
 
 /**
  * Streams a visitor may open at once on one HTTP/2 connection, instead of Jetty's 128. Browsers use far fewer. Each
- * stream can hold a response of up to 1 MiB that the visitor does not read (audit run 3, F2).
+ * stream can hold a response of up to 1 MiB that the visitor does not read.
  */
 const val MAX_HTTP2_STREAMS = 32
 
 /**
  * Time an HTTP/2 response may wait for a visitor who does not take its data (flow control window closed) before
  * Jetty cuts the stream. A stream that is only quiet, a backend thinking or a silent event stream, is not cut by this,
- * only after `limits.clientIdleTimeout` as before (audit run 3, F2).
+ * only after `limits.clientIdleTimeout` as before.
  */
 val STALLED_STREAM_TIMEOUT: Duration = 30.seconds
 
@@ -101,7 +101,7 @@ class ProxyServer(
 ) {
     private lateinit var jetty: Server
 
-    /** Closes HTTP/1.1 connections whose next request header does not come in time (Slowloris, review S1). */
+    /** Closes HTTP/1.1 connections whose next request header does not come in time (Slowloris). */
     val headerDeadline = HeaderDeadline()
     private val engine: EmbeddedServer<JettyApplicationEngine, JettyApplicationEngineBase.Configuration>
 
@@ -148,7 +148,7 @@ class ProxyServer(
                     override fun lifeCycleStarting(event: LifeCycle) {
                         handler?.let {
                             // A request body must arrive at MIN_UPLOAD_BYTES_PER_SECOND at least, a header in time
-                            // (Slowloris, review of 03.12.2026, S1)
+                            // (Slowloris)
                             if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(it, MIN_UPLOAD_BYTES_PER_SECOND, 0)), { quietLimit }, { stallPeriod })
                         }
                     }
@@ -160,7 +160,7 @@ class ProxyServer(
                         (it.sslContextFactory as SslContextFactory.Server).also { factory ->
                             factory.sslContext = sslContext
                             // Only AEAD suites (GCM, ChaCha20): TLS 1.2 also offered CBC, which scanners flag as
-                            // obsolete (LUCKY13). No current client needs it (review of 03.12.2026, H1). Added to
+                            // obsolete (LUCKY13). No current client needs it. Added to
                             // Jetty's own exclusions, not replacing them
                             factory.addExcludeCipherSuites(".*_CBC_.*")
                         }
@@ -169,7 +169,6 @@ class ProxyServer(
                         // Without extended CONNECT browsers open WebSockets over HTTP/1.1, which the proxy relays
                         it.isConnectProtocolEnabled = false
                         // A visitor who opens streams and never reads them holds memory and backend connections
-                        // (audit run 3, F2)
                         it.maxConcurrentStreams = MAX_HTTP2_STREAMS
                         it.streamIdleTimeout = STALLED_STREAM_TIMEOUT.inWholeMilliseconds
                     }
@@ -437,7 +436,7 @@ class ConnectionGate(private val connectors: List<org.eclipse.jetty.server.Abstr
 /**
  * The key [ConnectionGate] counts connections per: the address, IPv6 per /56 like WebSockets and forwards. A /56 is
  * what one customer or server usually gets, per /64 its 256 networks were 256 addresses and 40 of them filled
- * `maxConnections` (audit run 3, N5).
+ * `maxConnections`.
  */
 internal fun connectionKey(address: java.net.InetAddress): String = addressKey(address, WEBSOCKET_IPV6_PREFIX)
 

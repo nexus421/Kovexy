@@ -243,7 +243,7 @@ class Phase2IntegrationTest {
 
     /**
      * A visitor without a known country (no country data, an address in no list, here loopback) is not on a country
-     * allow list: refused unless the IPs or allowLocal let it in (decided on 30.11.2026, was let in before).
+     * allow list: refused unless the IPs or allowLocal let it in (decided on 30.11.2026).
      */
     @Test
     fun unknownCountryIsNotOnACountryAllowList(): Unit = runBlocking {
@@ -452,7 +452,7 @@ class Phase2IntegrationTest {
                         s.getInputStream().read() < 0
                     }
                 }.getOrDefault(true)
-                // Two idle connections of the same address fill its share (S1, decided on 19.11.2026)
+                // Two idle connections of the same address fill its share (decided on 19.11.2026)
                 Socket("127.0.0.1", h.ports.http).use { first ->
                     Socket("127.0.0.1", h.ports.http).use { second ->
                         delay(200)

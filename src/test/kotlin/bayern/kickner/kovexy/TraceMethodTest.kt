@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** TRACE and TRACK echo a request with its cookies, no service needs them: always 405 (review of 03.12.2026, H2). */
+/** TRACE and TRACK echo a request with its cookies, no service needs them: always 405. */
 class TraceMethodTest {
     @Test
     fun traceAndTrackNeverReachABackend(): Unit = runBlocking {

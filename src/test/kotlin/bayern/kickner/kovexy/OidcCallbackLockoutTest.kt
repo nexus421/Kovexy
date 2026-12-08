@@ -12,8 +12,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Failed OIDC callbacks share the lockout of the password login: before 04.12.2026 every call of `/auth/callback`
- * wrote an audit entry and a security event without any limit (review of 03.12.2026, A2).
+ * Failed OIDC callbacks share the lockout of the password login, so calls of `/auth/callback` cannot write audit
+ * entries and security events without any limit.
  */
 class OidcCallbackLockoutTest {
     // Real time: the mock provider signs its ID tokens with the real clock

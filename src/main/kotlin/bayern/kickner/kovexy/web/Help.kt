@@ -258,7 +258,7 @@ private val HELP: Map<String, HelpText> = mapOf(
     ),
     "allowIps" to HelpText(
         "IP addresses or ranges that may get in, one per line. When an allow list is filled, everybody else gets 403.",
-        "An address listed here is never banned by a trap path, and a ban does not stop it on domains that use this profile. The other checks, like the exploit filter, the rate limit, the captcha and Basic Auth, still apply.",
+        "An address listed here is never banned by a trap path, and a ban does not stop it on domains that use this profile. The other checks, like the exploit filter, the rate limit and Basic Auth, still apply.",
         "Use it for admin areas and private services.",
     ),
     "allowCountries" to HelpText(
@@ -298,7 +298,7 @@ private val HELP: Map<String, HelpText> = mapOf(
     "rateEnabled" to HelpText("Limits how many requests one address may send.", "Requests above the limit get 429."),
     "rps" to HelpText(
         "The most requests per second from one address for this profile, counted in windows of one second.",
-        "Too low a value blocks normal pages that load many files. Requests to Kovexy's own paths for the captcha count too.",
+        "Too low a value blocks normal pages that load many files.",
         "20 for normal sites.",
     ),
     "ipv6Prefix" to HelpText(
@@ -314,28 +314,6 @@ private val HELP: Map<String, HelpText> = mapOf(
     "exceptions" to HelpText(
         "Paths or networks that need no login, one per line: path /public or cidr 192.168.1.0/24.",
     ),
-    "captchaEnabled" to HelpText(
-        "Asks visitors to solve a Google reCAPTCHA first.",
-        "Visitor data goes to Google. Visitors see a check page with 403 until they pass it.",
-        "Only if bots are a real problem.",
-    ),
-    "captchaDuration" to HelpText(
-        "How long a solved captcha counts for this profile on this domain.",
-        "Then the visitor is asked again. Solved captchas live in memory, so a restart asks everybody once more.",
-        "1h.",
-    ),
-    "captchaPaths" to HelpText("Only these path prefixes ask for the captcha, one per line. Empty protects the whole domain."),
-    "captchaExceptions" to HelpText(
-        "No captcha for these, one per line: path /api or cidr 192.168.1.0/24.",
-        recommended = "Add paths that scripts and apps use.",
-    ),
-    "siteKey" to HelpText("The public key of your reCAPTCHA registration at Google."),
-    "secretKey" to HelpText(
-        "The private key of your reCAPTCHA registration.",
-        "It is stored in kovexy.json and never shown again. Leave the field empty to keep the stored one.",
-    ),
-    "recaptchaVersion" to HelpText("v2 shows a checkbox. v3 is invisible and rates every visitor with a score."),
-    "recaptchaScore" to HelpText("The lowest v3 score that passes, from 0 to 1.", recommended = "0.5, as Google suggests."),
     // Certificates
     "acme.ca" to HelpText(
         "Where the certificates come from. Let's Encrypt is free and trusted by every browser.",

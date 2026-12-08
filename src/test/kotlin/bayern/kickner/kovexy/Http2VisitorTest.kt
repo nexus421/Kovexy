@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 
 /**
  * Visitors that speak HTTP/2 with Kovexy, which browsers do on the TLS port. Kovexy forwards each stream as an HTTP/1.1
- * request to the backend. Before 06.12.2026 no test took this path, the other proxy tests speak HTTP/1.1.
+ * request to the backend. The other proxy tests speak HTTP/1.1.
  */
 class Http2VisitorTest {
     private val backend = TestBackend()

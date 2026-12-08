@@ -7,8 +7,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
 /**
- * The connection limit per address counts IPv6 per /56, what one customer or server usually gets. Before 07.12.2026 it
- * counted per /64, and 40 of the 256 /64 networks in one /56 filled the limit of all connections (audit run 3, N5).
+ * The connection limit per address counts IPv6 per /56, what one customer or server usually gets. Counted per /64, 40
+ * of the 256 /64 networks in one /56 would fill the limit of all connections.
  */
 class ConnectionKeyTest {
     private fun key(text: String) = connectionKey(InetAddress.getByName(text))

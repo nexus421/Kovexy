@@ -47,7 +47,7 @@ private val systemTrust: X509TrustManager by lazy {
 /**
  * Checks the chain against the system CAs and the server certificate against [host], the configured address of the
  * backend. Ktor's CIO client checks the name only loosely: a certificate without names of the matching kind passes,
- * and for an IP address it compares a reverse DNS name (audit run-2). Jetty's client gets no name check of its own
+ * and for an IP address it compares a reverse DNS name. Jetty's client gets no name check of its own
  * (`endpointIdentificationAlgorithm` is off), so this one decides for both. Here an IP address needs the same IP in the
  * certificate's subject alternative names, a name needs a matching DNS name. The common name is not used, like in
  * browsers.
@@ -90,7 +90,7 @@ typealias JettyHttpClient = org.eclipse.jetty.client.HttpClient
  *   for [LimitsConfig.backendKeepAlive] and uses them again, so a backend does not see one new connection per request.
  * - WebSockets and active health checks go through the Ktor client with the CIO engine ([forServer]). A WebSocket is
  *   one long connection anyway, a health check runs once a while, CIO opening a new connection each time costs nothing
- *   there. CIO has no pool without HTTP pipelining, which is why it no longer forwards plain HTTP (decided on
+ *   there. CIO has no pool without HTTP pipelining, which is why it does not forward plain HTTP (decided on
  *   04.12.2026).
  *
  * Servers with `skipCertVerify` share one client of each kind that accepts any certificate. Every other HTTPS server
@@ -184,17 +184,17 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
             maxRequestsQueuedPerDestination = POOL_CONNECTIONS
             idleTimeout = limits.backendKeepAlive.inWholeMilliseconds
             connectTimeout = limits.backendConnectTimeout.inWholeMilliseconds
-            // Unlimited by default: a backend sending endless header lines filled the heap (review of 03.12.2026)
+            // Unlimited by default: a backend sending endless header lines filled the heap
             maxResponseHeadersSize = MAX_BACKEND_RESPONSE_HEADER_BYTES
             // Jetty keeps cookies by default and sent one visitor's Set-Cookie along with every later request to the
-            // backend, also other visitors' (review of 06.12.2026, R38-1). Same as Jetty's own ProxyHandler
+            // backend, also other visitors'. Same as Jetty's own ProxyHandler
             httpCookieStore = HttpCookieStore.Empty()
             start()
             // Jetty's ProxyHandler again: only the interim answers are handled by the client, everything else reaches
             // the visitor as it is. The default authentication handlers buffered every 401 and 407 and failed above
-            // 16 KiB (review of 06.12.2026, R38-2). Jetty adds its defaults on start, so this comes after it
+            // 16 KiB. Jetty adds its defaults on start, so this comes after it
             // No decoding either: start() fills an empty decoder list, cleared before it Jetty sent Accept-Encoding: gzip
-            // with every request and unpacked gzip answers for the visitor (review of 06.12.2026, R39-1)
+            // with every request and unpacked gzip answers for the visitor
             contentDecoderFactories.clear()
             protocolHandlers.clear()
             protocolHandlers.put(ContinueProtocolHandler())
@@ -210,7 +210,7 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
         /**
          * Connections a client may open, in total and per backend address. Ktor's defaults (1000 and 100) let one
          * visitor with 100 slow requests make other domains wait for the pool, and a wait for the pool ended as connect
-         * timeout and marked the backend down (audit run-2). The proxy ports already limit connections
+         * timeout and marked the backend down. The proxy ports already limit connections
          * (`limits.maxConnections`).
          */
         private const val POOL_CONNECTIONS = 100_000

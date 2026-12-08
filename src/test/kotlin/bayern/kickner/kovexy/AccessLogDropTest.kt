@@ -27,7 +27,7 @@ import kotlin.test.assertTrue
 /**
  * The queue in front of the database ([BatchQueue], used by [AccessLog] and the security events). Every record that is
  * lost is counted (shown in the footer of the status page), and records are only lost when the queue is really full
- * or writing fails. All of these failed before the fix of 02.12.2026.
+ * or writing fails.
  */
 class AccessLogDropTest {
     private fun record(path: String) = AccessRecord(

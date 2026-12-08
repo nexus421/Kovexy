@@ -14,8 +14,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * An address counts only while the password it was reported with is the client's password. Before 07.12.2026 a new
- * password kept the address a leaked one had reported on the allow lists until the next report (audit run 3, F10).
+ * An address counts only while the password it was reported with is the client's password. A new password drops the
+ * address a leaked one reported from the allow lists at once.
  */
 class DyndnsPasswordChangeTest {
     private fun basic(password: String) = "Basic " + Base64.getEncoder().encodeToString("home:$password".toByteArray())

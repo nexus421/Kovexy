@@ -159,7 +159,7 @@ class OidcClient(
      * @param state, code, error, errorDescription Query parameters of the callback.
      * @param clientKey The visitor's address key ([bayern.kickner.kovexy.access.addressKey]). One address gets at most
      *   [MAX_PROVIDER_CALLS_PER_ADDRESS] provider calls at a time, so a single visitor cannot hold every slot that other
-     *   logins need (audit run-2). Two leave room for two people behind one router.
+     *   logins need. Two leave room for two people behind one router.
      */
     fun finishLogin(
         cookie: String?,
@@ -255,7 +255,7 @@ class OidcClient(
         check(response.statusCode() == 200) { "Token endpoint returned HTTP ${response.statusCode()}" }
 
         // The library's message quotes the whole response, access and refresh token included, and the reason goes to
-        // the log (review of 03.12.2026, A3)
+        // the log
         val body = runCatching { json.decodeFromString<TokenResponse>(response.body()) }.getOrElse { error("Token response is not valid JSON") }
         body.idToken ?: error("Token response contains no id_token")
     }

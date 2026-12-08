@@ -41,7 +41,7 @@ const val MAX_WEBSOCKET_FRAME_BYTES = 16L * 1024 * 1024
 
 /**
  * Largest WebSocket frame a visitor may send. The reader reserves the whole frame as soon as its header arrives, so
- * this bounds what a visitor can make Kovexy hold per WebSocket (audit run-2). A larger frame closes the connection.
+ * this bounds what a visitor can make Kovexy hold per WebSocket. A larger frame closes the connection.
  */
 const val MAX_VISITOR_WEBSOCKET_FRAME_BYTES = 1L * 1024 * 1024
 

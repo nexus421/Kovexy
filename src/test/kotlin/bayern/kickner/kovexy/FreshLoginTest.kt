@@ -14,8 +14,7 @@ import kotlin.test.assertTrue
 
 /**
  * Changing how to log in, the session lifetime, restoring a backup and changing the password need a login of the last
- * minutes, a taken over session alone cannot make itself permanent (security review of 30.11.2026, finding 5, and
- * review of 03.12.2026, A1).
+ * minutes, a taken over session alone cannot make itself permanent.
  */
 class FreshLoginTest {
     private val password = "test password 123"
@@ -93,7 +92,7 @@ class FreshLoginTest {
         ), cookie)
     }
 
-    /** A taken over session could set years before 03.12.2026 and stay valid, or lock every admin out. */
+    /** A taken over session must not set years and stay valid, or lock every admin out. */
     @Test
     fun theSessionLifetimeNeedsAFreshLogin(): Unit {
         val cookie = login()
@@ -127,7 +126,7 @@ class FreshLoginTest {
         assertEquals(before, harness.kovexy.config.admin.session)
     }
 
-    /** Before 03.12.2026 a lifetime of 30000 days overflowed into a negative Max-Age, the browser dropped every login. */
+    /** A lifetime of 30000 days must not overflow into a negative Max-Age, the browser would drop every login. */
     @Test
     fun theSessionCookieNeverGetsANegativeMaxAge(): Unit {
         assertEquals(24 * 3600, sessionCookie("token", kotlin.time.Duration.parse("24h")).maxAge)

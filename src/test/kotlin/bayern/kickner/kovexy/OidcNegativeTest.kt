@@ -15,9 +15,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * A login with a wrong ID token or a tampered callback never gets through. The code checked all of this before, no
- * test proved it (review of 03.12.2026, T). Since 06.12.2026 `azp` must name this client whenever it is there, and
- * `iat` is required, as OpenID Connect Core says (H7).
+ * A login with a wrong ID token or a tampered callback never gets through. `azp` must name this client whenever it is
+ * there, and `iat` is required, as OpenID Connect Core says.
  */
 class OidcNegativeTest {
     private val now = 1_800_000_000L

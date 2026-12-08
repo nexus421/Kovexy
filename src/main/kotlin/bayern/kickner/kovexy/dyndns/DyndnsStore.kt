@@ -29,11 +29,10 @@ const val DYNDNS_STATE_FILE = "dyndns-state.json"
  * @property ipv6 The IPv6 host or prefix as `address/prefix`, `null` if none was reported.
  * @property updated Unix milliseconds of the last report.
  * @property credential [credentialTag] of the password the report was made with. A report counts only while it
- *   matches the client's password, so a new password drops what an old (maybe leaked) one reported (audit run 3,
- *   F10). Reports from before 07.12.2026 have none and count no more.
+ *   matches the client's password, so a new password drops what an old (maybe leaked) one reported.
  */
 @Serializable
-data class ClientReport(val ipv4: String? = null, val ipv6: String? = null, val updated: Long = 0, val credential: String = "")
+data class ClientReport(val ipv4: String? = null, val ipv6: String? = null, val updated: Long = 0, val credential: String)
 
 /** A short tag of a DynDNS client's [passwordHash] for [ClientReport.credential], the hash itself stays in the config. */
 fun credentialTag(passwordHash: String): String = sha256Hex("kovexy-dyndns-report:$passwordHash").take(16)

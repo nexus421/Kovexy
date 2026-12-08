@@ -44,8 +44,7 @@ fun matches(route: RouteConfig, path: String): Boolean = when (route.match) {
 
 /**
  * Whether [path] is [prefix] or lies below it at a path boundary, without regard to upper and lower case. A rule for
- * `/secret` must also cover `/SECRET`, which a backend on Windows or macOS may serve as the same thing (review of
- * 03.12.2026, B2). The standard says paths differ by case, nginx follows it, Caddy matches without case for this
+ * `/secret` must also cover `/SECRET`, which a backend on Windows or macOS may serve as the same thing. The standard says paths differ by case, nginx follows it, Caddy matches without case for this
  * reason. The path itself reaches the backend unchanged.
  */
 fun pathUnder(path: String, prefix: String): Boolean {
@@ -92,15 +91,15 @@ class RoutingTable(val config: KovexyConfig) {
  *
  * Backends read an encoded separator in two ways: some decode first and then cut at `;` or split at `/`, others keep
  * it as part of the name. Whichever way Kovexy chose, a rule could be skipped for backends of the other kind.
- * `/admin/..%3B/../x` was checked as `/x` while the backend served `/admin/x` (audit run 3, F1).
+ * `/admin/..%3B/../x` was checked as `/x` while the backend served `/admin/x`.
  *
  * A `..` segment in any spelling (`..`, `%2e%2e`, `..;x`) is refused too. Kovexy resolves it for its rules but
  * forwards the raw path, so a backend that routes before resolving could see a protected prefix the rules did not
- * (audit run 3, N1). Browsers and curl resolve dot segments themselves. Dots inside a name and single `.` segments
+ *. Browsers and curl resolve dot segments themselves. Dots inside a name and single `.` segments
  * stay allowed, a `.` cannot lead out of a protected path.
  */
 fun isValidPath(rawPath: String): Boolean {
-    // `OPTIONS *` and other request targets that are no path would become a broken backend URL (audit run-3)
+    // `OPTIONS *` and other request targets that are no path would become a broken backend URL
     if (rawPath.startsWith("/").not()) return false
     if (ENCODED_SEPARATOR.containsMatchIn(rawPath)) return false
     val decoded = runCatching { decodePath(rawPath) }.getOrNull() ?: return false
@@ -150,9 +149,8 @@ fun pathBelow(route: RouteConfig, path: String): String {
  * literally and has no dot segment, so encoded characters further down stay untouched. Otherwise the normalized path,
  * encoded again, so the backend never decodes a second time what Kovexy already decoded (`%2561dmin` must not become
  * `/admin`). A raw path with `.` or `..` would lead the backend above its root once the prefix is cut, `/api/../api/x`
- * became `/../api/x` before 04.12.2026 (review of 03.12.2026, B1). Browsers resolve dot segments themselves, only
- * crafted requests carry them. Since 07.12.2026 [isValidPath] refuses `..` before this point, the check stays as a
- * second line and for single `.` segments.
+ * would become `/../api/x`. Browsers resolve dot segments themselves, only crafted requests carry them. [isValidPath]
+ * refuses `..` before this point, the check stays as a second line and for single `.` segments.
  */
 fun stripPrefix(route: RouteConfig, rawPath: String, normalizedPath: String): String {
     if (route.path == "/") return rawPath

@@ -96,9 +96,9 @@ Invariants, keep them when adding code:
 - Nothing from Zoraxy (AGPL) is copied. Third party data and patterns are listed in `NOTICE` with their license.
 - No Jetty bean is added while the server runs, connectors that already run do not pick it up. Limits live in
   `ConnectionGate`, created before the start, only its values change.
-- `/.kovexy/` on proxied domains belongs to Kovexy (`proxy/ReservedPaths.kt`) and never reaches a backend. Kovexy's
-  own captcha cookie and the `X-Forwarded-User` family from visitors are removed before forwarding. Kovexy has no
-  login in front of apps, apps protect themselves.
+- `/.kovexy/` on proxied domains belongs to Kovexy (`proxy/ReservedPaths.kt`) and never reaches a backend. The
+  `X-Forwarded-User` family from visitors is removed before forwarding. Kovexy has no login in front of apps, apps
+  protect themselves.
 - Header handling follows Caddy: `Host` unchanged, `X-Forwarded-*` replaced unless the peer is a trusted proxy,
   hop-by-hop headers removed. Unlike Caddy, `X-Real-IP` is always the visitor and the other client address headers
   (`CLIENT_IP_HEADERS`) only pass from a trusted proxy.

@@ -1,7 +1,6 @@
 package bayern.kickner.kovexy.proxy
 
 import bayern.kickner.kovexy.config.plainAddress
-import bayern.kickner.kovexy.access.CAPTCHA_COOKIE
 import bayern.kickner.kovexy.access.addressKey
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
@@ -94,7 +93,7 @@ const val STATUS_CLIENT_GONE = 499
 /**
  * Requests of one visitor address (IPv6 per /56, like WebSockets) that are forwarded to a backend at once. One more
  * gets 503. A response the visitor does not read holds up to 1 MiB, so one address holds at most about 64 MiB of the
- * heap instead of any amount (audit run 3, F2). Loopback is exempt, like from the connection limit.
+ * heap instead of any amount. Loopback is exempt, like from the connection limit.
  */
 const val MAX_FORWARDS_PER_ADDRESS = 64
 
@@ -125,7 +124,7 @@ private class Trace(val start: Long, val clientIp: String, val method: String, v
  * 2. Banned addresses (trap paths), for all domains.
  * 3. Plain HTTP to HTTPS, for every host (HTTPS or nothing). Port 80 never reaches a domain.
  * 4. The domain by domain, otherwise the fallback.
- * 4b. Kovexy's reserved paths `/.kovexy/` (captcha), never forwarded.
+ * 4b. Kovexy's reserved paths `/.kovexy/`, never forwarded. Nothing lives there today, they answer 404.
  * 5. The most specific route.
  * 6. The access profile of the route or else of the domain. It also runs when no route matches, so a trap
  *    path fires on a domain that does not serve that path.
@@ -143,7 +142,6 @@ private class Trace(val start: Long, val clientIp: String, val method: String, v
  * @param httpsPort Port of the TLS listener, for redirects.
  * @param bans Active bans.
  * @param access Runs access profiles.
- * @param reserved Answers `/.kovexy/` and shows captcha pages.
  * @param dyndns Answers `/nic/update` on domains with `dyndns`.
  * @param geo Country of the visitor for the statistics.
  * @param adminPort Port the admin UI listens on, `-1` while it is not open.
@@ -163,7 +161,6 @@ class ProxyHandler(
     private val httpsPort: () -> Int,
     private val bans: BanStore,
     private val access: AccessChecker,
-    private val reserved: ReservedPaths,
     private val dyndns: DyndnsEndpoint,
     private val geo: Geo,
     private val adminPort: () -> Int = { -1 },
@@ -237,7 +234,7 @@ class ProxyHandler(
             return
         }
 
-        // 0a. TRACE and TRACK echo a request with its cookies, no service needs them (review of 03.12.2026, H2)
+        // 0a. TRACE and TRACK echo a request with its cookies, no service needs them
         if (call.request.httpMethod.value in REFUSED_METHODS) {
             trace.reason = "method ${call.request.httpMethod.value} not allowed"
             trace.block = BlockKind.METHOD
@@ -293,10 +290,9 @@ class ProxyHandler(
         trace.logged = domain.config.accessLog
 
         // 4b. Reserved paths, on the cleaned path so `/%2Ekovexy/` cannot slip past to a backend
-        val https = call.request.local.scheme == "https"
         val path = normalizePath(rawPath)
         if (path.startsWith(RESERVED_PREFIX)) {
-            reservedPath(call, table, domain, path, address, https, trace)
+            reservedPath(call, table, domain, path, address, trace)
             return
         }
 
@@ -327,7 +323,7 @@ class ProxyHandler(
     }
 
     /** Step 4b of [dispatch]: Kovexy's reserved paths, with the rate limit of the profile that applies there. */
-    private suspend fun reservedPath(call: ApplicationCall, table: RoutingTable, domain: CompiledDomain, path: String, address: InetAddress?, https: Boolean, trace: Trace) {
+    private suspend fun reservedPath(call: ApplicationCall, table: RoutingTable, domain: CompiledDomain, path: String, address: InetAddress?, trace: Trace) {
         // The rate limit of the profile that applies to this path counts here too (decided on 18.11.2026)
         val reservedProfile = (domain.routeFor(path)?.access ?: domain.config.access)?.let { table.profile(it) }
         if (reservedProfile != null && address != null &&
@@ -338,9 +334,8 @@ class ProxyHandler(
             respondText(call, trace, neutralPage(429, "Too Many Requests", "Too many requests, please try again in a moment."), ContentType.Text.Html, HttpStatusCode.TooManyRequests)
             return
         }
-        val result = reserved.handle(call, table, trace.host, path, trace.clientIp, https)
-        trace.status = result.status
-        trace.reason = result.reason
+        trace.reason = "unknown reserved path"
+        respondText(call, trace, notFoundPage(), ContentType.Text.Html, HttpStatusCode.NotFound)
     }
 
     /** Result of [checkProfile]: whether the request may go on, and the Basic Auth user the profile let in. */
@@ -370,8 +365,6 @@ class ProxyHandler(
                 userAgent = call.request.headers[HttpHeaders.UserAgent].orEmpty(),
                 authorization = call.request.headers[HttpHeaders.Authorization],
                 exactRoute = route?.match == MatchType.EXACT && route.path == path,
-                host = trace.host,
-                captchaCookie = call.request.cookies[CAPTCHA_COOKIE],
                 isWebSocket = call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true),
                 foreignInitiated = isForeignInitiated(
                     trace.host, call.request.headers["Sec-Fetch-Site"], call.request.headers[HttpHeaders.Origin], call.request.headers[HttpHeaders.Referrer],
@@ -381,10 +374,9 @@ class ProxyHandler(
             when (val result = access.check(profile, request)) {
                 is AccessResult.Allow -> {
                     basicAuthUser = result.basicAuthUser
-                    // A foreign page must not open a WebSocket that the visitor's address, cached Basic Auth or captcha
-                    // cookie lets in (cross-site WebSocket hijacking). Browsers always send Origin with a WebSocket, other
-                    // clients carry nothing of a visitor (decided on 19.11.2026, for allow lists and Basic Auth since
-                    // 07.12.2026, audit run 3, N4)
+                    // A foreign page must not open a WebSocket that the visitor's address or cached Basic Auth lets in
+                    // (cross-site WebSocket hijacking). Browsers always send Origin with a WebSocket, other
+                    // clients carry nothing of a visitor (decided on 19.11.2026)
                     val origin = call.request.headers[HttpHeaders.Origin]
                     if (request.isWebSocket && profile.admitsByVisitor && origin != null && originHost(origin) != trace.host) {
                         route?.let { trace.route = it.path }
@@ -393,15 +385,6 @@ class ProxyHandler(
                         respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
                         return Gate.STOP
                     }
-                }
-
-                is AccessResult.CaptchaRequired -> {
-                    route?.let { trace.route = it.path }
-                    trace.reason = "captcha"
-                    trace.block = BlockKind.CAPTCHA
-                    trace.status = 403
-                    reserved.challenge(call, result.profile, result.config, trace.host, rawUri)
-                    return Gate.STOP
                 }
 
                 is AccessResult.Deny -> {
@@ -669,8 +652,6 @@ class ProxyHandler(
         // visitor or a local process could set
         if (reachesAdmin(server.address.host, server.address.port, adminHost(), adminPort())) headers.set(ADMIN_RELAY_HEADER, "$ADMIN_RELAY_SECRET $clientIp")
         IDENTITY_HEADERS.forEach(headers::remove)
-        // The captcha cookie is Kovexy's, a backend must never see a session it could replay
-        headers.removeCookies(KOVEXY_COOKIES)
         val host = headers["Host"] ?: call.request.local.serverHost.let { h ->
             val port = call.request.local.serverPort
             val default = if (call.request.local.scheme == "https") 443 else 80
@@ -790,8 +771,8 @@ class ProxyHandler(
             return
         }
         if (error.isVisitorGone()) {
-            // A request body that broke off or arrived too slowly is answered while nothing was sent yet. Before
-            // 05.12.2026 Kovexy took it for a visitor who left, and Jetty sent an empty 200 (review of 03.12.2026, B4)
+            // A request body that broke off or arrived too slowly is answered while nothing was sent yet, it is no
+            // visitor who left, Jetty would send an empty 200
             if (trace.status == 0) when (error.requestBodyFailure()) {
                 // Jetty reports a body that broke off and a visitor who reset the connection the same way: only an
                 // answer that reaches the visitor makes it a 400, otherwise the visitor is gone
@@ -1013,9 +994,6 @@ internal fun refererWithoutQuery(value: String?): String =
 /** Methods every proxy port refuses with 405, before any route: they echo a request with its cookies. */
 val REFUSED_METHODS = setOf("TRACE", "TRACK")
 
-/** Cookies Kovexy sets on proxied domains, removed before a request goes to a backend. */
-private val KOVEXY_COOKIES = setOf(CAPTCHA_COOKIE)
-
 /**
  * The error message without the request URL Ktor puts into some messages (`[url=...]`), it may carry a query string
  * that must not reach the log, a webhook or the UI.
@@ -1032,8 +1010,8 @@ val ADMIN_RELAY_SECRET: String = randomToken()
 /**
  * Whether a backend at [host]:[port] is Kovexy's own admin UI listening on [adminHost]:[adminPort], so it may get the
  * visitor's address with [ADMIN_RELAY_SECRET]. Only the admin address itself, `localhost` for an admin on
- * `127.0.0.1`, and for an admin on a wildcard address the loopback addresses of its family. Before 07.12.2026 every
- * loopback address on the admin port got the secret, a local service on `127.0.0.2` too (audit run 3, F5).
+ * `127.0.0.1`, and for an admin on a wildcard address the loopback addresses of its family. Never any loopback
+ * address on the admin port, a local service on `127.0.0.2` must not get the secret.
  *
  * @param adminHost `null` while the admin UI is not open.
  */

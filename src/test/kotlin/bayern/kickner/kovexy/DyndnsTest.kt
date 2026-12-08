@@ -306,11 +306,6 @@ class DyndnsTest {
             assertEquals("8.8.8.8/32", h.kovexy.dyndns.lastReport("home")?.ipv4)
             assertTrue("8.8.8.8/32" in h.kovexy.routing.profile("p")!!.allowIps, "the stored report is on the allow list without a new update")
         }
-        // A report from before 07.12.2026 has no credential and does not count (audit run 3, F10)
-        val old = """{ "clients": { "home": { "ipv4": "8.8.8.8/32", "updated": 1 } } }"""
-        Harness(endpointConfig, prepare = { File(it, "dyndns-state.json").writeText(old) }).use { h ->
-            assertTrue("8.8.8.8/32" !in h.kovexy.routing.profile("p")!!.allowIps)
-        }
     }
 
     @Test

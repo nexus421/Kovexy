@@ -144,7 +144,7 @@ private fun MutableList<String>.validateBackend(owner: String, backend: BackendC
     if (backend.name.isBlank()) add("$owner.name must not be blank")
     val address = HostPort.parse(backend.address)
     if (address == null) add("$owner.address \"${backend.address}\" must be host:port, IPv6 as [address]:port")
-    // A wildcard reaches whatever listens locally on that port, the admin UI too without being recognized (audit run 3, F4)
+    // A wildcard reaches whatever listens locally on that port, the admin UI too without being recognized
     if (address != null && parseIpLiteral(address.host)?.let { java.net.InetAddress.getByAddress(it).isAnyLocalAddress } == true) {
         add("$owner.address \"${backend.address}\" must not be 0.0.0.0 or ::, use 127.0.0.1 or the address of the server")
     }
@@ -214,7 +214,7 @@ private fun MutableList<String>.validateRoute(owner: String, route: RouteConfig,
     }
     route.requestHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.requestHeaders[$k]", rule) }
     // Kovexy hands the visitor's address to its admin UI in this header, a rule would make every visitor one address
-    // for the login lockout (audit run 3, H-10)
+    // for the login lockout
     if (route.requestHeaders.any { it.name.equals(ADMIN_RELAY_HEADER, ignoreCase = true) }) add("$owner.requestHeaders must not touch $ADMIN_RELAY_HEADER, Kovexy sets it itself")
     route.responseHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.responseHeaders[$k]", rule) }
 }
@@ -266,18 +266,6 @@ private fun MutableList<String>.validateProfile(owner: String, profile: AccessPr
     val traps = profile.trapPaths
     traps.paths.forEach { if (it.startsWith("/").not()) add("$where.trapPaths.paths \"$it\" must start with /") }
     if (traps.banDuration < 1.minutes) add("$where.trapPaths.banDuration must be at least 1m")
-    profile.captcha?.let { c ->
-        if (c.siteKey.isBlank() || c.secretKey.isBlank()) add("$where.captcha needs siteKey and secretKey")
-        if (c.recaptchaScore !in 0.0..1.0) add("$where.captcha.recaptchaScore must be between 0 and 1")
-        if (c.sessionDuration < 1.minutes || c.sessionDuration > 30.days) add("$where.captcha.sessionDuration must be between 1m and 30d")
-        c.protectedPaths.forEach { if (it.startsWith("/").not()) add("$where.captcha.protectedPaths \"$it\" must start with /") }
-        c.exceptions.forEach { e ->
-            if ((e.pathPrefix == null) == (e.cidr == null)) add("$where.captcha exception needs exactly one of pathPrefix and cidr")
-            e.cidr?.let { if (Cidr.parse(it) == null) add("$where.captcha exception cidr \"$it\" is no IP address or CIDR range") }
-            // An empty prefix would match every path and switch the captcha off (audit run-2)
-            e.pathPrefix?.let { if (it.startsWith("/").not()) add("$where.captcha exception pathPrefix \"$it\" must start with /") }
-        }
-    }
     profile.basicAuth?.let { auth ->
         if (auth.users.isEmpty()) add("$where.basicAuth needs at least one user")
         auth.users.forEach { user ->

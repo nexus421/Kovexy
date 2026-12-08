@@ -108,9 +108,8 @@ private val formatChar = "\\p{Cf}".toRegex()
  * @return the cleaned text, `null` if nothing is left.
  */
 fun cleanText(raw: String, max: Int): String? {
-    // One pass instead of three regex replacements, same result: control characters become a space, formatting
-    // characters disappear, runs of whitespace (regex `\s`, after the first step only spaces) become one space.
-    // Runs for every request on User-Agent and Referer (JFR profile of 04.12.2026).
+    // One pass over the code points: control characters become a space, formatting characters disappear, runs of
+    // spaces become one space. Runs for every request on User-Agent and Referer (JFR profile of 04.12.2026).
     val out = StringBuilder(minOf(raw.length, max + 16))
     var lastWasSpace = false
     var i = 0
@@ -141,7 +140,7 @@ private fun appendSpace(out: StringBuilder, lastWasSpace: Boolean) {
  * escape sequences (`\u001b`), so a value from a request can never forge a log line or move the cursor of a terminal.
  * Line breaks stay, every following line is indented, so a stack trace still reads as one entry. Tabs become four
  * spaces. Works on code points, a format character outside the basic plane (tag characters) is one, U+2028 and U+2029
- * passed before 07.12.2026 (audit run 3, H-20).
+ * are escaped too.
  */
 fun escapeLogMessage(message: String): String = buildString(message.length + 16) {
     var index = 0

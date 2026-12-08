@@ -9,7 +9,6 @@ import bayern.kickner.kovexy.auth.verifyBasicAuthHash
 import bayern.kickner.kovexy.config.AccessProfile
 import bayern.kickner.kovexy.config.BasicAuthConfig
 import bayern.kickner.kovexy.config.BasicAuthUser
-import bayern.kickner.kovexy.config.CaptchaConfig
 import bayern.kickner.kovexy.config.Cidr
 import bayern.kickner.kovexy.config.ExploitResponse
 import bayern.kickner.kovexy.sha256Hex
@@ -37,8 +36,6 @@ const val BASIC_AUTH_CACHE_MILLIS = 10L * 60 * 1000
  * @property userAgent The `User-Agent`.
  * @property authorization The `Authorization` header.
  * @property exactRoute Whether a route with `match: "exact"` serves exactly this path, then traps do not fire.
- * @property host Requested host, a solved captcha counts for one host.
- * @property captchaCookie Value of the captcha cookie.
  * @property isWebSocket Whether the request is a WebSocket upgrade, which cannot follow a redirect.
  * @property foreignInitiated Whether a browser sent the request on behalf of another site (see [isForeignInitiated]).
  *   Such a request never bans the address, any web page could otherwise get its visitors banned.
@@ -52,8 +49,6 @@ data class AccessRequest(
     val userAgent: String,
     val authorization: String?,
     val exactRoute: Boolean,
-    val host: String = "",
-    val captchaCookie: String? = null,
     val isWebSocket: Boolean = false,
     val foreignInitiated: Boolean = false,
 )
@@ -106,14 +101,6 @@ sealed interface AccessResult {
      * @property failed The visitor sent wrong credentials, which counts as blocked. A missing login does not.
      */
     data class Challenge(val realm: String, val reason: String, val failed: Boolean = false) : AccessResult
-
-    /**
-     * The captcha of the profile has to be solved first (403 with the captcha page, like Zoraxy).
-     *
-     * @property profile Name of the profile.
-     * @property config Its captcha.
-     */
-    data class CaptchaRequired(val profile: String, val config: CaptchaConfig) : AccessResult
 }
 
 /**
@@ -256,8 +243,7 @@ class BasicAuthChecker(private val clock: () -> Long = System::currentTimeMillis
  * 3. exploit filter and trap paths,
  * 4. rate limit,
  * 5. allowed methods,
- * 6. captcha,
- * 7. Basic Auth.
+ * 6. Basic Auth.
  *
  * Every refusal is a security event, the reason goes to the access log, the visitor only sees a neutral page.
  */
@@ -267,7 +253,6 @@ class AccessChecker(
     private val security: SecurityEvents,
     private val rateLimiter: RateLimiter,
     private val basicAuth: BasicAuthChecker,
-    private val captcha: CaptchaService,
     private val aiCrawlers: () -> AiCrawlersConfig = { AiCrawlersConfig() },
 ) {
     suspend fun check(profile: AccessProfile, request: AccessRequest): AccessResult {
@@ -305,7 +290,7 @@ class AccessChecker(
             if (request.foreignInitiated) return deny(403, BlockKind.TRAP, "trap path $trap, not banned (sent for another site)", SecurityEventType.ACCESS_DENIED, request)
             // An address on the allow list of the profile is never banned (decided on 20.11.2026), the request is still refused
             if (profile.allowsIp(request.address)) return deny(403, BlockKind.TRAP, "trap path $trap, not banned (on the allow list)", SecurityEventType.ACCESS_DENIED, request)
-            // A full ban list only refuses, so a flood of addresses cannot grow it without end (audit run 3, F12)
+            // A full ban list only refuses, so a flood of addresses cannot grow it without end
             if (bans.ban(request.address, traps.banDuration, "trap path $trap", request.domain).not()) {
                 return deny(403, BlockKind.TRAP, "trap path $trap, not banned (ban list full)", SecurityEventType.ACCESS_DENIED, request)
             }
@@ -320,17 +305,7 @@ class AccessChecker(
             return deny(405, BlockKind.METHOD, "method ${request.method} not allowed", SecurityEventType.METHOD_DENIED, request, allow = profile.allowedMethods.joinToString(", "))
         }
 
-        // 6. Captcha
-        val solved = profile.captcha != null && captcha.sessions.isValid(request.captchaCookie, captcha.scope(profile.name, request.host))
-        profile.captcha?.let { config ->
-            val excepted = config.exceptions.any { e ->
-                e.pathPrefix?.let { p -> p == "/" || request.path == p.trimEnd('/') || request.path.startsWith(p.trimEnd('/') + "/") } == true ||
-                    e.cidr?.let { cachedCidr(it)?.contains(request.address) } == true
-            }
-            if (solved.not() && captchaApplies(config, request.path, excepted)) return AccessResult.CaptchaRequired(profile.name, config)
-        }
-
-        // 7. Basic Auth
+        // 6. Basic Auth
         val auth = profile.basicAuth ?: return AccessResult.Allow()
         val excepted = auth.exceptions.any { e ->
             e.pathPrefix?.let { p -> p == "/" || request.path == p.trimEnd('/') || request.path.startsWith(p.trimEnd('/') + "/") } == true ||
@@ -371,11 +346,11 @@ class AccessChecker(
 private val cidrCache = ConcurrentHashMap<String, java.util.Optional<Cidr>>()
 
 /**
- * Whether this profile lets visitors in by something a browser sends along by itself: their address (an allow list),
- * cached Basic Auth credentials or the captcha cookie. A WebSocket it admits then needs an `Origin` of the same domain.
+ * Whether this profile lets visitors in by something a browser sends along by itself: their address (an allow list)
+ * or cached Basic Auth credentials. A WebSocket it admits then needs an `Origin` of the same domain.
  */
 val AccessProfile.admitsByVisitor: Boolean
-    get() = captcha != null || basicAuth != null || allowIps.isNotEmpty() || allowCountries.isNotEmpty()
+    get() = basicAuth != null || allowIps.isNotEmpty() || allowCountries.isNotEmpty()
 
 /**
  * Whether [address] is named in [AccessProfile.allowIps]. Only the IP list counts, not the countries and not

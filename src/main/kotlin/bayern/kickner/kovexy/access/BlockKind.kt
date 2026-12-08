@@ -18,7 +18,6 @@ enum class BlockKind(val label: String) {
     TRAP("Trap path"),
     RATE_LIMIT("Rate limit"),
     METHOD("Method not allowed"),
-    CAPTCHA("Captcha required"),
     BASIC_AUTH("Basic Auth failed"),
     ORIGIN("WebSocket from another origin"),
     MALFORMED("Malformed request"),

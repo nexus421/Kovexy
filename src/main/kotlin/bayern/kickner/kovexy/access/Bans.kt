@@ -28,8 +28,7 @@ private const val TAG = "Bans"
 
 /**
  * Active bans at most. Every new address (IPv6 per /64) is one, and a /48 alone holds 65536 of them. Above it a trap
- * path is only refused, so memory, the database queue, the start and the security page stay bounded (audit run 3,
- * F12 and N2).
+ * path is only refused, so memory, the database queue, the start and the security page stay bounded.
  */
 const val MAX_BANS = 10_000
 

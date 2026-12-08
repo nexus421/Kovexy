@@ -118,7 +118,7 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
             card("Requests by status", "gap-top") { chart("/statistics/chart.svg?metric=requests&$query", t("Requests per {0} by status class", t(if (range.hourly) "hour" else "day"))) }
             card("Blocked requests", "gap-top") {
                 chart("/statistics/chart.svg?metric=blocked&$query", t("Requests Kovexy blocked per {0}", t(if (range.hourly) "hour" else "day")))
-                p("muted small") { +t("Bans, block and allow lists, exploit filter, AI crawlers, trap paths, rate limits, methods, captcha, failed Basic Auth and malformed requests. The reasons are in the top list \"Blocked by\".") }
+                p("muted small") { +t("Bans, block and allow lists, exploit filter, AI crawlers, trap paths, rate limits, methods, failed Basic Auth and malformed requests. The reasons are in the top list \"Blocked by\".") }
             }
             card("Response time", "gap-top") { chart("/statistics/chart.svg?metric=duration&$query", "Mean and highest response time") }
             card("Response time percentiles", "gap-top") {

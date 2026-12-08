@@ -166,7 +166,7 @@ private fun configureLogging(logDir: File) {
     val logFile = File(logDir, "app.log")
     val base = KLogger.defaultFormat()
     KLogger.configure {
-        // Klogger starts at DEBUG, a line per anonymous request would let visitors decide the log volume (audit run 3, H-2)
+        // Klogger starts at DEBUG, a line per anonymous request would let visitors decide the log volume
         minLevel = KLogger.Level.INFO
         logToConsole()
         logToFile(logFile, maxFileSize = 5L * 1024 * 1024)

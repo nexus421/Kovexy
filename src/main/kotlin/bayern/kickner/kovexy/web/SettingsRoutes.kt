@@ -212,7 +212,7 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
             call.response.cookies.append(sessionCookie("", Duration.ZERO))
             return@post call.respondRedirect("/login?done=restored-login")
         }
-        // Like a change under Settings: another password or login mode ends every other session (audit run-3)
+        // Like a change under Settings: another password or login mode ends every other session
         val after = kovexy.config.admin
         if (after.passwordHash != before.passwordHash || after.loginMode != before.loginMode) kovexy.sessions.removeAllExcept(call.attributes[SessionTokenKey])
         call.respondRedirect("/settings?done=restored")

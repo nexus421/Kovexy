@@ -17,7 +17,7 @@ private val QUERY_PATTERNS: List<Pair<String, Regex>> = listOf(
     // Block file injections
     "file injection" to """[a-zA-Z0-9_]=http://""",
     // NPM writes these two with a repeated group, `(\.\.//?)+` and `/([a-z0-9_.]//?)+`. For "contains" one repetition
-    // decides the same, and the repeated group overflowed the stack on a long query (audit run-2)
+    // decides the same, and the repeated group overflowed the stack on a long query
     "file injection" to """[a-zA-Z0-9_]=\.\./""",
     "file injection" to """[a-zA-Z0-9_]=/[a-z0-9_.]/""",
     // Block common exploits

@@ -12,8 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The proxy port offers only AEAD cipher suites. Until 04.12.2026 TLS 1.2 also offered two CBC suites, which
- * testssl.sh reported as obsolete and potentially open to LUCKY13 (review of 03.12.2026, H1).
+ * The proxy port offers only AEAD cipher suites. CBC suites count as obsolete and potentially open to LUCKY13.
  */
 class TlsCipherTest {
     private lateinit var harness: Harness

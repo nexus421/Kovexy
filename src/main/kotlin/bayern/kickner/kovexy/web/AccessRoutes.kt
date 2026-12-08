@@ -14,8 +14,6 @@ import bayern.kickner.kovexy.stats.topLists
 import bayern.kickner.kovexy.config.AiCrawlersConfig
 import bayern.kickner.kovexy.config.BasicAuthConfig
 import bayern.kickner.kovexy.config.BasicAuthException
-import bayern.kickner.kovexy.config.CaptchaConfig
-import bayern.kickner.kovexy.config.RecaptchaVersion
 import bayern.kickner.kovexy.config.BasicAuthUser
 import bayern.kickner.kovexy.config.DEFAULT_TRAP_PATHS
 import bayern.kickner.kovexy.config.ExploitFilterConfig
@@ -150,7 +148,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
     val geo = kovexy.geo.status()
     val version = posted ?: kovexy.configStore.current.version
     page("Access", session, Nav.ACCESS, status = if (problems.isEmpty()) HttpStatusCode.OK else HttpStatusCode.BadRequest) {
-        pageHeader("Access profiles", "IP and country rules, exploit filter, trap paths, rate limit, methods, captcha and Basic Auth. A domain or route uses a profile by name.") {
+        pageHeader("Access profiles", "IP and country rules, exploit filter, trap paths, rate limit, methods and Basic Auth. A domain or route uses a profile by name.") {
             linkButton("/access/new", "Add profile", "primary", icon = Icon.ADD)
         }
         if (problems.isNotEmpty()) problems("Not saved:", problems)
@@ -224,7 +222,6 @@ private fun profileSummary(p: AccessProfile): String = buildList {
     if (p.trapPaths.enabled) add(t("trap paths"))
     p.rateLimit?.let { add(t("{0} req/s", it.requestsPerSecond)) }
     if (p.allowedMethods.isNotEmpty()) add(p.allowedMethods.joinToString("/"))
-    if (p.captcha != null) add("reCAPTCHA")
     if (p.basicAuth != null) add("Basic Auth")
 }.ifEmpty { listOf(t("no rules")) }.joinToString(", ")
 
@@ -289,19 +286,6 @@ private suspend fun profileFromForm(params: Parameters, existing: AccessProfile?
             .also { pendingPasswords = users.filter { it.second != null }.associate { it.first to it.second!! } }
     } else null
 
-    val captcha = if (params["captchaEnabled"] != null) {
-        CaptchaConfig(
-            siteKey = params["siteKey"].orEmpty().trim(),
-            // An empty field keeps the stored secret, like passwords
-            secretKey = params["secretKey"].orEmpty().trim().ifEmpty { existing?.captcha?.secretKey.orEmpty() },
-            recaptchaVersion = RecaptchaVersion.entries.firstOrNull { it.name == params["recaptchaVersion"] } ?: RecaptchaVersion.V2,
-            recaptchaScore = params["recaptchaScore"]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: run { problems += "The score must be a number like 0.5"; 0.5 },
-            sessionDuration = parseDuration("Captcha valid for", params["captchaDuration"], problems) ?: CaptchaConfig().sessionDuration,
-            protectedPaths = params["captchaPaths"].orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() },
-            exceptions = exceptionsFromText(params["captchaExceptions"], problems),
-        )
-    } else null
-
     val profile = AccessProfile(
         name = params["name"].orEmpty().trim(),
         denyIps = lines(params["denyIps"]),
@@ -321,7 +305,6 @@ private suspend fun profileFromForm(params: Parameters, existing: AccessProfile?
             if (it.size == METHODS.size) emptyList() else it
         },
         basicAuth = basicAuth,
-        captcha = captcha,
     )
     // bcrypt costs about a second per user, so only for a form that can be saved
     if (problems.isNotEmpty() || pendingPasswords.isEmpty()) return profile to problems
@@ -354,7 +337,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
     // Users whose password is not stored yet, after a refused save the password has to be typed again
     val newUsers = users.filter { it.hash.isEmpty() }.map { it.name }.toSet()
     page(title, session, Nav.ACCESS, status = if (problems.isEmpty()) HttpStatusCode.OK else HttpStatusCode.BadRequest) {
-        pageHeader(title, "Checked in this order: block lists, allow lists, exploit filter and traps, rate limit, methods, captcha, Basic Auth.") {
+        pageHeader(title, "Checked in this order: block lists, allow lists, exploit filter and traps, rate limit, methods, Basic Auth.") {
             linkButton("/access", "All profiles", "ghost")
         }
         if (problems.isNotEmpty()) problems("Not saved:", problems)
@@ -435,29 +418,6 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                     p("muted small") { +t("Any length works, {0} characters or more are harder to guess.", RECOMMENDED_PASSWORD_LENGTH) }
                     textAreaField("Exceptions", "exceptions", exceptionsText(profile.basicAuth?.exceptions.orEmpty()),
                         rows = 2, hint = t("No login needed for: path /public or cidr 192.168.1.0/24, one per line."))
-                }
-                fold("Captcha", if (profile.captcha == null) "off" else "on", open = problems.isNotEmpty()) {
-                    val captcha = profile.captcha
-                    checkField("Ask for a Google reCAPTCHA", "captchaEnabled", captcha != null,
-                        "visitors see a check page with 403 until they pass it. This sends visitor data to Google")
-                    textField("Valid for", "captchaDuration", (captcha?.sessionDuration ?: CaptchaConfig().sessionDuration).toString(), required = false,
-                        hint = t("Then the visitor is asked again. Solved captchas live in memory, a restart asks once more."))
-                    textAreaField("Only these paths", "captchaPaths", captcha?.protectedPaths.orEmpty().joinToString("\n"), rows = 2,
-                        hint = t("Path prefixes, one per line. Empty protects the whole domain."), editor = ListEditor.ENTRIES)
-                    textAreaField("Exceptions", "captchaExceptions", exceptionsText(captcha?.exceptions.orEmpty()), rows = 2,
-                        hint = t("No captcha for: path /api or cidr 192.168.1.0/24, one per line."))
-                    div("grid-2") {
-                        textField("reCAPTCHA site key", "siteKey", captcha?.siteKey.orEmpty(), required = false)
-                        label("field") {
-                            span { labelWithHelp("reCAPTCHA secret key", "secretKey") }
-                            input(InputType.password, name = "secretKey") {
-                                attributes["autocomplete"] = "off"
-                                placeholder = if (captcha?.secretKey.isNullOrEmpty()) t("secret key") else t("unchanged")
-                            }
-                        }
-                        selectField("reCAPTCHA version", "recaptchaVersion", (captcha?.recaptchaVersion ?: RecaptchaVersion.V2).name, listOf("V2" to "v2 (checkbox)", "V3" to "v3 (invisible, score)"))
-                        textField("Minimum score (v3)", "recaptchaScore", (captcha?.recaptchaScore ?: 0.5).toString(), required = false, hint = t("0 to 1, Google suggests 0.5."))
-                    }
                 }
                 div("btn-row sticky-save") { submit("Save profile") }
             }

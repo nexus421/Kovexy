@@ -23,8 +23,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Visitors who send their request slowly on purpose (Slowloris) cannot hold a connection open for ever: the request
- * header must be complete within the header deadline, a request body must arrive at a minimum rate. Before 05.12.2026
- * only the idle timeout limited them, and every single byte reset it (review of 03.12.2026, S1).
+ * header must be complete within the header deadline, a request body must arrive at a minimum rate. The idle timeout
+ * alone would not do, every single byte resets it.
  */
 class SlowClientTest {
     private lateinit var backend: TestBackend

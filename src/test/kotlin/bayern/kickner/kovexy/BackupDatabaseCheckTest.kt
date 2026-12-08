@@ -15,9 +15,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * A backup whose database is broken or foreign is refused before anything changes. Before 04.12.2026 SQLite's
- * `restore from` took such a file without an error: text left the data as it was, an empty file wiped every table,
- * and both reported success after replacing config and certificates and ending every login (review of 03.12.2026, R1).
+ * A backup whose database is broken or foreign is refused before anything changes. SQLite's `restore from` takes such
+ * a file without an error: text leaves the data as it is, an empty file wipes every table.
  */
 class BackupDatabaseCheckTest {
     private lateinit var harness: Harness

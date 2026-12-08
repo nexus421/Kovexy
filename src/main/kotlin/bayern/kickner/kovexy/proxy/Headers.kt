@@ -29,8 +29,8 @@ class HeaderList(entries: List<Pair<String, String>> = emptyList()) {
 
     /**
      * The folded name ([foldName]) of each entry in [items], same index, computed on first need. Folding allocates two
-     * strings per name, and a request removes about twenty names, each compared with every entry. Without the cache that
-     * was the most expensive part of the header handling (JFR profile of 04.12.2026).
+     * strings per name, and a request removes about twenty names, each compared with every entry. Without the cache this
+     * is the most expensive part of the header handling (JFR profile of 04.12.2026).
      */
     private val folds = ArrayList<String?>(items.size).apply { repeat(items.size) { add(null) } }
 
@@ -46,7 +46,7 @@ class HeaderList(entries: List<Pair<String, String>> = emptyList()) {
     /**
      * Removes every value of [name], also under spellings that differ only in other characters than letters and digits.
      * CGI style servers (WSGI, Rack, PHP) turn every such character into `_`, so they read `X_Forwarded_User` and
-     * `X.Forwarded.User` as `X-Forwarded-User`. A visitor must not get around the removal that way (audit run-1 and 2).
+     * `X.Forwarded.User` as `X-Forwarded-User`. A visitor must not get around the removal that way.
      */
     fun remove(name: String) {
         val key = foldedQuery(name)
@@ -142,8 +142,7 @@ fun isTrusted(clientIp: String, trusted: List<Cidr>): Boolean {
 /**
  * Headers some apps read the visitor's address from instead of `X-Forwarded-For` (Vaultwarden reads `X-Real-IP` by
  * default, many PHP apps `Client-IP` as `HTTP_CLIENT_IP` before anything else). Kovexy sets none of them itself apart
- * from `X-Real-IP`, so from a peer that is no trusted proxy each one is forged. The second half was added on
- * 04.12.2026 (review of 03.12.2026, B3), `Client-IP` passed before.
+ * from `X-Real-IP`, so from a peer that is no trusted proxy each one is forged.
  */
 val CLIENT_IP_HEADERS = listOf(
     "Forwarded", "True-Client-IP", "CF-Connecting-IP", "X-Client-IP", "X-Cluster-Client-IP",
@@ -152,8 +151,7 @@ val CLIENT_IP_HEADERS = listOf(
 
 /**
  * Headers a proxy in front sets about the path, port and server, some apps build links or route by them (Spring's
- * `X-Forwarded-Prefix`, IIS's `X-Original-URL`). Like [CLIENT_IP_HEADERS] they only pass from a trusted proxy (audit
- * run 3, H-7).
+ * `X-Forwarded-Prefix`, IIS's `X-Original-URL`). Like [CLIENT_IP_HEADERS] they only pass from a trusted proxy.
  */
 val PROXY_PATH_HEADERS = listOf("X-Forwarded-Prefix", "X-Forwarded-Port", "X-Forwarded-Server", "X-Original-URL", "X-Rewrite-URL")
 
@@ -202,7 +200,7 @@ fun visitorIp(peer: String, forwardedFor: List<String>, trusted: List<Cidr>): St
  */
 val IDENTITY_HEADERS = listOf(
     "X-Forwarded-User", "X-Forwarded-Email", "X-Forwarded-Preferred-Username", "X-Forwarded-Groups",
-    // Authelia, Authentik and other forward auth tools, Gitea and Grafana (audit run 3, H-6)
+    // Authelia, Authentik and other forward auth tools, Gitea and Grafana
     "Remote-User", "Remote-Email", "Remote-Groups", "Remote-Name", "X-Remote-User", "X-WEBAUTH-USER",
     "X-Auth-Request-User", "X-Auth-Request-Email", "X-Auth-Request-Groups", "X-Auth-Request-Preferred-Username",
 )

@@ -19,11 +19,13 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 
 /**
  * What a backend answers reaches the visitor as it is, and nothing of one visitor's exchange reaches another. Jetty's
- * HttpClient kept cookies and handled 401 itself by default (review of 06.12.2026, R38-1 and R38-2), both tests were
- * red before the fix. It also decoded gzip on its own (review of 06.12.2026, R39-1).
+ * HttpClient keeps cookies, handles 401 itself and decodes gzip by default, Kovexy turns all of it off.
  */
 class BackendPassThroughTest {
     private val backendPort = freePort()
@@ -140,5 +142,43 @@ class BackendPassThroughTest {
 
     private companion object {
         val GZIPPED: ByteArray = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write("hello ".repeat(1000).toByteArray()) } }.toByteArray()
+    }
+
+    /** A backend that sends endless response headers gets 502 instead of filling Kovexy's memory. */
+    @Test
+    fun hugeBackendResponseHeadersAreRefused(): Unit = runBlocking {
+        val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        thread(isDaemon = true) {
+            while (server.isClosed.not()) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) {
+                    runCatching {
+                        socket.use { s ->
+                            // The whole request header first, closing on an unread request would reset the connection
+                            val input = s.getInputStream()
+                            val request = buildString { while (endsWith("\r\n\r\n").not()) append(input.read().takeIf { it >= 0 }?.toChar() ?: break) }
+                            val out = s.getOutputStream().buffered()
+                            out.write("HTTP/1.1 200 OK\r\n".toByteArray())
+                            // 2 MB of headers for /big, a few for anything else
+                            val lines = if ("/big" in request) 20_000 else 3
+                            repeat(lines) { out.write("X-Line-$it: ${"y".repeat(90)}\r\n".toByteArray()) }
+                            out.write("Content-Length: 2\r\n\r\nok".toByteArray())
+                            out.flush()
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${server.localPort}" } ], "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""").use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                assertEquals(502, h.https("a.test", "/big").status)
+                val normal = h.https("a.test", "/small")
+                assertEquals(200, normal.status, "Ordinary headers pass")
+                assertEquals("ok", normal.text)
+            }
+        } finally {
+            server.close()
+        }
     }
 }

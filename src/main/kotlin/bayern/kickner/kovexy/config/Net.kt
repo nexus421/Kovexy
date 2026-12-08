@@ -58,7 +58,7 @@ fun plainAddress(text: String): String = text.removePrefix("[").removeSuffix("]"
 fun parseIpLiteral(text: String): ByteArray? {
     val plain = text.removePrefix("[").removeSuffix("]")
     // Fast path for the common case, a plain dotted quad without leading zeros: no regex, no InetAddress. Everything
-    // else takes the exact old path below. Runs several times per request (JFR profile of 04.12.2026).
+    // else takes the general path below. Runs several times per request (JFR profile of 04.12.2026).
     parseDottedQuad(plain)?.let { return it }
     val isV4 = ipv4Literal.matches(plain) && plain.split('.').all { it.toInt() in 0..255 }
     val isV6 = ':' in plain && ipv6Literal.matches(plain)
@@ -170,7 +170,7 @@ fun checkAbsoluteUrl(name: String, value: String, allowHttp: (host: String) -> B
     val host = uri?.host
     val valid = host != null && (uri.scheme == "https" || (uri.scheme == "http" && allowHttp(host)))
     // Only scheme and host are repeated: a webhook URL carries its token in the path or query, and this message goes
-    // into the log and to every webhook (audit run-2)
+    // into the log and to every webhook
     val shown = if (uri?.scheme != null && host != null) "${uri.scheme}://$host/..." else "not a URL"
     return if (valid) null else "$name must be an absolute https URL${if (allowHttp("example.com")) " or http URL" else " (http only for localhost)"}, is $shown"
 }

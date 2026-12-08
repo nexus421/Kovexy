@@ -42,7 +42,7 @@ data class StaticResult(val status: Int, val bytes: Long)
  * - Only `GET` and `HEAD`, other methods get 405.
  * - `Last-Modified` and `If-Modified-Since` are supported.
  * - A [root] that holds [dataDir] serves nothing: `.` or `/` would hand out `kovexy.json`, the database and the
- *   private keys (audit run 3, H-1). A root inside the data directory, like the default `www`, is fine.
+ *   private keys. A root inside the data directory, like the default `www`, is fine.
  *
  * @param dataDir Kovexy's data directory.
  * @param requestPath The full request path, for the redirect and the listing heading.
@@ -94,7 +94,7 @@ suspend fun ApplicationCall.serveStatic(
             return sendFile(safe, extraHeaders)
         }
         if (listing.not()) return notFound(extraHeaders)
-        // Only what can be opened: a link out of the root showed its name before (review of 03.12.2026, H10)
+        // Only what can be opened: a link out of the root showed its name before
         val entries = Files.list(real).use { stream ->
             stream.filter { it.fileName.toString().startsWith(".").not() && contained(rootPath, it) != null }
                 .map { if (Files.isDirectory(it)) "${it.fileName}/" else it.fileName.toString() }.toList()
@@ -117,7 +117,7 @@ private val httpDate: DateTimeFormatter = DateTimeFormatter.RFC_1123_DATE_TIME
 
 /**
  * `X-Content-Type-Options: nosniff` unless the route's header rules set it already: a browser takes the file for what
- * its type says and never guesses HTML or a script from the content (review of 03.12.2026, H10).
+ * its type says and never guesses HTML or a script from the content.
  */
 private fun ApplicationCall.noSniff() {
     if (response.headers["X-Content-Type-Options"] == null) response.headers.append("X-Content-Type-Options", "nosniff")

@@ -18,7 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Request smuggling and broken framing on HTTP/1.1, the cases of the black box test of 03.12.2026 (T16). Whatever a
+ * Request smuggling and broken framing on HTTP/1.1. Whatever a
  * visitor hides in a request, the backend never sees a second, smuggled request. Clearly ambiguous framing is refused.
  */
 class SmugglingTest {

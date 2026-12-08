@@ -13,9 +13,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * A request body that cannot be read is answered, not taken for a visitor who left. Before 05.12.2026 a broken chunked
- * body got an empty `200 OK` from Jetty and the access log said 499 "client gone", so a client could believe its
- * upload had arrived (review of 03.12.2026, B4).
+ * A request body that cannot be read is answered, not taken for a visitor who left. Otherwise a broken chunked body
+ * gets an empty `200 OK` from Jetty and the access log says 499 "client gone", so a client could believe its upload
+ * had arrived.
  */
 class BadRequestBodyTest {
     private lateinit var backend: TestBackend

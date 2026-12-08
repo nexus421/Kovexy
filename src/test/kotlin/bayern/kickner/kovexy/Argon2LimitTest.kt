@@ -12,8 +12,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * An Argon2id hash may ask for at most 64 MiB, Kovexy's own value. Before 07.12.2026 up to 1 GiB was accepted, and
- * four wrong Basic Auth passwords at once for a user with a 128 MiB hash filled the 512 MiB heap (audit run 3, F3).
+ * An Argon2id hash may ask for at most 64 MiB, Kovexy's own value. Four wrong Basic Auth passwords at once for a user
+ * with a 128 MiB hash would fill the 512 MiB heap.
  */
 class Argon2LimitTest {
     private fun hash(memoryKiB: Int) = "\$argon2id\$v=19\$m=$memoryKiB,t=1,p=1\$c2FsdHNhbHRzYWx0c2FsdA\$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"

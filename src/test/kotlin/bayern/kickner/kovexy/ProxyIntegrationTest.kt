@@ -118,8 +118,8 @@ class ProxyIntegrationTest {
     }
 
     /**
-     * The backend never gets a path above its root (B1): a `.` segment is normalized before the prefix is cut, a `..`
-     * segment gets 400 since 07.12.2026 (audit run 3, N1).
+     * The backend never gets a path above its root: a `.` segment is normalized before the prefix is cut, a `..`
+     * segment gets 400.
      */
     @Test
     fun aStrippedPathWithDotSegmentsStaysBelowTheBackendRoot(): Unit = run {

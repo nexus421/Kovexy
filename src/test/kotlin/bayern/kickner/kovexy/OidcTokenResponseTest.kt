@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 /**
  * A token response the client cannot read must not carry its tokens into the reason of the failed login, which goes
- * to the log. Before 04.12.2026 the JSON library's message quoted the whole response (review of 03.12.2026, A3).
+ * to the log. The JSON library's message would quote the whole response.
  */
 class OidcTokenResponseTest {
     private lateinit var server: HttpServer

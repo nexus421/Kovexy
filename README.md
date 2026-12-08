@@ -32,7 +32,7 @@
   Let's Encrypt and serves it. The config is still one readable JSON file if you prefer an editor.
 - **HTTPS or nothing.** Port 80 only answers ACME challenges and redirects everything else.
 - **Protection built in.** Scanners that touch a trap path like `/.env` are banned for all your domains. Exploit
-  filter, AI crawler block, country rules, rate limit and reCAPTCHA come with it, no plugins.
+  filter, AI crawler block, country rules, rate limit and Basic Auth come with it, no plugins.
 - **You see what happens.** Statistics with percentiles and top lists, a searchable access log, security events and
   an audit log of every change.
 - **One file, no Docker.** A single JAR next to a systemd unit. SQLite is inside. If something breaks, Kovexy comes
@@ -66,7 +66,7 @@ Light mode, phone width and German are included.
 
 **Protection**
 - Access profiles per domain or route: IP and country rules, exploit filter, AI crawlers, trap paths with automatic
-  bans, rate limit, allowed methods, Google reCAPTCHA, Basic Auth.
+  bans, rate limit, allowed methods, Basic Auth.
 - DynDNS: routers report their changing IP and Kovexy adds it to the allow list of chosen access profiles. One login
   per device, never share it between devices.
 - Admin login with password, OIDC or both.
@@ -85,8 +85,8 @@ great choice if you need a reverse proxy that is ready for production today.
 
 ## Status
 
-All three phases are implemented: core, protection, and captcha and extended statistics. The Incus discovery of
-phase 3 was removed again after 0.3.0-test, it was the only part that needed root. Not yet run in real operation. As
+All three phases are implemented: core, protection and extended statistics. The Incus discovery of phase 3 was
+removed again after 0.3.0-test, it was the only part that needed root. Not yet run in real operation. As
 long as only a password protects the admin UI, every page says so.
 
 ## Quick start

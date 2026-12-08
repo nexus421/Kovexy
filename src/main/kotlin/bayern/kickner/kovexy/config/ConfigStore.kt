@@ -329,8 +329,7 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
      * in a directory the service account owns. Every step works on the opened data directory and never follows a link
      * inside it, also not one that is swapped in while the save runs: files are created exclusively with `0600`,
      * written through the descriptor that created them, chowned through a descriptor opened with `O_NOFOLLOW` and
-     * renamed inside the directory (audit run-3, the S4 fix of 19.11.2026 only covered `kovexy.json` and `backups/`
-     * itself). A hard link to a file of somebody else cannot be planted either, `fs.protected_hardlinks` refuses it.
+     * renamed inside the directory. A hard link to a file of somebody else cannot be planted either, `fs.protected_hardlinks` refuses it.
      */
     private fun saveWithoutLinks(text: String) {
         val owner = Files.readAttributes(dataDir.toPath(), PosixFileAttributes::class.java)

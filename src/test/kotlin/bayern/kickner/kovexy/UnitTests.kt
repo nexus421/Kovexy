@@ -73,7 +73,7 @@ class ConfigTest {
 
     /**
      * A domain that leads to the admin UI is the admin UI's alone: an app on the same origin could call it with the
-     * admin's cookie and a matching Origin (security review of 30.11.2026, finding 6). Static files count like an app,
+     * admin's cookie and a matching Origin. Static files count like an app,
      * their HTML and scripts run on the admin origin too. Redirects and deny stay allowed.
      */
     @Test
@@ -95,34 +95,6 @@ class ConfigTest {
         assertEquals(emptyList(), validateConfig(config(RouteConfig("/", target = Target.Backend("remote")), RouteConfig("/app", target = Target.Backend("app")))), "Port 8000 on another host is no admin UI")
         val moved = validateConfig(config(RouteConfig("/", target = Target.Backend("app")), RouteConfig("/a", target = Target.Backend("remote"))).let { it.copy(admin = it.admin.copy(port = 3000)) })
         assertTrue(moved.any { "admin UI" in it }, "After a port change the app port is the admin UI: $moved")
-    }
-
-    /** Incus discovery was removed after 0.3.0-test, a config that still has it is refused instead of silently ignored. */
-    @Test
-    fun incusIsRefused(): Unit = run {
-        val section = parseConfig("""{ "incus": {} }""")
-        assertIs<ResultOf2.Failure<List<String>>>(section)
-        assertTrue(section.value.single().contains("incus"), section.value.single())
-        val event = parseConfig("""{ "webhooks": [ { "name": "w", "url": "https://hook.test/x", "events": ["incusDetected"] } ] }""")
-        assertIs<ResultOf2.Failure<List<String>>>(event)
-    }
-
-    /** Since 02.12.2026 a backend is one server: the old list of servers with weights is refused, not guessed. */
-    @Test
-    fun backendServerListIsRefused(): Unit = run {
-        val old = parseConfig("""{ "backends": [ { "name": "app", "servers": [ { "address": "127.0.0.1:8080", "weight": 1 } ], "stickySession": true } ] }""")
-        assertIs<ResultOf2.Failure<List<String>>>(old)
-        assertTrue(old.value.joinToString().contains("servers"), old.value.joinToString())
-        val new = parseConfig("""{ "backends": [ { "name": "app", "address": "127.0.0.1:8080" } ] }""")
-        assertIs<ResultOf2.Success<*>>(new)
-    }
-
-    /** Several names per domain were removed on 08.12.2026, an old config fails at startup instead of being converted. */
-    @Test
-    fun oldDomainNamesListIsRefused(): Unit = run {
-        val old = parseConfig("""{ "domains": [ { "names": ["a.test"] } ] }""")
-        assertIs<ResultOf2.Failure<List<String>>>(old)
-        assertTrue(old.value.joinToString("\n").contains("names"), old.value.joinToString("\n"))
     }
 
     @Test
@@ -226,7 +198,7 @@ class RoutingTest {
         assertEquals("/x", stripPrefix(loc("/"), "/x", "/x"))
     }
 
-    /** Dot segments in the raw path once reached the backend after the prefix was cut, above its root (review of 03.12.2026, B1). */
+    /** Dot segments in the raw path must not reach the backend after the prefix is cut, above its root. */
     @Test
     fun strippingNeverLeavesDotSegmentsForTheBackend() {
         fun strip(prefix: String, raw: String) = stripPrefix(loc(prefix), raw, normalizePath(raw))

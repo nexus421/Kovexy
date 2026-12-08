@@ -1,13 +1,5 @@
 package bayern.kickner.kovexy
 
-import bayern.kickner.kovexy.access.CaptchaService
-import bayern.kickner.kovexy.access.GoogleVerifier
-import bayern.kickner.kovexy.access.safeReturnPath
-import bayern.kickner.kovexy.audit.configDiff
-import bayern.kickner.kovexy.config.CaptchaConfig
-import bayern.kickner.kovexy.config.KovexyConfig
-import bayern.kickner.kovexy.config.RecaptchaVersion
-import bayern.kickner.kovexy.config.validateConfig
 import bayern.kickner.kovexy.proxy.refererWithoutQuery
 import bayern.kickner.kovexy.stats.AccessLog
 import bayern.kickner.kovexy.stats.AccessRecord
@@ -18,116 +10,15 @@ import bayern.kickner.kovexy.stats.histogramQuantile
 import bayern.kickner.kovexy.stats.latencyBucket
 import bayern.kickner.kovexy.stats.latencyHistograms
 import bayern.kickner.kovexy.stats.topLists
-import com.sun.net.httpserver.HttpServer
 import io.ktor.websocket.close
 import kotlinx.coroutines.runBlocking
 import java.io.File
-import java.net.InetSocketAddress
 import java.nio.file.Files
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-
-/** Captcha building blocks without a server. */
-class CaptchaUnitTest {
-    @Test
-    fun captchaPagesRender() {
-        listOf("recaptcha2", "recaptcha3").forEach { provider ->
-            val html = bayern.kickner.kovexy.site.captchaPage("tok", provider, "site-key")
-            assertTrue(html.contains("kovexy-captcha") && html.contains("/.kovexy/captcha.js") && html.contains("site-key"), provider)
-        }
-        assertTrue(bayern.kickner.kovexy.proxy.CAPTCHA_POLICY.contains("https://www.gstatic.com/recaptcha/"))
-    }
-
-    @Test
-    fun pageTokensAndReturnPaths() {
-        var now = 0L
-        val service = CaptchaService(clock = { now })
-        val token = service.pageToken("p", "a.test", "/x?y=1")
-        assertEquals(Triple("p", "a.test", "/x?y=1"), service.readPageToken(token))
-        assertNull(service.readPageToken(token.substringBeforeLast('.') + "x." + token.substringAfterLast('.')), "A changed payload is refused")
-        now += 11 * 60_000
-        assertNull(service.readPageToken(token), "Expired")
-        assertEquals("/", safeReturnPath("//evil.test/"))
-        assertEquals("/", safeReturnPath("https://evil.test/"))
-        assertEquals("/", safeReturnPath("/\\evil"))
-        assertEquals("/ok?a=1", safeReturnPath("/ok?a=1"))
-        val id = service.sessions.create("p|a.test", 1000)
-        assertTrue(service.sessions.isValid(id, "p|a.test"))
-        assertFalse(service.sessions.isValid(id, "p|b.test"), "A session counts for one domain only")
-        now += 2000
-        assertFalse(service.sessions.isValid(id, "p|a.test"))
-    }
-
-    @Test
-    fun googleAnswersAreCheckedOnTheServer(): Unit = runBlocking {
-        val received = CopyOnWriteArrayList<String>()
-        var answer = """{"success": true, "score": 0.9, "hostname": "a.test", "action": "kovexy"}"""
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/siteverify") { ex ->
-            received += ex.requestBody.readBytes().decodeToString()
-            val bytes = answer.toByteArray()
-            ex.sendResponseHeaders(200, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
-        }
-        server.start()
-        try {
-            val verifier = GoogleVerifier("http://127.0.0.1:${server.address.port}/siteverify")
-            val v2 = CaptchaConfig("domain", "the secret")
-            val v3 = v2.copy(recaptchaVersion = RecaptchaVersion.V3, recaptchaScore = 0.5)
-            assertTrue(verifier.verify(v2, "token-1", "203.0.113.7", "a.test"))
-            assertTrue(received.last().contains("secret=the+secret") && received.last().contains("response=token-1") && received.last().contains("remoteip=203.0.113.7"), received.last())
-            assertTrue(verifier.verify(v3, "token-2", "203.0.113.7", "a.test"))
-            assertTrue(verifier.verify(v2, "token-2b", "203.0.113.7", "A.TEST"), "The hostname is compared without case")
-            answer = """{"success": true, "score": 0.3, "hostname": "a.test", "action": "kovexy"}"""
-            assertFalse(verifier.verify(v3, "token-3", "203.0.113.7", "a.test"), "v3 below the threshold")
-            assertTrue(verifier.verify(v2, "token-4", "203.0.113.7", "a.test"), "v2 has no score")
-            // Review of 03.12.2026, H5: a token solved on another site with the same key
-            answer = """{"success": true, "score": 0.9, "hostname": "other.example", "action": "kovexy"}"""
-            assertFalse(verifier.verify(v2, "token-7", "203.0.113.7", "a.test"), "solved on another site")
-            answer = """{"success": true, "score": 0.9, "action": "kovexy"}"""
-            assertFalse(verifier.verify(v2, "token-8", "203.0.113.7", "a.test"), "no hostname")
-            answer = """{"success": true, "score": 0.9, "hostname": "a.test", "action": "login"}"""
-            assertFalse(verifier.verify(v3, "token-9", "203.0.113.7", "a.test"), "v3 with another action")
-            assertTrue(verifier.verify(v2, "token-10", "203.0.113.7", "a.test"), "v2 has no action")
-            answer = """{"success": false}"""
-            assertFalse(verifier.verify(v2, "token-5", "203.0.113.7", "a.test"))
-            assertFalse(verifier.verify(v2, "", "203.0.113.7", "a.test"), "An empty answer never reaches Google")
-            answer = "garbage"
-            assertFalse(verifier.verify(v2, "token-6", "203.0.113.7", "a.test"))
-        } finally {
-            server.stop(0)
-        }
-    }
-
-    @Test
-    fun validationOfPhase3Fields() {
-        val base = KovexyConfig()
-        val captcha = base.copy(accessProfiles = listOf(bayern.kickner.kovexy.config.AccessProfile("c", captcha = CaptchaConfig())))
-        assertTrue(validateConfig(captcha).any { it.contains("siteKey") }, validateConfig(captcha).toString())
-        val withDomain = captcha.copy(accessProfiles = listOf(bayern.kickner.kovexy.config.AccessProfile("c", captcha = CaptchaConfig("k", "s"))), domains = listOf(bayern.kickner.kovexy.config.DomainConfig("a.test", access = "c")))
-        assertTrue(validateConfig(withDomain).isEmpty(), "Every domain is HTTPS only, so a captcha profile is fine on any domain: ${validateConfig(withDomain)}")
-    }
-
-    @Test
-    fun secretsOfPhase3StayOutOfTheAuditLog() {
-        val admin = bayern.kickner.kovexy.config.AdminConfig()
-        val old = KovexyConfig(
-            admin = admin.copy(oidc = bayern.kickner.kovexy.config.OidcConfig(issuer = "http://localhost:1", clientId = "id", clientSecret = "old-admin-secret")),
-            accessProfiles = listOf(bayern.kickner.kovexy.config.AccessProfile("c", captcha = CaptchaConfig("domain", "old-google-secret"))),
-        )
-        val new = old.copy(
-            admin = old.admin.copy(oidc = old.admin.oidc!!.copy(clientSecret = "new-admin-secret")),
-            accessProfiles = listOf(old.accessProfiles.first().copy(captcha = old.accessProfiles.first().captcha!!.copy(secretKey = "new-google-secret"))),
-        )
-        val diff = configDiff(old, new)
-        listOf("old-admin-secret", "new-admin-secret", "old-google-secret", "new-google-secret").forEach { assertFalse(diff.contains(it), "No secret in the diff: $diff") }
-        assertTrue(diff.contains("admin.oidc.clientSecret") && diff.contains("reCAPTCHA secret key in profile c"), diff)
-    }
-}
 
 /** Extended statistics. */
 class StatisticsPhase3Test {

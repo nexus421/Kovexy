@@ -13,10 +13,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * A restore reads only small entries into memory and takes no database with its own triggers or views. Before
- * 07.12.2026 the config and certificates of a backup could unpack to 1 GiB in the 512 MiB heap (a ZIP below 1 MB was
- * enough to end the process), and a trigger in the backup's database could bring an ended session back after every
- * logout (audit run 3, F13 and F14).
+ * A restore reads only small entries into memory and takes no database with its own triggers or views. Otherwise
+ * the config and certificates of a small ZIP could unpack to more than the 512 MiB heap, and a trigger in the
+ * backup's database could bring an ended session back after every logout.
  */
 class BackupLimitsTest {
     private fun zip(vararg entries: Pair<String, ByteArray>): File = File.createTempFile("backup", ".zip").also { file ->

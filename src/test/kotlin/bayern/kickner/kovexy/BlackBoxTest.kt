@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The black box cases of the review of 03.12.2026 (T16) as fixed tests, they replace the Python scripts. Every case
+ * Black box cases against the running proxy. Every case
  * states what must hold: a rule hits or the request is refused, nothing reaches the backend that should not. The echo
  * backend answers with `uri=` and every header, so a response that contains `uri=` reached it.
  */
@@ -155,7 +155,7 @@ class BlackBoxTest {
             "X-Forwarded-For" to "1.2.3.4", "X-Real-IP" to "1.2.3.4", "X-Forwarded-Host" to "evil.example",
             "X-Forwarded-Proto" to "http", "Forwarded" to "for=1.2.3.4", "X-Forwarded-User" to "admin",
             "X-Kovexy-Client" to "secret 1.2.3.4", "Client-IP" to "1.2.3.4", "True-Client-IP" to "1.2.3.4",
-            "CF-Connecting-IP" to "1.2.3.4", "Cookie" to "__Host-kovexy-captcha=abc; app=1",
+            "CF-Connecting-IP" to "1.2.3.4", "Cookie" to "session=abc; app=1",
         )
         val seen = harness.https("a.test", "/echo", headers = forged).text.lines()
         fun value(name: String) = seen.filter { it.startsWith("${name.lowercase()}=") }.map { it.substringAfter('=') }
@@ -166,7 +166,7 @@ class BlackBoxTest {
         listOf("Forwarded", "X-Forwarded-User", "X-Kovexy-Client", "Client-IP", "True-Client-IP", "CF-Connecting-IP").forEach {
             assertEquals(emptyList(), value(it), "$it is removed")
         }
-        assertEquals(listOf("app=1"), value("Cookie"), "Kovexy's captcha cookie is removed, the app's own stays")
+        assertEquals(listOf("session=abc; app=1"), value("Cookie"), "The app's cookies reach it unchanged")
     }
 
     @Test

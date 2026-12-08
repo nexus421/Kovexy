@@ -83,7 +83,7 @@ class HealthChecker(
         val scheme = if (server.config.tls) "https" else "http"
         val result = runCatching {
             withTimeout(check.timeout) {
-                // Streamed: only the status counts, the body is never read into memory (audit run-2)
+                // Streamed: only the status counts, the body is never read into memory
                 clients().forServer(server.config.skipCertVerify, server.address.host).prepareGet("$scheme://${server.address}${check.path}") {
                     header(HttpHeaders.Host, server.address.toString())
                 }.execute { it.status.value }

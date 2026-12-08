@@ -44,10 +44,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import bayern.kickner.kovexy.access.AccessChecker
-import bayern.kickner.kovexy.access.CaptchaService
-import bayern.kickner.kovexy.access.GOOGLE_SITEVERIFY
-import bayern.kickner.kovexy.access.GoogleVerifier
-import bayern.kickner.kovexy.proxy.ReservedPaths
 import bayern.kickner.kovexy.dyndns.DYNDNS_STATE_FILE
 import bayern.kickner.kovexy.dyndns.DYNDNS_UPDATE_PATH
 import bayern.kickner.kovexy.dyndns.DyndnsEndpoint
@@ -108,7 +104,6 @@ const val PASSWORD_ONLY_WARNING = "The admin UI is protected by a password only.
  * @property security Security events.
  * @property audit Audit log.
  * @property access Runs access profiles.
- * @property captcha Solved captchas and the Google check.
  * @property dyndns Last addresses reported by the DynDNS clients.
  * @property scope Background work, cancelled on [stop].
  * @property clock Unix milliseconds.
@@ -136,7 +131,6 @@ class Kovexy internal constructor(
     val security: SecurityEvents,
     val audit: AuditLog,
     val access: AccessChecker,
-    val captcha: CaptchaService,
     val dyndns: DyndnsStore,
     val scope: CoroutineScope,
     val clock: () -> Long,
@@ -184,7 +178,6 @@ class Kovexy internal constructor(
         httpsPort = { server.httpsPort },
         bans = bans,
         access = access,
-        reserved = ReservedPaths(captcha, security),
         dyndns = DyndnsEndpoint({ config }, dyndns, ::rebuildRouting) { ip, domain ->
             security.record(SecurityEventType.BASIC_AUTH_FAILED, ip, domain, DYNDNS_UPDATE_PATH)
         },
@@ -298,7 +291,7 @@ class Kovexy internal constructor(
     /**
      * Applies a new config while running: new routing table in one step, backends, admin connector, limits,
      * wanted certificates. Open WebSockets are closed after `webSocketCloseDelay`, like Caddy. Requests that already
-     * run finish with the version they started with, an endless stream too (decided on 07.12.2026, audit run 3, F8).
+     * run finish with the version they started with, an endless stream too (decided on 07.12.2026).
      */
     private fun apply(old: KovexyConfig?, new: KovexyConfig, source: ChangeSource, actor: Actor) {
         if (old != null) endSessionsAfterAuthChange(old.admin, new.admin, source)
@@ -348,7 +341,6 @@ class Kovexy internal constructor(
  * @param ports Proxy ports, only tests and `devRun` change them.
  * @param issuer Orders certificates, the default uses ACME, tests pass a fake.
  * @param latestRelease Asks GitHub for the newest release, the default never asks, so tests do not reach GitHub.
- * @param googleSiteverify Google's reCAPTCHA verification endpoint, tests pass a fake.
  * @param clock Unix milliseconds for every part.
  * @param adminRetryInterval Time between two attempts to open the admin UI, only tests change it.
  * @param geoFetch Downloads the country data, tests replace it so they never reach GitHub.
@@ -358,7 +350,6 @@ fun createKovexy(
     ports: Ports = Ports(),
     issuer: ((CertStore, ChallengeStore, () -> String) -> CertificateIssuer)? = null,
     latestRelease: () -> String? = { null },
-    googleSiteverify: String = GOOGLE_SITEVERIFY,
     clock: () -> Long = System::currentTimeMillis,
     adminRetryInterval: kotlin.time.Duration = ADMIN_RETRY_INTERVAL,
     geoFetch: (url: String, target: File) -> Int = ::download,
@@ -379,7 +370,6 @@ fun createKovexy(
     }
     // Always loaded, the statistics show countries too (decided on 18.11.2026)
     val geo = Geo(File(dataDir, "geo"), fetch = geoFetch, clock = clock)
-    val captcha = CaptchaService(GoogleVerifier(googleSiteverify), clock)
     val webSockets = WebSocketRegistry()
     // A banned address also loses the WebSockets it already has
     val bans = BanStore(storage, webhooks, security, clock) { key -> webSockets.closeWhere(scope, "after a ban") { it.clientKey == key } }
@@ -415,8 +405,7 @@ fun createKovexy(
         bans = bans,
         security = security,
         audit = audit,
-        access = AccessChecker(geo, bans, security, RateLimiter(clock), BasicAuthChecker(clock), captcha) { config().aiCrawlers },
-        captcha = captcha,
+        access = AccessChecker(geo, bans, security, RateLimiter(clock), BasicAuthChecker(clock)) { config().aiCrawlers },
         dyndns = DyndnsStore(File(dataDir, DYNDNS_STATE_FILE), clock),
         scope = scope,
         clock = clock,

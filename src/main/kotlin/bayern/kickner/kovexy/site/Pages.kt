@@ -1,14 +1,6 @@
 package bayern.kickner.kovexy.site
 
-import kotlinx.html.ButtonType
-import kotlinx.html.FormMethod
 import kotlinx.html.HTML
-import kotlinx.html.button
-import kotlinx.html.form
-import kotlinx.html.hiddenInput
-import kotlinx.html.id
-import kotlinx.html.noScript
-import kotlinx.html.script
 import kotlinx.html.a
 import kotlinx.html.body
 import kotlinx.html.div
@@ -105,52 +97,3 @@ fun encodePathSegment(segment: String): String = buildString {
         if (ch.isLetterOrDigit() && c < 128 || ch in "-._~") append(ch) else append("%").append("%02X".format(c))
     }
 }
-
-/**
- * The captcha page (Zoraxy shows it with 403). It posts to `/.kovexy/captcha/verify` and goes back to the requested
- * address afterwards.
- *
- * @param token Signed page token with profile, domain and return address.
- * @param provider `recaptcha2` (the checkbox) or `recaptcha3` (invisible).
- * @param siteKey Google site key.
- * @param error Shown above the captcha after a failed attempt.
- */
-fun captchaPage(token: String, provider: String, siteKey: String, error: String? = null): String =
-    "<!DOCTYPE html>\n" + createHTML().html {
-        lang = "en"
-        head {
-            meta(charset = "utf-8")
-            meta(name = "viewport", content = "width=device-width, initial-scale=1")
-            meta(name = "robots", content = "noindex")
-            title("One moment")
-            @Suppress("DEPRECATION")
-            style { +NEUTRAL_CSS }
-            when (provider) {
-                "recaptcha2" -> script(src = "https://www.google.com/recaptcha/api.js") { attributes["async"] = ""; attributes["defer"] = "" }
-                "recaptcha3" -> script(src = "https://www.google.com/recaptcha/api.js?render=${encodePathSegment(siteKey)}") {}
-            }
-        }
-        body {
-            div("card") {
-                h1 { +"One moment" }
-                if (error != null) p { +error }
-                form(action = "/.kovexy/captcha/verify", method = FormMethod.post) {
-                    // Attributes first, kotlinx.html writes the tag before its first child
-                    id = "kovexy-captcha"
-                    attributes["data-provider"] = provider
-                    if (provider == "recaptcha3") attributes["data-sitekey"] = siteKey
-                    hiddenInput(name = "token") { value = token }
-                    if (provider == "recaptcha2") {
-                        p { +"Please confirm that you are a human." }
-                        div("g-recaptcha") { attributes["data-sitekey"] = siteKey }
-                        button(type = ButtonType.submit) { +"Continue" }
-                    } else {
-                        hiddenInput(name = "g-recaptcha-response") { value = "" }
-                        p { id = "kovexy-status"; +"Checking your browser." }
-                    }
-                    noScript { p { +"This page needs JavaScript." } }
-                }
-            }
-            script(src = "/.kovexy/captcha.js") {}
-        }
-    }

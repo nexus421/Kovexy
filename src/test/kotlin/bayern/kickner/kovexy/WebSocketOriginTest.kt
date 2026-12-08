@@ -6,11 +6,11 @@ import kotlinx.coroutines.runBlocking
 import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /**
- * A WebSocket that a profile lets in by who the visitor is (address on an allow list, Basic Auth, captcha) needs an
- * `Origin` of the same domain. Browsers send the address and cached credentials along with a WebSocket any page opens,
- * before 07.12.2026 only captcha profiles checked the Origin (audit run 3, N4).
+ * A WebSocket that a profile lets in by who the visitor is (address on an allow list, Basic Auth) needs an
+ * `Origin` of the same domain. Browsers send the address and cached credentials along with a WebSocket any page opens.
  */
 class WebSocketOriginTest {
     private val handshake = listOf("Upgrade" to "websocket", "Connection" to "Upgrade", "Sec-WebSocket-Version" to "13", "Sec-WebSocket-Key" to "dGhlIHNhbXBsZSBub25jZQ==")
@@ -43,5 +43,13 @@ class WebSocketOriginTest {
                 assertEquals(200, upgrade("c.test", "https://evil.example"), "a profile without allow list or login does not check")
             }
         }
+    }
+
+    @Test
+    fun webSocketOriginHost() {
+        assertEquals("a.test", bayern.kickner.kovexy.proxy.originHost("https://A.test"))
+        assertEquals("a.test", bayern.kickner.kovexy.proxy.originHost("https://a.test:8443"))
+        assertEquals("::1", bayern.kickner.kovexy.proxy.originHost("http://[::1]:80"))
+        assertNull(bayern.kickner.kovexy.proxy.originHost("null"))
     }
 }

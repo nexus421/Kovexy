@@ -7,12 +7,12 @@ import bayern.kickner.kovexy.auth.LoginThrottle
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 /**
- * The tables per address stay bounded in a flood from many addresses (review of 03.12.2026, M1 and H8). Before
- * 06.12.2026 the login lockout kept every address for 15 minutes without a limit, about 130 bytes each, and the
- * failed OIDC callback can add one with every call. The rate limiter scanned its whole table on every request once
- * it held more than 100000 keys.
+ * The tables per address stay bounded in a flood from many addresses. The login lockout keeps an address for 15
+ * minutes, about 130 bytes each, and a failed OIDC callback can add one with every call. The rate limiter must not
+ * scan its whole table on every request once it holds more than 100000 keys.
  */
 class ThrottleLimitsTest {
     private val now = 1_800_000_000_000L
@@ -44,5 +44,14 @@ class ThrottleLimitsTest {
         val millis = (System.nanoTime() - start) / 1_000_000
         // A scan of 150000 keys per call took about 1 ms, 2000 calls about 2 seconds
         assertTrue(millis < 400, "2000 calls took $millis ms")
+    }
+
+    @Test
+    fun throttleScopesAreIndependent() {
+        val throttle = LoginThrottle { 0L }
+        repeat(5) { throttle.begin("1.1.1.1", "low") }
+        assertNotNull(throttle.lockedUntil("1.1.1.1", "low"))
+        assertNull(throttle.lockedUntil("1.1.1.1", "high"), "Another profile is not locked")
+        assertNull(throttle.lockedUntil("1.1.1.1"), "Nor the admin login")
     }
 }

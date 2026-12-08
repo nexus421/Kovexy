@@ -23,7 +23,7 @@ import kotlinx.html.th
 import kotlinx.html.thead
 import kotlinx.html.tr
 
-/** Bans shown on the security page, the newest. Many more would make one page view fill the heap (audit run 3, F12). */
+/** Bans shown on the security page, the newest. Many more would make one page view fill the heap. */
 private const val SHOWN_BANS = 200
 
 /** Active bans and security events, and the audit log. */

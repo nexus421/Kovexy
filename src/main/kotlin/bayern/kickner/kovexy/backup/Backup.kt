@@ -35,7 +35,7 @@ private const val MAX_UNPACKED_BYTES = 1024L * 1024 * 1024
 
 /**
  * Largest unpacked `kovexy.json` and certificate file. Both are kept in memory, a shared limit of 1 GiB let a ZIP
- * below 1 MB end the process in the 512 MiB heap before anything was checked (audit run 3, F13).
+ * below 1 MB end the process in the 512 MiB heap before anything was checked.
  */
 private const val MAX_CONFIG_BYTES = 4L * 1024 * 1024
 private const val MAX_PEM_BYTES = 256L * 1024
@@ -118,7 +118,7 @@ suspend fun Kovexy.restoreBackup(zip: File): String? {
             is ResultOf2.Success -> parsed.value
             is ResultOf2.Failure -> return "The configuration in the backup is invalid: " + parsed.value.joinToString(", ")
         }
-        // Before anything changes: SQLite would take a broken or empty file without a word (review of 03.12.2026, R1)
+        // Before anything changes: SQLite would take a broken or empty file without a word
         if (database.isFile && isRestorableDatabase(database).not()) return "The database in the backup is broken or no Kovexy database"
 
         saveRestorePoint()
@@ -131,7 +131,7 @@ suspend fun Kovexy.restoreBackup(zip: File): String? {
             storage.restoreFrom(database)
             bans.reload()
             // Sessions in the backup may have been ended since (logout, password change, removed subject). Restoring
-            // them would let them back in, so a restore ends every admin login, the own one too (audit run-2)
+            // them would let them back in, so a restore ends every admin login, the own one too
             sessions.removeAll()
         }
         certificates.loadStored()

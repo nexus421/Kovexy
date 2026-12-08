@@ -14,9 +14,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The top lists of a range are summed in SQLite, only the top entries reach the heap. Before 07.12.2026 every stored
- * key of the range was loaded first, a year of full lists took about 120 MB per domain for one page view (audit run
- * 3, F17).
+ * The top lists of a range are summed in SQLite, only the top entries reach the heap. Loading every stored key of the
+ * range would take about 120 MB per domain for a year of full lists.
  */
 class TopListsTest {
     private fun withStorage(block: (Storage) -> Unit) {

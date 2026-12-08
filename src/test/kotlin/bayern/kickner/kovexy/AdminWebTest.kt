@@ -189,7 +189,7 @@ class AdminWebTest {
         assertEquals("admin@example.com", harness.kovexy.config.acme.email)
     }
 
-    /** The security page shows the newest 200 bans and the total, all of them could fill the heap (audit run 3, F12). */
+    /** The security page shows the newest 200 bans and the total, all of them could fill the heap. */
     @Test
     fun securityPageShowsAtMost200Bans(): Unit = run {
         val now = System.currentTimeMillis()
@@ -230,7 +230,7 @@ class AdminWebTest {
         assertNotNull(harness.kovexy.backends.backend("keep"), "Restored and applied")
         assertNotNull(harness.kovexy.bans.banOf(java.net.InetAddress.getByName("203.0.113.9")), "Bans of the restored database are enforced at once")
         assertTrue(harness.store.backupDir.listFiles()!!.any { it.name.startsWith("restore-") })
-        // The backup holds the session of this login, a restore must not bring sessions back (audit run-2)
+        // The backup holds the session of this login, a restore must not bring sessions back
         assertEquals(302, get("/", cookie).status, "A restored database ends every admin login")
 
         val evil = ByteArrayOutputStream().also { out ->

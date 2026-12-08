@@ -68,7 +68,7 @@ class BackendConnectionsTest {
         error("No access log entry for $path")
     }
 
-    /** Before 04.12.2026 the Ktor CIO client opened a new connection for every request, 50 requests meant 50 connections. */
+    /** Backend connections are used again: 50 requests must not mean 50 connections. */
     @Test
     fun requestsInARowShareOneBackendConnection(): Unit = runBlocking {
         repeat(40) { assertEquals(200, harness.https("a.test", "/count").status) }

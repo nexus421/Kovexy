@@ -44,7 +44,7 @@ Short design, agreed with the user on 07.12.2026. Not implemented yet.
 - No icon-only buttons, so no labeled icons (`role="img"`, `aria-label`) for now.
 - No icons on the other buttons ("Lift", "All ...", "Back ...", "Continue", "New password", "End all other
   sessions", "Log in again").
-- No icons on the login page, the fallback pages for visitors or the captcha page.
+- No icons on the login page or the fallback pages for visitors.
 - No icon library as a dependency.
 
 ## Anti-goals

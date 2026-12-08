@@ -279,7 +279,6 @@ class Harness(
     val issuer: FakeIssuer = FakeIssuer(),
     clock: () -> Long = System::currentTimeMillis,
     val adminPort: Int = freePort(),
-    googleSiteverify: String = bayern.kickner.kovexy.access.GOOGLE_SITEVERIFY,
     prepare: (dataDir: File) -> Unit = {},
     adminRetryInterval: kotlin.time.Duration = ADMIN_RETRY_INTERVAL,
 ) : AutoCloseable {
@@ -292,7 +291,7 @@ class Harness(
         File(dataDir, "kovexy.json").writeText(config.replace("ADMIN_PORT", adminPort.toString()))
         val loaded = store.load()
         check(loaded is bayern.kickner.kovexy.ResultOf2.Success) { "Test config rejected: $loaded" }
-        kovexy = createKovexy(store, ports, issuer = { _: CertStore, _: ChallengeStore, _: () -> String -> issuer }, googleSiteverify = googleSiteverify, clock = clock, adminRetryInterval = adminRetryInterval, geoFetch = { _, _ -> 404 })
+        kovexy = createKovexy(store, ports, issuer = { _: CertStore, _: ChallengeStore, _: () -> String -> issuer }, clock = clock, adminRetryInterval = adminRetryInterval, geoFetch = { _, _ -> 404 })
         kovexy.start()
     }
 

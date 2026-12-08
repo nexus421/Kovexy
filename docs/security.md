@@ -93,7 +93,6 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 - `X-Forwarded-Port`, `-Prefix` and `-Server` pass unchanged, they name no address.
 - Hop-by-hop headers (`Connection` and every header it names, `Keep-Alive`, `Proxy-*`, `Te`, `Trailer`,
   `Transfer-Encoding`, `Upgrade`) are never forwarded.
-- Kovexy's captcha cookie is removed before a request goes to a backend, an app never sees a session it could replay.
 - The client towards backends keeps no cookies, answers no `401` or `407` itself and decodes nothing, like Jetty's own
   proxy: a cookie a backend sets for one visitor never reaches another, the backend gets no `Accept-Encoding` the
   visitor did not send, and every answer reaches the visitor as the backend sent it, compressed ones included.
@@ -102,9 +101,9 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 
 - Rules match the decoded and cleaned path. Encodings, dot segments and path parameters (`/admin;x`) cannot slip past
   a block.
-- Routes and captcha paths match without regard to case, so `/ADMIN` cannot slip past a rule for `/admin` on a backend
+- Routes match without regard to case, so `/ADMIN` cannot slip past a rule for `/admin` on a backend
   that ignores case (Windows, macOS shares, some PHP apps). Routes that differ only in case are refused.
-- Exceptions of Basic Auth and captcha still match exactly. A different spelling then needs the login, the stricter
+- Exceptions of Basic Auth still match exactly. A different spelling then needs the login, the stricter
   side.
 - Invalid encoding, NUL or a target that is no path (`OPTIONS *`) gets 400. Jetty refuses ambiguous paths such as
   `//admin` with 400.
@@ -136,7 +135,7 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   the handshake, so parallel handshakes cannot get past the limit.
 - The relay waits until each frame is written, a side that stops reading slows the other down instead of filling
   the memory.
-- A WebSocket that a profile lets in by who the visitor is (an allow list, Basic Auth, a captcha) needs an `Origin`
+- A WebSocket that a profile lets in by who the visitor is (an allow list, Basic Auth) needs an `Origin`
   of the same domain, else 403. A browser sends the address and cached credentials along with a WebSocket any page
   opens. Clients without `Origin` are no browsers and pass. A WebSocket to another domain of the same app is refused
   too on such a profile.
@@ -235,8 +234,7 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - patterns of Nginx Proxy Manager (MIT) on the raw and the decoded query and on the user agent,
   - the list of ai.robots.txt (MIT) for AI crawlers,
   - nothing from Zoraxy, it is AGPL,
-  - patterns are checked in linear time, a crafted 16 KiB query cannot cost minutes of CPU,
-  - never answers with a captcha, a crawler could solve it.
+  - patterns are checked in linear time, a crafted 16 KiB query cannot cost minutes of CPU.
 - **Trap paths:**
   - ban the address (IPv6 per /64) for all domains,
   - bans are checked before anything else, live in SQLite and survive a restart,
@@ -260,19 +258,12 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - the credentials are removed before the request goes to the backend, also on excepted paths.
 - **Rate limits** count per profile and address in one second windows. Old windows are cleared at most once per
   second.
-- **Captcha:**
-  - page tokens are signed with a key that is new on every start,
-  - the return address only takes paths on the same host, never `//host` or a URL,
-  - solved captchas are random IDs in memory, valid for one profile on one domain, at most 100000, oldest go first,
-  - cookie `__Host-`, `HttpOnly`, `SameSite=Lax`, `Secure`,
-  - answers are checked at Google from the server, at most 2 per address at a time and 10 per address (IPv6 per
-    /56) in 10 minutes, more get 429 without a call. Each check costs one of Google's free 10000 a month. Many
-    addresses at once can still use them up, set a budget alert at Google and a captcha exception for your own
-    network,
-  - Google's `hostname` must be the guarded domain and the v3 `action` must be `kovexy`, a token solved on another
-    site with the same key does not count,
-  - a WebSocket the captcha lets in needs an `Origin` of the same domain (see "Connections and WebSockets"),
-  - the rate limit of the profile also covers `/.kovexy/`.
+- **Reserved paths:** `/.kovexy/` answers 404 on every domain, never reaches a backend and counts for the rate limit
+  of the profile.
+- **No captcha:** the Google reCAPTCHA was removed in 0.5.0-test. It added little security, paid solving services
+  get past it and behind a login it protects nothing the login does not, so it was not worth its code (KISS). It also
+  sent visitor data to Google. Real protection is the login (Basic Auth, OIDC) with allow lists. A public app that
+  needs bot protection brings its own or gets a tool like Anubis as its backend.
 
 ## DynDNS
 

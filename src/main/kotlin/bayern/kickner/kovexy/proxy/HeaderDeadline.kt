@@ -23,8 +23,8 @@ private const val SWEEP_INTERVAL_MILLIS = 250L
 /**
  * Closes an HTTP/1.1 connection on a proxy port whose next request header is not complete within [timeoutMillis]:
  * counted from the moment the connection opened (TLS handshake and ALPN included) and again from the end of every
- * response. Before 05.12.2026 only the idle timeout limited such a connection, and every single byte reset it, so a
- * visitor that sent one header line every few seconds held it for ever (Slowloris, review of 03.12.2026, S1).
+ * response. The idle timeout alone would not do, every single byte resets it, so a visitor that sent one header line
+ * every few seconds would hold the connection for ever (Slowloris).
  *
  * A connection is never cut while a request is being handled: long downloads, server-sent events and upgraded
  * WebSockets are not touched. A kept-alive connection without a next request closes after the deadline too, like

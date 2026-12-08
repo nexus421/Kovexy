@@ -556,8 +556,8 @@ data class LimitsConfig(
 )
 
 /**
- * How long data is kept. Daily statistics are kept forever. The defaults (60 days, hourly statistics 30 days) were
- * lowered from 90 days on 02.12.2026, a home server needs no longer history.
+ * How long data is kept. Daily statistics are kept forever. The defaults (60 days, hourly statistics 30 days) fit a
+ * home server, it needs no longer history.
  *
  * @property accessLog Entries of the access log.
  * @property hourlyStats Hourly statistics, with the response time histograms: the median and percentiles reach back
@@ -595,7 +595,6 @@ val DEFAULT_TRAP_PATHS: List<String> = listOf(
  * @property rateLimit Requests per second and IP, off without it.
  * @property allowedMethods Allowed HTTP methods, empty allows all. Others get 405.
  * @property basicAuth HTTP Basic Auth, off without it.
- * @property captcha Captcha before the domain, off without it.
  */
 @Serializable
 data class AccessProfile(
@@ -610,7 +609,6 @@ data class AccessProfile(
     val rateLimit: RateLimitConfig? = null,
     val allowedMethods: List<String> = emptyList(),
     val basicAuth: BasicAuthConfig? = null,
-    val captcha: CaptchaConfig? = null,
 ) {
     /** Whether the profile uses country rules. */
     val usesCountries: Boolean get() = denyCountries.isNotEmpty() || allowCountries.isNotEmpty()
@@ -706,37 +704,3 @@ data class BasicAuthUser(val name: String, val hash: String)
 @Serializable
 data class BasicAuthException(val pathPrefix: String? = null, val cidr: String? = null)
 
-/** reCAPTCHA versions. */
-@Serializable
-enum class RecaptchaVersion {
-    /** The checkbox. */
-    @SerialName("v2")
-    V2,
-
-    /** Invisible, with a score. */
-    @SerialName("v3")
-    V3,
-}
-
-/**
- * A Google reCAPTCHA before the domain (Zoraxy `captcha.Config`). A solved captcha is valid for [sessionDuration], kept
- * only in memory like Zoraxy, a restart asks once more.
- *
- * @property siteKey Google site key.
- * @property secretKey Google secret key.
- * @property recaptchaVersion v2 or v3.
- * @property recaptchaScore Lowest accepted score of v3.
- * @property sessionDuration How long a solved captcha counts.
- * @property protectedPaths Only these path prefixes, empty protects everything.
- * @property exceptions Requests that never see the captcha.
- */
-@Serializable
-data class CaptchaConfig(
-    val siteKey: String = "",
-    val secretKey: String = "",
-    val recaptchaVersion: RecaptchaVersion = RecaptchaVersion.V2,
-    val recaptchaScore: Double = 0.5,
-    val sessionDuration: TextDuration = 1.hours,
-    val protectedPaths: List<String> = emptyList(),
-    val exceptions: List<BasicAuthException> = emptyList(),
-)

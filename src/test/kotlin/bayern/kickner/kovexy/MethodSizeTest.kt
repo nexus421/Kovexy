@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 
 /**
  * No method on the proxy path grows over the size the JIT still compiles. HotSpot leaves methods with more than 8000
- * bytes of bytecode in the interpreter (`-XX:+DontCompileHugeMethods`, the default). `ProxyHandler.dispatch` had
- * 10576 bytes and ran interpreted on every request until it was split on 04.12.2026 (review of 03.12.2026, P3).
+ * bytes of bytecode in the interpreter (`-XX:+DontCompileHugeMethods`, the default), a method on the proxy path would
+ * then run interpreted on every request.
  */
 class MethodSizeTest {
     /**

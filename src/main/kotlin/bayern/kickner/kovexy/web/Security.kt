@@ -77,8 +77,7 @@ val ApplicationCall.adminClientIp: String
 
 /**
  * The visitor's address for a request from [peer] with the relay header [relay]: the address in the header when the
- * peer is loopback, the secret matches and the rest is an IP address, else [peer]. Text that is no address was taken
- * as is before 07.12.2026 (audit run 3, F5).
+ * peer is loopback, the secret matches and the rest is an IP address, else [peer].
  */
 fun relayedClientIp(peer: String, relay: String?): String {
     if (relay == null || isLoopbackHost(peer).not()) return peer

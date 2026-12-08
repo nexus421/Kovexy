@@ -61,7 +61,7 @@ private const val MAX_GEO_FILE_BYTES = 64L * 1024 * 1024
 
 /**
  * Rows per file Kovexy loads at most. The real files have far fewer (2026: about 300.000), the limit keeps a broken or
- * forged file from filling the heap on every start (audit run-2).
+ * forged file from filling the heap on every start.
  */
 private const val MAX_GEO_ROWS = 1_500_000
 
@@ -134,7 +134,7 @@ class GeoDatabase private constructor(
         /**
          * Reads the IPv4 and IPv6 CSV files. Lines that cannot be read are skipped, the files are sorted by range start.
          * Only IP literals and two letter country codes count, nothing is resolved: `InetAddress.getByName` turned every
-         * row that was no IP into a DNS lookup before the proxy ports opened (audit run 3, F16). Skipped lines count
+         * row that was no IP into a DNS lookup before the proxy ports opened. Skipped lines count
          * towards [MAX_GEO_ROWS] too.
          */
         fun load(ipv4: File, ipv6: File): GeoDatabase {
@@ -328,7 +328,7 @@ class Geo(
         lastCheck = now
         ensurePrivateDir(dir)
         var changed = false
-        // Downloaded files with their checksum, they replace the stored ones only once both loaded (audit run 3, F16)
+        // Downloaded files with their checksum, they replace the stored ones only once both loaded
         val downloads = mutableMapOf<String, Pair<File, String>>()
         val result = runCatching {
             try {

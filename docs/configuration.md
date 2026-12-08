@@ -231,8 +231,8 @@ Fixed limits against visitors who do not read their answers, not configurable:
 
 A domain or route uses a profile by name. A route with its own profile replaces the one of the domain completely.
 
-Checks in this order: block lists, allow lists, exploit filter and trap paths, rate limit, allowed methods, captcha,
-Basic Auth. A refused visitor sees a neutral page, the reason goes to the access log and the security events.
+Checks in this order: block lists, allow lists, exploit filter and trap paths, rate limit, allowed methods, Basic
+Auth. A refused visitor sees a neutral page, the reason goes to the access log and the security events.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -254,23 +254,15 @@ Basic Auth. A refused visitor sees a neutral page, the reason goes to the access
 | `basicAuth.users` | required if set | `{ "name": "...", "hash": "..." }`, bcrypt or Argon2id (at most 64 MiB). The admin UI hashes the password |
 | `basicAuth.realm` | `"Restricted"` | |
 | `basicAuth.exceptions` | `[]` | `{ "pathPrefix": "/public" }` or `{ "cidr": "192.168.1.0/24" }` |
-| `captcha.sessionDuration` | `"1h"` | `1m` to `30d`, per profile and domain |
-| `captcha.protectedPaths` | `[]` (all) | Path prefixes that ask for the captcha |
-| `captcha.exceptions` | `[]` | Like `basicAuth.exceptions` |
-| `captcha.siteKey`, `captcha.secretKey` | required if set | Keys of the Google reCAPTCHA site |
-| `captcha.recaptchaVersion` | `"v2"` | `"v2"` (checkbox) or `"v3"` (invisible) |
-| `captcha.recaptchaScore` | `0.5` | Lowest v3 score that passes |
 
 Good to know:
 
 - An address in `allowIps` is also not stopped by an existing ban on a domain and route with this profile.
 - An IP of unknown country (no country data, private addresses) only gets in through `allowIps` or `allowLocal`.
-- The exploit filter has no captcha answer on purpose, a crawler could solve it.
 - A trap path request that a browser sends for another site is only refused, not banned. A route with
   `match: "exact"` for exactly that path disarms the trap.
 - After a successful Basic Auth login the `Authorization` header is removed, the password never reaches the backend.
   Any password length works, below 12 characters the admin UI shows a hint.
-- A solved captcha is kept in memory, a restart asks once more.
 
 #### AI crawler list
 
@@ -286,14 +278,10 @@ top level `aiCrawlers` for every profile:
 - At most 200 characters per entry, 1000 entries in all.
 - The Access page edits both lists and shows the shipped one.
 
-#### Captcha
+#### Reserved paths
 
-- The captcha is Google reCAPTCHA. A visitor without a valid captcha cookie sees a neutral check page with 403.
-- The page posts to `/.kovexy/captcha/verify` on the same domain and goes back to the requested address.
-- The answer is checked at Google from the server, which sends visitor data to Google.
-- Only the captcha page allows Google's scripts and frames in its content security policy.
-- `/.kovexy/` belongs to Kovexy on every domain and never reaches a backend. The rate limit of the profile counts it
-  too.
+- `/.kovexy/` belongs to Kovexy on every domain, answers 404 and never reaches a backend. The rate limit of the
+  profile counts it too.
 
 Kovexy puts no login in front of apps. Apps protect themselves or sit behind Basic Auth. The user headers of forward
 auth tools (`X-Forwarded-User`, `Remote-User`, `X-Auth-Request-User` and their relatives) are removed from every

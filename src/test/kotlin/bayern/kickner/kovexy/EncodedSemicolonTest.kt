@@ -10,8 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * An encoded `;`, `/` or `\` in the path gets 400. Backends read them in different ways, so no reading of Kovexy is
- * safe. Before 07.12.2026 Kovexy checked `/secret/..%3B/../x` as `/x` and the root route forwarded it, while the
- * backend resolved it to `/secret/x` (audit run 3, F1).
+ * safe: `/secret/..%3B/../x` could be checked as `/x` while the backend resolves it to `/secret/x`.
  */
 class EncodedSemicolonTest {
     @Test

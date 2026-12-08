@@ -13,8 +13,8 @@ import kotlin.test.assertTrue
 
 /**
  * Country data is pure data: only IP literals and two letter codes count, nothing is resolved through DNS, and a
- * download replaces the stored files only after it loaded. Before 07.12.2026 every row that was no IP became a DNS
- * lookup before the proxy ports opened, and a download replaced the files before any trial load (audit run 3, F16).
+ * download replaces the stored files only after it loaded. A row that is no IP must never become a DNS lookup before
+ * the proxy ports open.
  */
 class GeoDataTest {
     @Test

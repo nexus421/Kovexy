@@ -19,10 +19,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Visitors that open HTTP/2 streams and never open their flow control window. Each such response kept about 1 MiB of
- * heap and a backend connection, without a limit per address, so a few connections from one address could fill the
- * 512 MiB heap (audit run 3, F2). Now a connection has at most 32 streams, one address at most 64 forwards at once,
- * and a stream without progress is cut.
+ * Visitors that open HTTP/2 streams and never open their flow control window. Each such response keeps heap and a
+ * backend connection, so a connection has at most 32 streams, one address at most 64 forwards at once, and a stream
+ * without progress is cut.
  */
 class StalledHttp2Test {
     /**

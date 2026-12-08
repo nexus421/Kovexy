@@ -16,11 +16,23 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import bayern.kickner.kovexy.proxy.certificateMatchesHost
+import java.math.BigInteger
+import java.security.cert.X509Certificate
+import java.util.Date
+import kotlin.test.assertFalse
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.GeneralName
+import org.bouncycastle.asn1.x509.GeneralNames
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
 /**
  * Backends with `tls`, reached through Jetty's client with [bayern.kickner.kovexy.proxy.HostCheckingTrustManager].
- * Before 06.12.2026 only the name check itself had a test, no request went through the proxy to an HTTPS backend. A
- * certificate signed by a CA of the system cannot be made in a test, so the trusted case stays with the unit test.
+ * Requests go through the proxy to an HTTPS backend, and the name check alone. A certificate signed by a CA of the
+ * system cannot be made in a test, so the trusted case stays with the name check.
  */
 class HttpsBackendTest {
     /** An HTTPS backend with a self-signed certificate, it answers with the head of the request it got. */
@@ -117,5 +129,28 @@ class HttpsBackendTest {
         }
         // A setup problem, not an outage: the backends stay up
         assertTrue(harness.kovexy.backends.all().all { it.healthy })
+    }
+
+    @Test
+    fun backendCertificatesMustNameTheHost() {
+        fun cert(vararg names: GeneralName): X509Certificate {
+            val pair = bayern.kickner.kovexy.tls.newEcKeyPair()
+            val name = X500Name("CN=evil.example")
+            val builder = JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(), Date(System.currentTimeMillis() + 3_600_000), name, pair.public)
+            if (names.isNotEmpty()) builder.addExtension(Extension.subjectAlternativeName, false, GeneralNames(names))
+            return JcaX509CertificateConverter().getCertificate(builder.build(JcaContentSignerBuilder("SHA256withECDSA").build(pair.private)))
+        }
+        val dns = cert(GeneralName(GeneralName.dNSName, "app.example"), GeneralName(GeneralName.dNSName, "*.lan.example"))
+        assertTrue(certificateMatchesHost(dns, "app.example"))
+        assertTrue(certificateMatchesHost(dns, "APP.example"))
+        assertTrue(certificateMatchesHost(dns, "nas.lan.example"))
+        assertFalse(certificateMatchesHost(dns, "a.b.lan.example"), "A wildcard stands for one label")
+        assertFalse(certificateMatchesHost(dns, "other.example"))
+        assertFalse(certificateMatchesHost(dns, "192.168.1.10"), "An IP needs an IP entry")
+        val ip = cert(GeneralName(GeneralName.iPAddress, "192.168.1.10"))
+        assertTrue(certificateMatchesHost(ip, "192.168.1.10"))
+        assertFalse(certificateMatchesHost(ip, "192.168.1.11"))
+        assertFalse(certificateMatchesHost(ip, "app.example"), "A name needs a DNS entry")
+        assertFalse(certificateMatchesHost(cert(), "evil.example"), "The common name does not count")
     }
 }

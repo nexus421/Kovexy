@@ -17,8 +17,8 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 
 /**
- * Bans have an upper bound. Before 07.12.2026 every new address (IPv6 per /64) added one without a limit, and a start
- * loaded every stored row, expired ones too, before the proxy ports opened (audit run 3, F12 and N2).
+ * Bans have an upper bound, every new address (IPv6 per /64) would add one. A start loads only active bans, in a
+ * bounded number, before the proxy ports open.
  */
 class BanLimitTest {
     private fun withStorage(block: (Storage) -> Unit) {

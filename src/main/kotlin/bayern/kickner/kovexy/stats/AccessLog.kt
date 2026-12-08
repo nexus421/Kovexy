@@ -144,7 +144,7 @@ private fun topKeys(r: AccessRecord): List<Pair<TopKind, String>> = listOfNotNul
     TopKind.PATH to r.path,
     TopKind.USER_AGENT to r.userAgent.ifEmpty { TOP_KEY_NO_USER_AGENT },
     r.referer.takeIf { it.isNotEmpty() }?.let { TopKind.REFERER to it },
-    // Cut like in the access log, a visitor's method is no reason for 512 characters (audit run 3, F17)
+    // Cut like in the access log, a visitor's method is no reason for 512 characters
     TopKind.METHOD to r.method.take(16),
     r.block.takeIf { it.isNotEmpty() }?.let { TopKind.BLOCK_KIND to it },
     r.reason.takeIf { it.isNotEmpty() && r.status >= 400 }?.let { TopKind.BLOCK_REASON to it },
@@ -473,8 +473,7 @@ fun sumHistograms(histograms: Collection<LongArray>): LongArray {
 
 /**
  * The top lists of a time range, summed over its days. SQLite sums and sorts, only [limit] entries per kind reach the
- * heap. Loading every key of the range first took about 120 MB per domain for a year of full lists (audit run 3,
- * F17). Kinds without entries are missing from the map.
+ * heap, a year of full lists would take about 120 MB per domain. Kinds without entries are missing from the map.
  *
  * @param from First day, inclusive.
  * @param domain Only this domain, `null` for all.

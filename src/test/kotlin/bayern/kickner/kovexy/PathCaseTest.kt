@@ -1,7 +1,5 @@
 package bayern.kickner.kovexy
 
-import bayern.kickner.kovexy.access.captchaApplies
-import bayern.kickner.kovexy.config.CaptchaConfig
 import bayern.kickner.kovexy.config.DomainConfig
 import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.config.MatchType
@@ -20,8 +18,8 @@ import kotlin.test.assertTrue
 
 /**
  * Route paths match without regard to upper and lower case, like Caddy: a rule for `/secret` also covers `/SECRET`,
- * which a backend on Windows or macOS may serve as the same thing. Before 06.12.2026 `/SECRET` fell through to the
- * route `/` without the rule (review of 03.12.2026, B2). The path itself reaches the backend unchanged.
+ * which a backend on Windows or macOS may serve as the same thing. `/SECRET` must not fall through to the route `/`
+ * without the rule. The path itself reaches the backend unchanged.
  */
 class PathCaseTest {
     private fun route(path: String, match: MatchType = MatchType.PREFIX) = RouteConfig(path, match, target = Target.Deny())
@@ -41,11 +39,6 @@ class PathCaseTest {
         assertEquals("/users", stripPrefix(route("/api"), "/Api/../API/users", normalizePath("/Api/../API/users")))
         assertEquals("/a.txt", pathBelow(route("/files"), "/FILES/a.txt"))
         assertEquals("/x", stripPrefix(route("/über"), "/%C3%9CBER/x", normalizePath("/%C3%9CBER/x")), "Non-ASCII prefixes too")
-    }
-
-    @Test
-    fun captchaPathsMatchInAnyCase(): Unit {
-        assertTrue(captchaApplies(CaptchaConfig(protectedPaths = listOf("/login")), "/LOGIN", excepted = false))
     }
 
     @Test

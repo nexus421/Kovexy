@@ -16,7 +16,7 @@
 | Backends | The servers behind the proxy, with health check |
 | Certificates | State and expiry per domain, "Renew now", ACME settings |
 | Fallback | The answer for unknown domains |
-| Access | Access profiles: IP and country rules, exploit filter, trap paths, rate limit, captcha, Basic Auth, AI crawlers |
+| Access | Access profiles: IP and country rules, exploit filter, trap paths, rate limit, Basic Auth, AI crawlers |
 | DynDNS | Routers that report their current IP, see [DynDNS](#dyndns) |
 | Security | Active bans with "Lift", the latest security events |
 | Webhooks | Targets for events, with a preset for KNot and a test message |
@@ -48,7 +48,7 @@ In this order:
 3. A `Host` that does not match the requested name gets 400.
 4. Plain HTTP gets `308` to HTTPS. Port 80 never reaches a domain.
 5. The domain is chosen by name, unknown names go to the fallback.
-6. Kovexy's own paths under `/.kovexy/` (captcha) never reach a backend.
+6. Kovexy's own paths under `/.kovexy/` answer 404 and never reach a backend.
 7. The most specific route wins:
    - longer paths before shorter ones, exact before prefix,
    - a prefix only matches at path boundaries: `/api` matches `/api/users`, not `/apix`,

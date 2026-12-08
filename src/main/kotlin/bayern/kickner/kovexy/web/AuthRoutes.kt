@@ -134,8 +134,8 @@ fun Route.authRoutes(kovexy: Kovexy) {
         call.response.cookies.append(shortCookie(LOGIN_COOKIE, "", 0, "Lax"))
         val ip = call.adminClientIp
         // The callback is open to anybody, so a failed one counts like a wrong password: five of them lock the address
-        // out of every admin login for 15 minutes, a locked address writes nothing and reaches no provider (review of
-        // 03.12.2026, A2, decided on 04.12.2026)
+        // out of every admin login for 15 minutes, a locked address writes nothing and reaches no provider (decided on
+        // 04.12.2026)
         kovexy.loginThrottle.lockedUntil(ip)?.let { return@get call.loginPage(kovexy, lockedOutText(it), HttpStatusCode.TooManyRequests) }
         val clientKey = parseIpLiteral(ip)?.let { addressKey(InetAddress.getByAddress(it)) }
         val result = withContext(Dispatchers.IO) { oidc.finishLogin(loginCookie, q["state"], q["code"], q["error"], q["error_description"], clientKey) }
@@ -150,7 +150,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
                 return@get call.loginPage(kovexy, loginErrorText(result.value), HttpStatusCode.Forbidden)
             }
         }
-        // The token exchange takes a while, the login mode or the provider may have changed meanwhile (audit run-2)
+        // The token exchange takes a while, the login mode or the provider may have changed meanwhile
         if (kovexy.config.admin.loginMode == LoginMode.PASSWORD || kovexy.oidc !== oidc) {
             staticLog(KLogger.Level.WARN, TAG) { "Dropped OIDC login of '${claims.name}', the login settings changed during the login" }
             return@get call.loginPage(kovexy, "The login settings changed during the login. Please start again.", HttpStatusCode.Forbidden)
@@ -176,7 +176,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
         val mode = kovexy.config.admin.loginMode
         val pending = verifyPending(call.request.cookies[PENDING_COOKIE], kovexy.clock())
         if (mode == LoginMode.OIDC || (mode == LoginMode.BOTH && pending == null)) return@post call.respondRedirect("/login")
-        // The OIDC step may be older than a change of allowedSubjects (audit run-2)
+        // The OIDC step may be older than a change of allowedSubjects
         val allowed = kovexy.config.admin.oidc?.allowedSubjects.orEmpty()
         if (pending != null && allowed.isNotEmpty() && pending.sub !in allowed) {
             call.response.cookies.append(shortCookie(PENDING_COOKIE, "", 0, "Strict"))
@@ -185,7 +185,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
         val password = call.receiveForm()["password"].orEmpty()
         kovexy.loginThrottle.lockedUntil(ip)?.let { return@post call.loginPage(kovexy, lockedOutText(it), HttpStatusCode.TooManyRequests) }
         // Argon2 takes a moment and 64 MiB, so at most two checks run at once, a burst cannot fill the heap. The slot
-        // comes before the attempt is counted: a busy server is no wrong password (audit run-2)
+        // comes before the attempt is counted: a busy server is no wrong password
         // The flag, not the block's result: a timeout right after acquire() would otherwise lose the permit
         var acquired = false
         withTimeoutOrNull(PASSWORD_SLOT_WAIT) { passwordChecks.acquire(); acquired = true }

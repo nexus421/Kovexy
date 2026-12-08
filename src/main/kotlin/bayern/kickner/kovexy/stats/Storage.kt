@@ -155,8 +155,8 @@ private val ALL_TABLES = arrayOf(
  * Whether [file] is a sound Kovexy database to restore: SQLite opens it read-only, `PRAGMA quick_check` says `ok` and
  * every table of [ALL_TABLES] is there. All of them exist since the first release, so every backup Kovexy wrote has
  * them. SQLite's `restore from` checks nothing of that: it took text without an error and an empty file as an empty
- * database (review of 03.12.2026, R1). It has no trigger and no view either, Kovexy creates none. `restore from`
- * would make them live, a trigger could bring back a session after every logout (audit run 3, F14).
+ * database. It has no trigger and no view either, Kovexy creates none. `restore from`
+ * would make them live, a trigger could bring back a session after every logout.
  */
 fun isRestorableDatabase(file: File): Boolean = runCatching {
     val readOnly = SQLiteConfig().apply { setReadOnly(true) }.toProperties()
@@ -221,7 +221,7 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
         }
     }
 
-    /** Creates the file if needed, switches to WAL and brings the schema up to date. */
+    /** Creates the file if needed, switches to WAL and creates missing tables. */
     private fun prepare() {
         if (file.exists().not()) {
             file.createNewFile()
@@ -230,8 +230,6 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
         // Journal mode and VACUUM cannot run inside a transaction, Exposed always opens one
         rawSql("PRAGMA journal_mode = WAL")
         transaction(db) { SchemaUtils.create(*ALL_TABLES) }
-        addMissingColumns()
-        dropRemovedTables()
     }
 
     /** Moves the database and its `-wal` and `-shm` files to `<name>.broken-<time>`, they keep their suffixes. */
@@ -242,38 +240,6 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
             if (source.exists()) Files.move(source.toPath(), File(target.path + suffix).toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
         return target
-    }
-
-    /** Tables of features Kovexy no longer has, so a database from an older version leaves no stale data behind. */
-    private fun dropRemovedTables() {
-        // The login before apps (removed on 19.11.2026) kept its sessions here
-        rawSql("DROP TABLE IF EXISTS app_sessions")
-    }
-
-    /**
-     * Adds columns that newer versions brought to existing tables. SQLite only knows `ALTER TABLE ADD COLUMN`, which
-     * is all that is needed while columns are only added, never changed.
-     */
-    private fun addMissingColumns() {
-        val added = listOf(
-            Triple("sessions", "sub", "VARCHAR(256) NOT NULL DEFAULT 'local'"),
-            Triple("sessions", "name", "VARCHAR(100) NOT NULL DEFAULT 'admin'"),
-            Triple("access_log", "block", "VARCHAR(20) NOT NULL DEFAULT ''"),
-            Triple("stats_hourly", "blocked", "BIGINT NOT NULL DEFAULT 0"),
-            Triple("stats_hourly", "redirected", "BIGINT NOT NULL DEFAULT 0"),
-            Triple("stats_daily", "blocked", "BIGINT NOT NULL DEFAULT 0"),
-            Triple("stats_daily", "redirected", "BIGINT NOT NULL DEFAULT 0"),
-            Triple("stats_hourly", "forwarded", "BIGINT NOT NULL DEFAULT 0"),
-            Triple("stats_daily", "forwarded", "BIGINT NOT NULL DEFAULT 0"),
-        )
-        DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { connection ->
-            added.forEach { (table, column, definition) ->
-                val existing = connection.createStatement().use { st ->
-                    st.executeQuery("PRAGMA table_info($table)").use { rs -> buildSet { while (rs.next()) add(rs.getString("name")) } }
-                }
-                if (column !in existing) connection.createStatement().use { it.execute("ALTER TABLE $table ADD COLUMN $column $definition") }
-            }
-        }
     }
 
     /** Runs one statement on its own connection, outside of any transaction. */
@@ -301,7 +267,6 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
     fun restoreFrom(source: File) {
         rawSql("restore from '${source.absolutePath.replace("'", "''")}'")
         tx { SchemaUtils.create(*ALL_TABLES) }
-        addMissingColumns()
     }
 }
 

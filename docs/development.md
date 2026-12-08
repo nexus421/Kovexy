@@ -19,7 +19,7 @@ They cover, among others:
   large uploads and downloads streamed, backend connections reused, requests that break off on either side.
 - **TLS:** a certificate per domain and the fallback, swaps under load, renewal backoff, only AEAD cipher suites.
 - **Protection:** IP lists, profiles per route, trap paths, exploit filter, AI crawlers, rate limit, Basic Auth,
-  connection limits, reCAPTCHA against a fake Google endpoint, forged address headers, slow visitors.
+  connection limits, forged address headers, slow visitors.
 - **Admin UI:** guards and forms, OIDC against a mock provider, login lockout, fresh login, backup and restore,
   audit diff without secrets, every page in German.
 - **Live changes:** admin port moved, limits changed, an invalid file changing nothing.
@@ -145,7 +145,7 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | `auth` | Password hashing, sessions, login lockout |
 | `stats` | SQLite through Exposed, access log and statistics writer |
 | `notify` | Events and webhooks |
-| `access` | Access profiles: country data, exploit patterns, rate limit, bans, Basic Auth, captcha |
+| `access` | Access profiles: country data, exploit patterns, rate limit, bans, Basic Auth |
 | `dyndns` | DynDNS: address rules, state file of reported addresses and merged allow lists, the `/nic/update` endpoint |
 | `host` | The host itself: listening sockets from `/proc/net/tcp` and `tcp6`, probe of one port |
 | `audit` | Audit log, security events, config diff |
@@ -172,8 +172,8 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | `/settings`, `POST /settings/login`, `POST /settings/password`, `POST /settings/backup`, `POST /settings/restore`, `POST /settings/sessions/end-others` | Settings |
 | `GET /healthz`, `/static/*` | Public |
 
-Every list has `/new` and every item `POST .../delete`. On every proxied domain Kovexy owns `/.kovexy/`:
-`captcha.js` and `POST captcha/verify`.
+Every list has `/new` and every item `POST .../delete`. On every proxied domain Kovexy owns `/.kovexy/`, nothing
+lives there today and every path answers 404.
 
 ## Verification status
 
@@ -185,7 +185,7 @@ Every list has `/new` and every item `POST .../delete`. On every proxied domain 
 | UI at desktop and phone width, light and dark | Checked in the browser with `devRun` |
 | 10000 idle TLS connections | Load test: about 90 MB heap, the 10001st connection is closed |
 | Throughput, latency, memory | Measured against Zoraxy, see [Performance](performance.md) |
-| Real Let's Encrypt, real OIDC provider, real reCAPTCHA, long running operation | Not tested yet |
+| Real Let's Encrypt, real OIDC provider, long running operation | Not tested yet |
 
 ## Languages of the admin UI
 

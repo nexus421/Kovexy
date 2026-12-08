@@ -9,8 +9,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * A `..` segment in any spelling gets 400. Kovexy resolved it for its rules but forwarded the raw path, so
- * `/secret/../x` hit the root route while a backend that routes before resolving saw `/secret/` (audit run 3, N1).
+ * A `..` segment in any spelling gets 400. Kovexy resolves it for its rules but forwards the raw path, so
+ * `/secret/../x` would hit the root route while a backend that routes before resolving sees `/secret/`.
  * Browsers and curl resolve dot segments themselves, only crafted requests carry them. Dots inside a name and single
  * `.` segments stay allowed, a `.` cannot lead out of a protected path.
  */

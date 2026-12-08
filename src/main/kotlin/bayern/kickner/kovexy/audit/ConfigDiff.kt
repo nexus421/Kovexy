@@ -11,7 +11,7 @@ private const val MAX_DIFF_LINES = 4000
 
 /**
  * The config with every secret replaced by [MASK]: password hash, the OIDC client secret of the admin login, Basic Auth
- * hashes, reCAPTCHA secret keys and the values of webhook headers (they usually hold API keys). Empty values stay empty, so the diff still shows when a secret
+ * hashes and the values of webhook headers (they usually hold API keys). Empty values stay empty, so the diff still shows when a secret
  * was set or removed.
  */
 fun maskSecrets(config: KovexyConfig): KovexyConfig = config.copy(
@@ -22,12 +22,10 @@ fun maskSecrets(config: KovexyConfig): KovexyConfig = config.copy(
     accessProfiles = config.accessProfiles.map { profile ->
         profile.copy(
             basicAuth = profile.basicAuth?.let { auth -> auth.copy(users = auth.users.map { it.copy(hash = it.hash.mask()) }) },
-            captcha = profile.captcha?.let { it.copy(secretKey = it.secretKey.mask()) },
         )
     },
     dyndnsClients = config.dyndnsClients.map { it.copy(passwordHash = it.passwordHash.mask()) },
     // A request header for the backend often carries a token (`Authorization: Bearer ...`), like webhook headers
-    // (audit run 3, H-4)
     domains = config.domains.map { domain ->
         domain.copy(routes = domain.routes.map { route -> route.copy(requestHeaders = route.requestHeaders.map { it.copy(value = it.value.mask()) }) })
     },
@@ -48,8 +46,6 @@ private fun secretChanges(old: KovexyConfig, new: KovexyConfig): List<String> = 
     if (old.admin.passwordHash != new.admin.passwordHash) add("admin.passwordHash")
     if (old.admin.oidc?.clientSecret != new.admin.oidc?.clientSecret) add("admin.oidc.clientSecret")
     new.accessProfiles.forEach { profile ->
-        val oldCaptcha = old.accessProfiles.firstOrNull { it.name == profile.name }?.captcha
-        if (oldCaptcha != null && profile.captcha != null && oldCaptcha.secretKey != profile.captcha.secretKey) add("reCAPTCHA secret key in profile ${profile.name}")
         val before = old.accessProfiles.firstOrNull { it.name == profile.name }?.basicAuth?.users.orEmpty().associate { it.name to it.hash }
         profile.basicAuth?.users?.forEach { user ->
             if (before[user.name] != null && before[user.name] != user.hash) add("password of Basic Auth user ${user.name} in profile ${profile.name}")

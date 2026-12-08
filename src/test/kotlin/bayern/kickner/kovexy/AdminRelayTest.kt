@@ -13,8 +13,8 @@ import kotlin.test.assertTrue
 
 /**
  * The secret that hands the visitor's address to the admin UI goes only to the address the admin UI listens on, and
- * only an IP address is believed behind it. A wildcard address cannot be a backend, `0.0.0.0:8000` reached a loopback
- * admin UI without being recognized as it (audit run 3, F4 and F5).
+ * only an IP address is believed behind it. A wildcard address cannot be a backend, `0.0.0.0:8000` would reach a
+ * loopback admin UI without being recognized as it.
  */
 class AdminRelayTest {
     @Test
