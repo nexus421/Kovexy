@@ -3,6 +3,8 @@ package bayern.kickner.kovexy
 import bayern.kickner.kovexy.auth.hashPassword
 import bayern.kickner.kovexy.backup.restoreBackup
 import bayern.kickner.kovexy.backup.writeBackup
+import bayern.kickner.kovexy.web.Icon
+import bayern.kickner.kovexy.web.Nav
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
@@ -49,6 +51,17 @@ class AdminWebTest {
         // 200 with a same-site refresh, so the SameSite=Strict cookie also works after an OIDC redirect
         assertEquals(200, response.status)
         return response.headerAll("Set-Cookie").first { it.startsWith(SESSION_COOKIE_NAME) }.substringBefore(';')
+    }
+
+    @Test
+    fun navigationHasIcons(): Unit = run {
+        val page = get("/", login()).text
+        val nav = page.substringAfter("<nav class=\"side-nav\"").substringBefore("</nav>")
+        Nav.entries.forEach { assertTrue(nav.contains("<path d=\"${it.icon.path}\""), "Icon of ${it.name}") }
+        assertTrue(page.contains("<path d=\"${Icon.LOGOUT.path}\""), "Logout button")
+        // app.css draws the menu symbol itself (.menu > summary::before), an icon there would show it twice
+        val menu = page.substringAfter("<summary class=\"btn sm\">").substringBefore("</summary>")
+        assertTrue(menu.contains("<svg").not(), "No icon in the phone menu button: $menu")
     }
 
     @Test

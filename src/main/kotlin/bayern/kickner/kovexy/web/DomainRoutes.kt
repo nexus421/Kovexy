@@ -76,7 +76,7 @@ fun Route.domainRoutes(kovexy: Kovexy) {
         val config = kovexy.config
         call.page("Domains", call.session, Nav.DOMAINS) {
             pageHeader("Domains", "Domains with their names and routes. Every change applies at once.") {
-                linkButton("/domains/new", "Add domain", "primary")
+                linkButton("/domains/new", "Add domain", "primary", icon = Icon.ADD)
             }
             card {
                 if (config.domains.isEmpty()) p("muted") { +t("No domains yet. Add one to forward a name to a backend.") }
@@ -89,7 +89,7 @@ fun Route.domainRoutes(kovexy: Kovexy) {
                                     td { attributes["data-label"] = t("Domain"); a(href = "/domains/$i") { +domain.name } }
                                     td { attributes["data-label"] = t("Routes"); +domain.routes.joinToString(", ") { it.path + " → " + targetLabel(it.target) } }
                                     td { attributes["data-label"] = t("State"); if (domain.enabled) pill("ok", "enabled") else pill("", "disabled") }
-                                    td("actions") { linkButton("/domains/$i", "Edit", "sm") }
+                                    td("actions") { linkButton("/domains/$i", "Edit", "sm", icon = Icon.EDIT) }
                                 }
                             }
                         }
@@ -247,7 +247,7 @@ private suspend fun ApplicationCall.domainForm(kovexy: Kovexy, index: Int?, doma
                     selectField("Send to backend", "rootBackend", backends.firstOrNull()?.first.orEmpty(), listOf("" to "nothing yet, add routes later") + backends,
                         hint = t("Creates the route / for the whole domain. More routes for single paths can be added later."))
                 }
-                div("btn-row") { submit(if (index == null) "Add domain" else "Save domain") }
+                div("btn-row") { submit(if (index == null) "Add domain" else "Save domain", icon = if (index == null) Icon.ADD else null) }
             }
         }
         if (index != null) {
@@ -264,17 +264,17 @@ private suspend fun ApplicationCall.domainForm(kovexy: Kovexy, index: Int?, doma
                                     td { attributes["data-label"] = t("Match"); +t(route.match.name.lowercase()) }
                                     td { attributes["data-label"] = t("Target"); +targetLabel(route.target) }
                                     td { attributes["data-label"] = t("State"); if (route.enabled) pill("ok", "enabled") else pill("", "disabled") }
-                                    td("actions") { linkButton("/domains/$index/routes/$j", "Edit", "sm") }
+                                    td("actions") { linkButton("/domains/$index/routes/$j", "Edit", "sm", icon = Icon.EDIT) }
                                 }
                             }
                         }
                     }
                 }
-                div("btn-row gap-top") { linkButton("/domains/$index/routes/new", "Add route", "primary") }
+                div("btn-row gap-top") { linkButton("/domains/$index/routes/new", "Add route", "primary", icon = Icon.ADD) }
             }
             card("Delete domain", "danger gap-top") {
                 p("muted") { +t("The certificates stay on disk but are not renewed any more.") }
-                postButton("/domains/$index/delete", "Delete domain", "danger", confirm = t("Delete this domain?"), hidden = mapOf("version" to version))
+                postButton("/domains/$index/delete", "Delete domain", "danger", confirm = t("Delete this domain?"), hidden = mapOf("version" to version), icon = Icon.DELETE)
             }
         }
     }
@@ -417,12 +417,12 @@ private suspend fun ApplicationCall.routeForm(kovexy: Kovexy, domain: Int, index
                 }
                 div("btn-row sticky-save") {
                     submit("Save route", name = "action", value = "save")
-                    submit("Add security headers", "", name = "action", value = "security-headers")
+                    submit("Add security headers", "", name = "action", value = "security-headers", icon = Icon.ADD)
                 }
             }
         }
         if (index != null) card("Delete route", "danger gap-top") {
-            postButton("/domains/$domain/routes/$index/delete", "Delete route", "danger", confirm = t("Delete this route?"), hidden = mapOf("version" to version))
+            postButton("/domains/$domain/routes/$index/delete", "Delete route", "danger", confirm = t("Delete this route?"), hidden = mapOf("version" to version), icon = Icon.DELETE)
         }
     }
 }

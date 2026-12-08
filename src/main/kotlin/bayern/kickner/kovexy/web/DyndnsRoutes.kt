@@ -43,7 +43,7 @@ fun Route.dyndnsRoutes(kovexy: Kovexy) {
         val hosts = config.domains.filter { it.dyndns && it.enabled }.map { it.name }
         call.page("DynDNS", call.session, Nav.DYNDNS) {
             pageHeader("DynDNS", "Routers report their current IP, Kovexy adds it to the allow list of the access profiles you pick.") {
-                linkButton("/dyndns/new", "Add client", "primary")
+                linkButton("/dyndns/new", "Add client", "primary", icon = Icon.ADD)
             }
             if (hosts.isEmpty()) notice("warn", "No domain is used for DynDNS yet. Tick \"Use for DynDNS\" on a domain, clients report to it.")
             else p("muted") { +t("Clients report to {0}.", hosts.joinToString(", ")) }
@@ -64,7 +64,7 @@ fun Route.dyndnsRoutes(kovexy: Kovexy) {
                                         if (shown.isEmpty()) +t("none yet") else +shown.joinToString(", ")
                                     }
                                     td { attributes["data-label"] = t("Last update"); +(report?.updated?.let(::formatTimestamp) ?: t("never")) }
-                                    td("actions") { linkButton("/dyndns/${urlPart(client.name)}", "Edit", "sm") }
+                                    td("actions") { linkButton("/dyndns/${urlPart(client.name)}", "Edit", "sm", icon = Icon.EDIT) }
                                 }
                             }
                         }
@@ -142,7 +142,10 @@ private suspend fun ApplicationCall.clientForm(kovexy: Kovexy, name: String?, cl
             val opens = onlyRestrictedBy(kovexy, name)
             if (opens.isNotEmpty()) {
                 // Not through notice(), it translates its text itself and this one carries a placeholder
-                div("notice warn") { +t("Without this client everybody gets into {0}. No other client uses it and it has no allow list of its own, so deleting the client or unticking the profile opens it.", opens.joinToString(", ")) }
+                div("notice warn") {
+                    icon(Icon.WARNING_FILLED)
+                    span { +t("Without this client everybody gets into {0}. No other client uses it and it has no allow list of its own, so deleting the client or unticking the profile opens it.", opens.joinToString(", ")) }
+                }
             }
         }
         card {
@@ -160,7 +163,7 @@ private suspend fun ApplicationCall.clientForm(kovexy: Kovexy, name: String?, cl
                         }
                     }
                 }
-                div("btn-row") { submit(if (name == null) "Add client" else "Save client") }
+                div("btn-row") { submit(if (name == null) "Add client" else "Save client", icon = if (name == null) Icon.ADD else null) }
             }
         }
         if (name != null) {
@@ -169,7 +172,7 @@ private suspend fun ApplicationCall.clientForm(kovexy: Kovexy, name: String?, cl
                 postButton("$action/password", "New password", "", confirm = t("Replace the password?"), hidden = mapOf("version" to version))
             }
             card("Delete client", "danger gap-top") {
-                postButton("$action/delete", "Delete client", "danger", confirm = t("Delete this client?"), hidden = mapOf("version" to version))
+                postButton("$action/delete", "Delete client", "danger", confirm = t("Delete this client?"), hidden = mapOf("version" to version), icon = Icon.DELETE)
             }
         }
     }

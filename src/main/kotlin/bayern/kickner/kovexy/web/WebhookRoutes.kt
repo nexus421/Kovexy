@@ -35,7 +35,7 @@ fun Route.webhookRoutes(kovexy: Kovexy) {
     get("/webhooks") {
         call.page("Webhooks", call.session, Nav.WEBHOOKS) {
             pageHeader("Webhooks", "Kovexy sends a POST with your template when something happens. Delivery is tried three times.") {
-                linkButton("/webhooks/new", "Add webhook", "primary")
+                linkButton("/webhooks/new", "Add webhook", "primary", icon = Icon.ADD)
             }
             val hooks = kovexy.config.webhooks
             card {
@@ -50,8 +50,8 @@ fun Route.webhookRoutes(kovexy: Kovexy) {
                                     td { attributes["data-label"] = t("URL"); +hook.url }
                                     td { attributes["data-label"] = t("Events"); +t("{0} of {1}", hook.events.size, WebhookEvent.entries.size) }
                                     td("actions") {
-                                        postButton("/webhooks/${urlPart(hook.name)}/test", "Send test", "sm")
-                                        linkButton("/webhooks/${urlPart(hook.name)}", "Edit", "sm")
+                                        postButton("/webhooks/${urlPart(hook.name)}/test", "Send test", "sm", icon = Icon.SEND)
+                                        linkButton("/webhooks/${urlPart(hook.name)}", "Edit", "sm", icon = Icon.EDIT)
                                     }
                                 }
                             }
@@ -164,7 +164,7 @@ private suspend fun ApplicationCall.webhookForm(kovexy: Kovexy, name: String?, h
             }
         }
         if (name != null) card("Delete webhook", "danger gap-top") {
-            postButton("$action/delete", "Delete webhook", "danger", confirm = t("Delete this webhook?"), hidden = mapOf("version" to version))
+            postButton("$action/delete", "Delete webhook", "danger", confirm = t("Delete this webhook?"), hidden = mapOf("version" to version), icon = Icon.DELETE)
         }
     }
 }

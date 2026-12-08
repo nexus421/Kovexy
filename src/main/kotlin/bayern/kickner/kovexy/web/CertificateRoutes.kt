@@ -84,7 +84,7 @@ private suspend fun ApplicationCall.certificatePage(kovexy: Kovexy, problems: Li
                                 td("nowrap") { attributes["data-label"] = t("Valid until"); +(cert.notAfter?.let(::formatTimestamp) ?: "-") }
                                 td { attributes["data-label"] = t("Issuer"); span("small break") { +(cert.issuer ?: "-") } }
                                 td("actions") {
-                                    if (cert.wanted) postButton("/certificates/renew", "Renew now", "sm", hidden = mapOf("domain" to cert.domain))
+                                    if (cert.wanted) postButton("/certificates/renew", "Renew now", "sm", hidden = mapOf("domain" to cert.domain), icon = Icon.REFRESH)
                                 }
                             }
                         }

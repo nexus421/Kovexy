@@ -14,9 +14,11 @@
       const source = document.getElementById(button.dataset.copy);
       if (!source || !navigator.clipboard) return;
       navigator.clipboard.writeText(source.textContent).then(function () {
-        const label = button.textContent;
-        button.textContent = button.dataset.copied || 'Copied';
-        setTimeout(function () { button.textContent = label; }, 1500);
+        // Only the text: a button with an icon keeps it in its own span
+        const target = button.querySelector('.label') || button;
+        const label = target.textContent;
+        target.textContent = button.dataset.copied || 'Copied';
+        setTimeout(function () { target.textContent = label; }, 1500);
       });
     });
   });

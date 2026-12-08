@@ -13,6 +13,7 @@ import io.ktor.server.html.respondHtml
 import kotlinx.html.ButtonType
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
+import kotlinx.html.FlowOrPhrasingContent
 import kotlinx.html.FormMethod
 import kotlinx.html.InputType
 import kotlinx.html.a
@@ -61,20 +62,20 @@ enum class NavGroup(val label: String) {
 }
 
 /** Navigation entries in the order they are shown, each in its [NavGroup]. */
-enum class Nav(val label: String, val href: String, val group: NavGroup) {
-    STATUS("Status", "/", NavGroup.OVERVIEW),
-    STATISTICS("Statistics", "/statistics", NavGroup.OVERVIEW),
-    ACCESS_LOG("Access log", "/access-log", NavGroup.OVERVIEW),
-    DOMAINS("Domains", "/domains", NavGroup.ROUTING),
-    BACKENDS("Backends", "/backends", NavGroup.ROUTING),
-    CERTIFICATES("Certificates", "/certificates", NavGroup.ROUTING),
-    FALLBACK("Fallback", "/fallback", NavGroup.ROUTING),
-    ACCESS("Access", "/access", NavGroup.PROTECTION),
-    DYNDNS("DynDNS", "/dyndns", NavGroup.PROTECTION),
-    SECURITY("Security", "/security", NavGroup.PROTECTION),
-    WEBHOOKS("Webhooks", "/webhooks", NavGroup.SYSTEM),
-    AUDIT("Audit", "/audit", NavGroup.SYSTEM),
-    SETTINGS("Settings", "/settings", NavGroup.SYSTEM),
+enum class Nav(val label: String, val href: String, val group: NavGroup, val icon: Icon) {
+    STATUS("Status", "/", NavGroup.OVERVIEW, Icon.MONITOR_HEART),
+    STATISTICS("Statistics", "/statistics", NavGroup.OVERVIEW, Icon.BAR_CHART),
+    ACCESS_LOG("Access log", "/access-log", NavGroup.OVERVIEW, Icon.RECEIPT_LONG),
+    DOMAINS("Domains", "/domains", NavGroup.ROUTING, Icon.LANGUAGE),
+    BACKENDS("Backends", "/backends", NavGroup.ROUTING, Icon.DNS),
+    CERTIFICATES("Certificates", "/certificates", NavGroup.ROUTING, Icon.VERIFIED_USER),
+    FALLBACK("Fallback", "/fallback", NavGroup.ROUTING, Icon.ALT_ROUTE),
+    ACCESS("Access", "/access", NavGroup.PROTECTION, Icon.VPN_KEY),
+    DYNDNS("DynDNS", "/dyndns", NavGroup.PROTECTION, Icon.ROUTER),
+    SECURITY("Security", "/security", NavGroup.PROTECTION, Icon.SHIELD),
+    WEBHOOKS("Webhooks", "/webhooks", NavGroup.SYSTEM, Icon.WEBHOOK),
+    AUDIT("Audit", "/audit", NavGroup.SYSTEM, Icon.HISTORY),
+    SETTINGS("Settings", "/settings", NavGroup.SYSTEM, Icon.SETTINGS),
 }
 
 /** The grouped navigation with the logout button, the same list in the sidebar and in the phone menu. */
@@ -87,6 +88,7 @@ private fun FlowContent.navigation(active: Nav?) {
                 Nav.entries.filter { it.group == group }.forEach { entry ->
                     a(href = entry.href, classes = if (entry == active) "active" else null) {
                         if (entry == active) attributes["aria-current"] = "page"
+                        icon(entry.icon)
                         +t(entry.label)
                     }
                 }
@@ -94,7 +96,10 @@ private fun FlowContent.navigation(active: Nav?) {
         }
     }
     form(action = "/logout", method = FormMethod.post, classes = "logout") {
-        button(type = ButtonType.submit, classes = "btn ghost sm") { +t("Log out") }
+        button(type = ButtonType.submit, classes = "btn ghost sm") {
+            icon(Icon.LOGOUT)
+            +t("Log out")
+        }
     }
 }
 
@@ -262,10 +267,22 @@ fun FlowContent.card(title: String? = null, classes: String = "", content: DIV.(
     }
 
 /** A message box. [kind] is `success`, `info`, `warn` or `error`. */
-fun FlowContent.notice(kind: String, text: String) = div("notice $kind") { +t(text) }
+fun FlowContent.notice(kind: String, text: String) = div("notice $kind") {
+    icon(noticeIcon(kind))
+    span { +t(text) }
+}
+
+/** The filled icon of a message box of [kind] (`success`, `info`, `warn` or `error`). */
+internal fun noticeIcon(kind: String): Icon = when (kind) {
+    "success" -> Icon.CHECK_CIRCLE_FILLED
+    "warn" -> Icon.WARNING_FILLED
+    "error" -> Icon.ERROR_FILLED
+    else -> Icon.INFO_FILLED
+}
 
 /** An error box listing every problem, e.g. of a rejected config. */
 fun FlowContent.problems(title: String, items: List<String>) = div("notice error") {
+    icon(Icon.ERROR_FILLED)
     div {
         +t(title)
         ul("problems") { items.forEach { li { +it } } }
@@ -275,13 +292,22 @@ fun FlowContent.problems(title: String, items: List<String>) = div("notice error
 /** A colored status pill. [kind] is `ok`, `warn`, `error` or empty for neutral. */
 fun FlowContent.pill(kind: String, text: String) = span("pill $kind".trim()) { +t(text) }
 
-/** A link styled as button. [kind] adds `primary`, `danger`, `ghost` or `sm`. */
-fun FlowContent.linkButton(href: String, label: String, kind: String = "") =
-    a(href = href, classes = "btn $kind".trim()) { +t(label) }
+/** A link styled as button. [kind] adds `primary`, `danger`, `ghost` or `sm`, [icon] goes in front of the label. */
+fun FlowContent.linkButton(href: String, label: String, kind: String = "", icon: Icon? = null) =
+    a(href = href, classes = "btn $kind".trim()) { buttonContent(label, icon) }
+
+/** The label of a button, with an [icon] in its own `span`, so `app.js` can change the text and keep the icon. */
+private fun FlowOrPhrasingContent.buttonContent(label: String, icon: Icon?) {
+    if (icon == null) +t(label)
+    else {
+        icon(icon)
+        span("label") { +t(label) }
+    }
+}
 
 /**
  * A small POST form with a single button, for actions like delete. With [confirm] the browser asks before
- * submitting (through `app.js`).
+ * submitting (through `app.js`). [icon] goes in front of the label.
  */
 fun FlowContent.postButton(
     action: String,
@@ -289,10 +315,11 @@ fun FlowContent.postButton(
     kind: String = "",
     confirm: String? = null,
     hidden: Map<String, String> = emptyMap(),
+    icon: Icon? = null,
 ) = form(action = action, method = FormMethod.post, classes = "inline") {
     if (confirm != null) attributes["data-confirm"] = t(confirm)
     hidden.forEach { (name, value) -> hiddenInput(name = name) { this.value = value } }
-    button(type = ButtonType.submit, classes = "btn $kind".trim()) { +t(label) }
+    button(type = ButtonType.submit, classes = "btn $kind".trim()) { buttonContent(label, icon) }
 }
 
 private val elementCounter = java.util.concurrent.atomic.AtomicLong()
@@ -311,7 +338,7 @@ fun FlowContent.copyBlock(text: String, commandId: String? = null, template: Str
     button(type = ButtonType.button, classes = "btn sm") {
         attributes["data-copy"] = elementId
         attributes["data-copied"] = t("Copied")
-        +t("Copy")
+        buttonContent("Copy", Icon.CONTENT_COPY)
     }
 }
 
@@ -455,12 +482,12 @@ fun FlowContent.selectField(label: String, name: String, selected: String, optio
         if (hint != null) span("hint") { +t(hint) }
     }
 
-/** A plain primary submit button. */
-fun FlowContent.submit(label: String, kind: String = "primary", name: String? = null, value: String? = null) =
+/** A plain primary submit button, [icon] goes in front of the label. */
+fun FlowContent.submit(label: String, kind: String = "primary", name: String? = null, value: String? = null, icon: Icon? = null) =
     button(type = ButtonType.submit, classes = "btn $kind".trim()) {
         if (name != null) this.name = name
         if (value != null) this.value = value
-        +t(label)
+        buttonContent(label, icon)
     }
 
 /** The hidden field with the config version a form is based on, see [bayern.kickner.kovexy.config.LoadedConfig]. */

@@ -151,7 +151,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
     val version = posted ?: kovexy.configStore.current.version
     page("Access", session, Nav.ACCESS, status = if (problems.isEmpty()) HttpStatusCode.OK else HttpStatusCode.BadRequest) {
         pageHeader("Access profiles", "IP and country rules, exploit filter, trap paths, rate limit, methods, captcha and Basic Auth. A domain or route uses a profile by name.") {
-            linkButton("/access/new", "Add profile", "primary")
+            linkButton("/access/new", "Add profile", "primary", icon = Icon.ADD)
         }
         if (problems.isNotEmpty()) problems("Not saved:", problems)
         card {
@@ -165,7 +165,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
                                 td { attributes["data-label"] = t("Profile"); a(href = "/access/${urlPart(profile.name)}") { +profile.name } }
                                 td { attributes["data-label"] = t("Rules"); +profileSummary(profile) }
                                 td { attributes["data-label"] = t("Used by"); +usedBy(config, profile.name).ifEmpty { listOf(t("nothing")) }.joinToString(", ") }
-                                td("actions") { linkButton("/access/${urlPart(profile.name)}", "Edit", "sm") }
+                                td("actions") { linkButton("/access/${urlPart(profile.name)}", "Edit", "sm", icon = Icon.EDIT) }
                             }
                         }
                     }
@@ -181,7 +181,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
             p("muted small") {
                 +t("Last check: {0}. Next check: {1}.", geo.lastCheck?.let(::formatTimestamp) ?: t("none yet"), geo.nextCheck?.let(::formatTimestamp) ?: t("soon"))
             }
-            postButton("/access/geo-check", "Update now", "sm")
+            postButton("/access/geo-check", "Update now", "sm", icon = Icon.REFRESH)
         }
         card("AI crawlers", "gap-top") {
             val shipped = shippedAiBotNames
@@ -464,7 +464,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
         }
         if (name != null) card("Delete profile", "danger gap-top") {
             p("muted") { +t("Only possible while no domain and no route use it.") }
-            postButton("$action/delete", "Delete profile", "danger", confirm = t("Delete this access profile?"), hidden = mapOf("version" to version))
+            postButton("$action/delete", "Delete profile", "danger", confirm = t("Delete this access profile?"), hidden = mapOf("version" to version), icon = Icon.DELETE)
         }
     }
 }

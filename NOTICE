@@ -15,6 +15,10 @@ This product is licensed under the Apache License 2.0 (see LICENSE). It includes
 - htmx and its SSE extension (src/main/resources/static/vendor/htmx)
   https://htmx.org, Zero-Clause BSD, see the LICENSE files in that directory.
 
+- Icons (src/main/kotlin/bayern/kickner/kovexy/web/Icons.kt), path data taken from Material Symbols Rounded
+  https://github.com/google/material-design-icons
+  Copyright Google LLC. Apache License 2.0, the same license as Kovexy, see LICENSE.
+
 - OpenID Connect client and parts of the admin UI, taken from Dirl
   https://github.com/nexus421/Dirl
 

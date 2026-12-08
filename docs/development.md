@@ -199,3 +199,15 @@ Every list has `/new` and every item `POST .../delete`. On every proxied domain 
 - `TranslationsTest` renders every page in German. It fails for a missing translation, for a `t(...)` missing in the
   dictionary and for a lost placeholder. With `KOVEXY_COLLECT_TEXTS=/tmp/texts.txt` it writes the missing texts to
   that file instead, to start a new language.
+
+## Icons
+
+- Material Symbols Rounded (weight 400, grade 0, optical size 24) as inline SVG, no icon font. Enum `Icon` and helper
+  `icon()` in `web/Icons.kt`.
+- Decorative only: always next to a text, `aria-hidden`, color of the text. No icon-only buttons.
+- Line icons in the navigation and on buttons (`linkButton`, `postButton` and `submit` take `icon`), filled icons (`_FILLED`)
+  only in `notice` and `problems`.
+- A button with an icon has its label in `span.label`. `app.js` changes only that span.
+- New icon: copy the `d` attribute of `symbols/web/<name>/materialsymbolsrounded/<name>_24px.svg` (or
+  `_fill1_24px.svg`) from https://github.com/google/material-design-icons into `Icon`. `IconsTest` checks that it is
+  only path data. NOTICE already covers it.

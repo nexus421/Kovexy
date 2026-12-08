@@ -62,7 +62,7 @@ fun Route.backendRoutes(kovexy: Kovexy) {
     get("/backends") {
         call.page("Backends", call.session, Nav.BACKENDS) {
             pageHeader("Backends", "The servers behind the proxy, with health checks.") {
-                linkButton("/backends/new", "Add backend", "primary")
+                linkButton("/backends/new", "Add backend", "primary", icon = Icon.ADD)
             }
             val backends = kovexy.backends.all()
             card {
@@ -85,7 +85,7 @@ fun Route.backendRoutes(kovexy: Kovexy) {
                                         val check = backend.config.healthCheck
                                         +(if (check.path.isEmpty()) t("passive only") else t("GET {0} every {1}", check.path, check.interval))
                                     }
-                                    td("actions") { linkButton("/backends/${urlPart(backend.name)}", "Edit", "sm") }
+                                    td("actions") { linkButton("/backends/${urlPart(backend.name)}", "Edit", "sm", icon = Icon.EDIT) }
                                 }
                             }
                         }
@@ -238,7 +238,7 @@ private suspend fun ApplicationCall.backendForm(
         }
         if (name != null) card("Delete backend", "danger gap-top") {
             p("muted") { +t("Only possible while no domain and not the fallback use it.") }
-            postButton("$action/delete", "Delete backend", "danger", confirm = t("Delete this backend?"), hidden = mapOf("version" to version))
+            postButton("$action/delete", "Delete backend", "danger", confirm = t("Delete this backend?"), hidden = mapOf("version" to version), icon = Icon.DELETE)
         }
     }
 }
@@ -284,13 +284,17 @@ private fun FlowContent.listeningPorts(ports: ResultOf2<List<PortRow>, String>, 
 
 /** What answered on [target] when it was taken into the form. */
 private fun FlowContent.probeResult(target: String, result: PortProbe) = when (result) {
-    is PortProbe.Http -> div("notice " + if (result.tls && result.trustedCertificate.not()) "warn" else "success") {
-        div {
-            +(if (result.tls) t("HTTPS {0}", result.status) else t("HTTP {0}", result.status))
-            +" $target"
-            (result.title ?: result.server)?.let { +": $it" }
-            if (result.tls && result.trustedCertificate.not()) p {
-                +t("The certificate is self signed or does not name this address. Requests fail until you tick Any certificate, only do that for a server on this host.")
+    is PortProbe.Http -> {
+        val kind = if (result.tls && result.trustedCertificate.not()) "warn" else "success"
+        div("notice $kind") {
+            icon(noticeIcon(kind))
+            div {
+                +(if (result.tls) t("HTTPS {0}", result.status) else t("HTTP {0}", result.status))
+                +" $target"
+                (result.title ?: result.server)?.let { +": $it" }
+                if (result.tls && result.trustedCertificate.not()) p {
+                    +t("The certificate is self signed or does not name this address. Requests fail until you tick Any certificate, only do that for a server on this host.")
+                }
             }
         }
     }
