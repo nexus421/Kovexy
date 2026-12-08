@@ -232,4 +232,51 @@ class StalledHttp2Test {
             }
         }
     }
+
+    private fun configWithIdle(backendPort: Int) = """{ "admin": { "port": ADMIN_PORT }, "limits": { "clientIdleTimeout": "5s" },
+        "backends": [ { "name": "big", "address": "127.0.0.1:$backendPort" } ],
+        "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "big" } } ] } ] }"""
+
+    /**
+     * A stream with a heartbeat rarer than the stall period, but more often than `clientIdleTimeout`, is never quiet
+     * for that long and runs to its end, however its heartbeat falls between the stall timeouts.
+     */
+    @Test
+    fun aStreamWithARareHeartbeatRunsToItsEnd(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(configWithIdle(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.server.stalledStreamTimeoutForTests(1.seconds)
+                // 1.5 and 2.5 stall periods between ticks, 12 seconds in all, more than twice clientIdleTimeout
+                listOf("/tick/1500/8", "/tick/2500/5").forEach { path ->
+                    val (socket, answers) = stalledConnection(h.ports.https, "a.test", 1, path = path, stall = false)
+                    socket.use {
+                        repeat(200) { if (answers.ended.isEmpty() && answers.reset.isEmpty() && answers.closed.not()) delay(100) }
+                        assertEquals(setOf(1), answers.ended, "$path ends normally: reset ${answers.reset}, closed ${answers.closed}, body ${answers.body}")
+                        assertTrue(answers.body.endsWith("end"), answers.body.toString())
+                    }
+                }
+            }
+        }
+    }
+
+    /** A stream that is quiet for longer than `clientIdleTimeout` is still cut. */
+    @Test
+    fun aStreamQuietLongerThanTheIdleTimeoutIsCut(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(configWithIdle(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.server.stalledStreamTimeoutForTests(1.seconds)
+                val start = System.currentTimeMillis()
+                val (socket, answers) = stalledConnection(h.ports.https, "a.test", 1, path = "/tick/15000/1", stall = false)
+                socket.use {
+                    repeat(200) { if (answers.ended.isEmpty() && answers.reset.isEmpty() && answers.closed.not()) delay(100) }
+                    val after = System.currentTimeMillis() - start
+                    assertTrue(answers.reset.isNotEmpty() || answers.closed, "the quiet stream is cut")
+                    assertTrue(after in 4_000..9_000, "cut after about clientIdleTimeout, not after $after ms")
+                }
+            }
+        }
+    }
+
 }

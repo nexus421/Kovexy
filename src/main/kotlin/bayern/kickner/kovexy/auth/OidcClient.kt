@@ -79,9 +79,16 @@ sealed interface LoginError {
     /** The code exchange or the ID token validation failed. @property reason For the log. */
     data class InvalidToken(val reason: String) : LoginError
 
-    /** Too many logins of the same address at the same time, no failed login of anybody. */
+    /** Too many logins at the same time, of one address or all together. No failed login of anybody. */
     data object Busy : LoginError
 }
+
+/** Every provider slot is taken right now ([OidcClient.MAX_CONCURRENT_PROVIDER_CALLS]), the provider was not asked. */
+private class ProviderBusy : Exception("Too many concurrent requests to the identity provider")
+
+/** [LoginError.Busy] when the provider was busy, else [other] with the message of this error. */
+private fun Throwable.asLoginError(other: (String) -> LoginError): LoginError =
+    if (this is ProviderBusy) LoginError.Busy else other(message ?: toString())
 
 /**
  * OpenID Connect Authorization Code Flow with PKCE (S256) against any provider with a discovery document, without an
@@ -133,7 +140,7 @@ class OidcClient(
      * parameters are then appended with `&`.
      */
     fun startLogin(): ResultOf2<LoginStart, LoginError> {
-        val provider = providerMetadata().getOrElse { return ResultOf2.Failure(LoginError.ProviderUnavailable(it.message ?: it.toString())) }
+        val provider = providerMetadata().getOrElse { return ResultOf2.Failure(it.asLoginError { reason -> LoginError.ProviderUnavailable(reason) }) }
         val attempt = LoginAttempt(randomToken(), randomToken(), randomToken(), clock())
 
         val params = buildMap {
@@ -183,9 +190,9 @@ class OidcClient(
             if (taken.not()) return ResultOf2.Failure(LoginError.Busy)
         }
         val idToken = try {
-            val provider = providerMetadata().getOrElse { return ResultOf2.Failure(LoginError.ProviderUnavailable(it.message ?: it.toString())) }
+            val provider = providerMetadata().getOrElse { return ResultOf2.Failure(it.asLoginError { reason -> LoginError.ProviderUnavailable(reason) }) }
             exchangeCode(provider, code, attempt.codeVerifier).getOrElse {
-                return ResultOf2.Failure(LoginError.InvalidToken(it.message ?: it.toString()))
+                return ResultOf2.Failure(it.asLoginError { reason -> LoginError.InvalidToken(reason) })
             }
         } finally {
             if (clientKey != null) inFlight.compute(clientKey) { _, count -> count?.minus(1)?.takeIf { it > 0 } }
@@ -218,14 +225,14 @@ class OidcClient(
         check(isSecureEndpoint(parsed.authorizationEndpoint)) { "Authorization endpoint must use https" }
         infoLog { "Loaded OIDC discovery document of ${parsed.issuer}" }
         parsed.also { metadata = it }
-    }.onFailure { discoveryFailedAt = clock() }
+    }.onFailure { if (it !is ProviderBusy) discoveryFailedAt = clock() }
 
     /**
      * Runs [call] if a provider slot is free right now, fails otherwise. Waiting for a slot would hold an IO thread per
      * waiting request, and a flood of anonymous callbacks would then starve the admin UI.
      */
     private fun <T> limited(call: () -> T): T {
-        check(providerCalls.tryAcquire()) { "Too many concurrent requests to the identity provider" }
+        if (providerCalls.tryAcquire().not()) throw ProviderBusy()
         return try {
             call()
         } finally {

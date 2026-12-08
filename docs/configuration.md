@@ -33,7 +33,8 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
   event `configInvalid`, every admin page shows a warning.
 - Missing fields take their default. Kovexy writes only values that differ from it.
 - Before every save the old file goes to `<dataDir>/backups/` (the last 10 stay). The new file is written atomically.
-- Durations are text: `"30s"`, `"5m"`, `"12h"`, `"90d"`.
+- Durations are text: `"30s"`, `"5m"`, `"12h"`, `"90d"`. Write real values, `"Infinity"` or absurdly large ones are
+  not refused and break the field (a ban of `"Infinity"` ends at once).
 
 [kovexy.example.json](../kovexy.example.json) shows every field.
 
@@ -64,8 +65,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 
 | Field | Default | Meaning |
 |---|---|---|
-| `host` | `"127.0.0.1"` | Address of the admin UI |
-| `port` | `8000` | Port, not 80 or 443 |
+| `port` | `8000` | Port on `127.0.0.1`, not 80 or 443 |
 | `publicUrl` | empty | Address in the browser when reached through a domain, for example `https://proxy.example.com`. The only `Origin` accepted besides the local address |
 | `loginMode` | `"password"` | `"password"`, `"oidc"` or `"both"` (OIDC, then the password). OIDC needs `oidc` and `publicUrl`, `both` also a password |
 | `passwordHash` | empty | Argon2id hash (at most 64 MiB). Empty on the first start, Kovexy then creates a password and prints it once |
@@ -73,10 +73,10 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `session.idleTimeout` | `"60m"` | `1m` to `6h` |
 | `session.maxAge` | `"12h"` | `idleTimeout` to `24h` |
 
-- Host and port can change while running, the admin UI moves at once.
-- If the address cannot be bound at start, the proxy runs anyway and the admin UI is tried again every 30 seconds.
-  A later change that cannot be bound keeps the old address.
-- With `0.0.0.0` or `::` the local address counts as loopback.
+- The admin UI listens on `127.0.0.1` only. From another computer it is reached through its domain or an SSH tunnel.
+- The port can change while running, the admin UI moves at once.
+- If the port cannot be bound at start, the proxy runs anyway and the admin UI is tried again every 30 seconds. A
+  later change that cannot be bound keeps the old port.
 - `oidc`: `issuer`, `clientId`, `clientSecret`, `allowedSubjects` (empty: everybody the provider lets through),
   `forceReauth` (default `true`), `scopes` (default `["openid", "profile"]`). Callback URL:
   `<publicUrl>/auth/callback`.

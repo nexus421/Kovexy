@@ -234,10 +234,41 @@ class TestBackend(val port: Int = freePort(), val name: String = "backend") : Au
                     writeFully("second".toByteArray())
                 }
             }
+            // n lines, one every ms milliseconds, like an event stream with a heartbeat, then "end"
+            get("/tick/{ms}/{n}") {
+                val ms = call.parameters["ms"]!!.toLong()
+                val n = call.parameters["n"]!!.toInt()
+                call.respondBytesWriter(ContentType.Text.Plain) {
+                    repeat(n) {
+                        writeFully("tick $it\n".toByteArray())
+                        flush()
+                        delay(ms)
+                    }
+                    writeFully("end".toByteArray())
+                }
+            }
             get("/ws-denied") { call.respond(HttpStatusCode.Forbidden) }
             get("/status/{code}") { call.respond(HttpStatusCode.fromValue(call.parameters["code"]!!.toInt())) }
             webSocket("/ws") {
                 for (frame in incoming) if (frame is Frame.Text) send(Frame.Text("echo:" + frame.readText()))
+            }
+            // Sends frames of 64 KiB as long as anybody takes them, each written before the next like a real app
+            webSocketRaw("/ws-flood") {
+                val chunk = testBytes(64 * 1024)
+                while (true) {
+                    outgoing.send(Frame.Binary(true, chunk))
+                    flush()
+                }
+            }
+            // A text frame and a binary frame of the size in the path, then waits
+            webSocket("/ws-frames/{size}") {
+                send(Frame.Text("hello ä"))
+                send(Frame.Binary(true, testBytes(call.parameters["size"]!!.toInt())))
+                for (frame in incoming) Unit
+            }
+            // The Cookie headers of the handshake, as the backend got them
+            webSocket("/ws-cookies") {
+                send(Frame.Text(call.request.headers.getAll("Cookie").orEmpty().joinToString("\n")))
             }
             route("{...}") {
                 handle {

@@ -12,7 +12,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - The login attempt lives in a signed cookie, the server keeps no state for it.
   - The ID token comes straight from the token endpoint over TLS. `iss`, `aud`, `azp`, `exp`, `iat` and `nonce` are
     checked. `iat` is required, `azp` must name Kovexy whenever it is there.
-  - At most 4 calls to the provider at a time, 2 per address, so one visitor cannot block other logins.
+  - At most 4 calls to the provider at a time, 2 per address, so one visitor cannot block other logins. A login that
+    finds them taken, or a provider that cannot be reached, gets 503 and counts as no failure.
   - A login whose token exchange ends after a change of the login mode or the provider creates no session.
   - Restrict the client to a group at the provider. `allowedSubjects` is a second barrier, checked again in the
     password step of mode `both`.
@@ -26,6 +27,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - The lockout keeps at most 100000 addresses in memory. A full table is cleared, so a flood from many addresses
     cannot fill the heap.
   - A cancelled OIDC login, a login cookie older than 10 minutes or two tabs at once count as failures too.
+  - A callback without the login cookie is no login and counts nothing, so a foreign page that loads the callback in
+    the admin's browser cannot lock the admin out.
   - Every failure is logged and sent as webhook event `adminLoginFailed` (bundled).
 - **Sessions:**
   - In SQLite, only the SHA-256 of the token is stored.
@@ -41,12 +44,20 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - the live status stream when its session ends.
 - **Admin UI behind a domain:** that domain must not lead to another backend or serve static files. An app on the same
   origin could call the admin UI with the admin's cookie. The configuration check refuses it.
-  - The proxy tells the admin UI the real visitor's address with a per-process secret, only when the backend is the
-    admin address itself (or `localhost` for `127.0.0.1`). Behind the secret only an IP address is believed.
+  - The admin UI listens on `127.0.0.1` only, it is never reachable from the network directly.
+  - Its backend is exactly `127.0.0.1:<admin port>`. Another local spelling of that port (`localhost`, `::1`,
+    `127.0.0.2`) is refused, it would reach nothing or another service.
+  - The proxy tells the admin UI the real visitor's address with a per-process secret, only for that backend. Behind
+    the secret only an IP address is believed.
   - `0.0.0.0` and `::` are refused as backend addresses, they reach the admin UI without being recognized as it.
-- **Admin address not available at start:** the proxy runs anyway, the admin UI is tried again every 30 seconds on the
-  same address, never on another one.
+- **Admin port not available at start:** the proxy runs anyway, the admin UI is tried again every 30 seconds on the
+  same port, never on another one.
 - **Watchdog probe port:** only on `127.0.0.1`, answers every request with `ok`, serves nothing else.
+
+**Known limits**
+
+- A login that is being checked while the password changes can keep its session. After changing a leaked password,
+  end the other sessions once more in Settings.
 
 ## Web hardening (taken from Dirl)
 
@@ -88,6 +99,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   `-Email`, `-Groups`, `-Preferred-Username`. Kovexy has no login in front of apps, so an app that trusts them is not
   fooled by a visitor.
 - A route header rule cannot touch `X-Kovexy-Client`, the visitor address Kovexy hands to its admin UI.
+- The admin cookies (`__Host-kovexy-session`, `-login`, `-pending`) reach only Kovexy's open admin listener. A process
+  that holds the admin port while Kovexy does not, or the old port after the admin UI moved, never gets them.
 - Removed headers are also caught in spellings with `_`, `.` or another character instead of `-`, which CGI servers
   read as the same header (`X_Real_IP`).
 - `X-Forwarded-Port`, `-Prefix` and `-Server` pass unchanged, they name no address.
@@ -134,13 +147,14 @@ What Kovexy protects and how. Known limits are named at the end of a section.
 - At most 128 WebSockets in total and 16 per address (IPv6 per /56), one more gets 503. The place is taken before
   the handshake, so parallel handshakes cannot get past the limit.
 - The relay waits until each frame is written, a side that stops reading slows the other down instead of filling
-  the memory.
+  the memory. A side that reads nothing for 30 seconds loses the WebSocket.
 - A WebSocket that a profile lets in by who the visitor is (an allow list, Basic Auth) needs an `Origin`
   of the same domain, else 403. A browser sends the address and cached credentials along with a WebSocket any page
   opens. Clients without `Origin` are no browsers and pass. A WebSocket to another domain of the same app is refused
   too on such a profile.
-- A response a visitor does not read holds up to 1 MiB (Ktor's buffer) and a backend connection. So at most 64
-  requests per address (IPv6 per /56) are forwarded at once, one more gets 503. Loopback is exempt.
+- A response a visitor does not read holds about 1.5 MiB and a backend connection. So at most 64 requests per address
+  (IPv6 per /56) and 160 in total are forwarded at once, one more gets 503. Loopback has no limit of its own but
+  counts for the total.
 - HTTP/2: at most 32 streams per connection. A stream whose data the visitor does not take for 30 seconds is cut. A
   quiet stream (a backend thinking, an event stream) is not cut by this, only after `clientIdleTimeout`.
 
@@ -181,12 +195,17 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   fill the memory and end Kovexy. Only add backends you trust that far.
 - A browser sends each WebSocket message as one frame. An app that sends more than 1 MiB per message from the browser
   does not work behind Kovexy.
+- From a backend a WebSocket frame may have up to 16 MiB. A visitor who stops reading holds a few of them per
+  WebSocket for up to 30 seconds. Only somebody who can make an app send such big messages (usually after its login)
+  can fill the memory that way. An access profile in front of the app keeps strangers away from it.
 - A config change that withdraws access (an address removed from `allowIps`, a new Basic Auth password, a route set
   to deny) refuses new requests at once. Responses that already run, a download, server-sent events or a camera
   stream, go on until the visitor ends them. WebSockets are closed. To cut everything at once, restart Kovexy
   (`systemctl restart kovexy`).
 - A DynDNS report counts only while the client has the password it was made with, a new password drops an address a
   leaked one reported.
+- A request that already waits for its backend when its address is banned still gets its answer. New requests get
+  403 at once.
 - A DynDNS client that reports a new address removes the old one from the allow lists for new requests. WebSockets
   and responses already open from the old address go on. After a router reconnect they are broken anyway.
 
@@ -203,7 +222,9 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   - upload and database are streamed through files, never held in memory. Temporary files an interrupted restore
     left are deleted at the next start,
   - bans are reloaded at once,
-  - a restored database ends every admin login, sessions in the backup may have been ended since.
+  - a restored database ends every admin login, sessions in the backup may have been ended since,
+  - only restore backups you made yourself. A crafted backup can bring back an ended session or end Kovexy, a
+    restore needs a fresh admin login anyway.
 - A stored key that does not match its certificate is not loaded, the domain gets a new certificate.
 - **Command line** (`reset-password`, `login-mode`, `check`, usually as root): never follows a symbolic link inside the
   data directory, creates its files exclusively and changes owner and mode without following links. Whoever controls
@@ -229,7 +250,8 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   The status page warns while no data is loaded and a profile allows countries.
 - **Country data:** checked against the published SHA-256 sum, stored as `0600`, at most 64 MiB and 1.5 million rows
   per file, so a broken file cannot fill the heap. Only IP addresses and two letter codes count, a host name in the
-  file is never looked up. A new download replaces the stored files only after it loaded.
+  file is never looked up. A new download replaces the stored files only after it loaded. The source is trusted: a
+  broken file with a matching checksum can end Kovexy at every start until the source publishes a fixed one.
 - **Exploit filter:**
   - patterns of Nginx Proxy Manager (MIT) on the raw and the decoded query and on the user agent,
   - the list of ai.robots.txt (MIT) for AI crawlers,

@@ -110,9 +110,14 @@ data class AiCrawlersConfig(val add: List<String> = emptyList(), val ignore: Lis
 const val MAX_AI_CRAWLER_ENTRY = 200
 
 /**
- * The admin UI. It runs in the same Jetty server as the proxy, on its own connector.
+ * The address the admin UI listens on, always. From elsewhere it is reached through its domain (Kovexy's proxy on the
+ * same machine) or an SSH tunnel, never directly over the network.
+ */
+const val ADMIN_HOST = "127.0.0.1"
+
+/**
+ * The admin UI. It runs in the same Jetty server as the proxy, on its own connector on [ADMIN_HOST].
  *
- * @property host Address the admin UI binds to, loopback by default.
  * @property port Port of the admin UI.
  * @property publicUrl URL in the browser when the admin UI is reached through a domain, e.g. `https://proxy.example.com`.
  *   The only accepted `Origin` besides the local address. Empty when the admin UI is only used locally.
@@ -124,7 +129,6 @@ const val MAX_AI_CRAWLER_ENTRY = 200
  */
 @Serializable
 data class AdminConfig(
-    val host: String = "127.0.0.1",
     val port: Int = 8000,
     val publicUrl: String = "",
     val loginMode: LoginMode = LoginMode.PASSWORD,

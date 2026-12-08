@@ -14,6 +14,7 @@ import bayern.kickner.kovexy.backup.MAX_BACKUP_BYTES
 import bayern.kickner.kovexy.backup.backupFileName
 import bayern.kickner.kovexy.backup.restoreBackup
 import bayern.kickner.kovexy.backup.writeBackup
+import bayern.kickner.kovexy.config.ADMIN_HOST
 import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.audit.AuditAction
 import bayern.kickner.kovexy.config.LimitsConfig
@@ -94,7 +95,6 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
         val next = if (problems.isNotEmpty()) null else { c: KovexyConfig ->
             c.copy(
                 admin = c.admin.copy(
-                    host = params["adminHost"].orEmpty().trim(),
                     port = port,
                     publicUrl = params["publicUrl"].orEmpty().trim(),
                     session = c.admin.session.copy(idleTimeout = idle!!, maxAge = maxAge!!),
@@ -109,8 +109,7 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
         }
         val saved = if (next == null) problems else call.saveConfig(params["version"], next)
         if (saved == null) {
-            val moved = current.admin.host != kovexy.config.admin.host || current.admin.port != kovexy.config.admin.port
-            if (moved) staticLog(KLogger.Level.INFO, TAG) { "Admin UI moved to ${kovexy.config.admin.host}:${kovexy.server.adminPort}" }
+            if (current.admin.port != kovexy.config.admin.port) staticLog(KLogger.Level.INFO, TAG) { "Admin UI moved to port ${kovexy.server.adminPort}" }
             return@post call.respondRedirect("/settings?done=settings-saved")
         }
         call.settingsPage(kovexy, saved, params["version"], params)
@@ -314,11 +313,9 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
         card("Server settings", "gap-top") {
             form(action = "/settings", method = FormMethod.post, classes = "form") {
                 versionField(version)
-                fold("Admin UI", "${config.admin.host}:${config.admin.port}", open = problems.isNotEmpty()) {
-                    div("grid-2") {
-                        textField("Address", "adminHost", v("adminHost", config.admin.host), hint = t("127.0.0.1 keeps it local. Changing it moves the UI at once. Browsers keep the login only on localhost or over HTTPS through the public URL."))
-                        textField("Port", "adminPort", v("adminPort", config.admin.port.toString()), type = InputType.number)
-                    }
+                fold("Admin UI", "$ADMIN_HOST:${config.admin.port}", open = problems.isNotEmpty()) {
+                    textField("Port", "adminPort", v("adminPort", config.admin.port.toString()), type = InputType.number,
+                        hint = t("The admin UI listens on 127.0.0.1 only, reach it through the public URL or an SSH tunnel. Changing the port moves it at once."))
                     textField("Public URL", "publicUrl", v("publicUrl", config.admin.publicUrl), required = false, placeholder = "https://proxy.example.com",
                         hint = t("When the UI is reached through a domain whose target is 127.0.0.1:{0}. Empty for local use only.", config.admin.port))
                     selectField("Language", "language", v("language", config.language), LANGUAGES.map { it.key to it.value })
@@ -353,7 +350,7 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                         textField("Keep the audit log", "retentionAudit", v("retentionAudit", config.retention.audit.toString()))
                         textField("Keep security events", "retentionSecurity", v("retentionSecurity", config.retention.securityEvents.toString()))
                     }
-                    checkField("Check for updates", "updateCheck", c("updateCheck", "adminHost", config.updateCheck), "asks GitHub at most once an hour while the UI is used")
+                    checkField("Check for updates", "updateCheck", c("updateCheck", "adminPort", config.updateCheck), "asks GitHub at most once an hour while the UI is used")
                 }
                 div("btn-row sticky-save") { submit("Save settings") }
             }

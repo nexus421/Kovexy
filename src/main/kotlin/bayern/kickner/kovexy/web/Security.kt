@@ -49,21 +49,12 @@ val SessionTokenKey = AttributeKey<String>("kovexy.session.token")
 val ApplicationCall.session: Session get() = attributes[SessionKey]
 
 /**
- * The origins the admin UI accepts for form posts: the local address of the admin connector (with `localhost` and
- * `127.0.0.1` both when it listens on loopback) and the origin of `publicUrl`.
+ * The origins the admin UI accepts for form posts: its local address, as `127.0.0.1` and as `localhost` (an SSH tunnel
+ * usually opens one of them), and the origin of `publicUrl`.
  */
 fun allowedOrigins(admin: AdminConfig, port: Int): Set<String> = buildSet {
-    val host = admin.host
-    when (host) {
-        // A wildcard bind is reached locally through loopback, from outside only through the public URL
-        "127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0", "::", "[::]" -> {
-            add("http://127.0.0.1:$port")
-            add("http://localhost:$port")
-            add("http://[::1]:$port")
-        }
-
-        else -> add("http://${if (':' in host) "[$host]" else host}:$port")
-    }
+    add("http://127.0.0.1:$port")
+    add("http://localhost:$port")
     if (admin.publicUrl.isNotEmpty()) runCatching { URI(admin.publicUrl) }.getOrNull()?.let { add("${it.scheme}://${it.rawAuthority}") }
 }
 

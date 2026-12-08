@@ -80,14 +80,14 @@ class ConfigTest {
     fun adminDomainHasNoAppRoutes(): Unit {
         fun backend(name: String, address: String) = bayern.kickner.kovexy.config.BackendConfig(name, address)
         fun config(vararg routes: RouteConfig) = KovexyConfig(
-            backends = listOf(backend("admin", "127.0.0.1:8000"), backend("local", "localhost:8000"), backend("app", "127.0.0.1:3000"), backend("remote", "192.168.1.20:8000")),
+            backends = listOf(backend("admin", "127.0.0.1:8000"), backend("app", "127.0.0.1:3000"), backend("remote", "192.168.1.20:8000")),
             domains = listOf(DomainConfig("kovexy.test", routes = routes.toList())),
         )
         val mixed = validateConfig(config(RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/app", target = Target.Backend("app"))))
         assertTrue(mixed.any { "admin UI" in it && "app" in it }, mixed.toString())
         val clean = config(
             RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/old", target = Target.Redirect("https://kovexy.test/")),
-            RouteConfig("/no", target = Target.Deny()), RouteConfig("/x", target = Target.Backend("local")),
+            RouteConfig("/no", target = Target.Deny()),
         )
         assertEquals(emptyList(), validateConfig(clean))
         val files = validateConfig(config(RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/files", target = Target.Static("/tmp"))))

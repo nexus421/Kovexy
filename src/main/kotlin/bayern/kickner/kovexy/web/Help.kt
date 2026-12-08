@@ -53,12 +53,10 @@ private val HELP: Map<String, HelpText> = mapOf(
         "It applies to every page at once. Logs, error messages of the configuration check, webhook texts and what visitors see stay English.",
         "The language you read most easily.",
     ),
-    "adminHost" to HelpText(
-        "The address the admin UI listens on.",
-        "127.0.0.1 means only this computer, 0.0.0.0 means every network. A change moves the UI at once, you may lose the connection.",
-        "127.0.0.1, and reach the UI through a domain with an access profile.",
+    "adminPort" to HelpText(
+        "The port of the admin UI on 127.0.0.1. It must not be 80 or 443.",
+        "A change moves the UI at once. From another computer the UI is reached through its domain or an SSH tunnel.",
     ),
-    "adminPort" to HelpText("The port of the admin UI. It must not be 80 or 443.", "A change moves the UI at once."),
     "publicUrl" to HelpText(
         "The address you type in the browser when the admin UI is reached through a domain of Kovexy, for example https://proxy.example.com.",
         "It is the only other origin the UI accepts besides the local address, and OIDC needs it for the callback. Without it the login only works on localhost.",

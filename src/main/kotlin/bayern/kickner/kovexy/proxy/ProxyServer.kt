@@ -2,6 +2,7 @@ package bayern.kickner.kovexy.proxy
 
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
+import bayern.kickner.kovexy.config.ADMIN_HOST
 import bayern.kickner.kovexy.config.AdminConfig
 import bayern.kickner.kovexy.access.addressKey
 import bayern.kickner.kovexy.config.Cidr
@@ -79,7 +80,7 @@ val STALLED_STREAM_TIMEOUT: Duration = 30.seconds
  * The Jetty server behind Ktor, with three kinds of connectors:
  *
  * - plain HTTP on [Ports.http] and TLS on [Ports.https], both on every interface,
- * - the admin UI on `admin.host:admin.port`, plain HTTP, added after the start and moved while running when the
+ * - the admin UI on [ADMIN_HOST] and `admin.port`, plain HTTP, added after the start and moved while running when the
  *   config changes (Jetty's public `addConnector`/`removeConnector`, tested in the PoC).
  *
  * TLS uses the [DynamicKeyManager] through an own `SSLContext` set on Jetty's `SslContextFactory` via Ktor's hook
@@ -121,9 +122,6 @@ class ProxyServer(
     var adminPort: Int = -1
         private set
 
-    /** Address the admin UI listens on (`admin.host`), `null` before it opened. */
-    val adminHost: String? get() = admin?.first?.host
-
     init {
         val password = randomToken(18).toCharArray()
         val keyStore = KeyStore.getInstance("PKCS12").apply {
@@ -149,7 +147,7 @@ class ProxyServer(
                         handler?.let {
                             // A request body must arrive at MIN_UPLOAD_BYTES_PER_SECOND at least, a header in time
                             // (Slowloris)
-                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(it, MIN_UPLOAD_BYTES_PER_SECOND, 0)), { quietLimit }, { stallPeriod })
+                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(it, MIN_UPLOAD_BYTES_PER_SECOND, 0))) { quietLimit }
                         }
                     }
                 })
@@ -201,7 +199,7 @@ class ProxyServer(
         updateLimits(limits)
         runCatching { openProbe() }.onFailure { staticLog(KLogger.Level.ERROR, TAG) { "Cannot open the probe port on loopback: ${it.message}" } }
         return runCatching { openAdmin(adminConfig) }.exceptionOrNull()?.let {
-            "Cannot open the admin UI on ${adminConfig.host}:${adminConfig.port}: ${it.message}"
+            "Cannot open the admin UI on $ADMIN_HOST:${adminConfig.port}: ${it.message}"
         }
     }
 
@@ -272,7 +270,7 @@ class ProxyServer(
     @Synchronized
     fun updateAdmin(config: AdminConfig): String? {
         val current = admin
-        if (current != null && current.first.host == config.host && current.first.port == config.port) {
+        if (current != null && current.first.port == config.port) {
             admin = config to current.second
             return null
         }
@@ -283,8 +281,8 @@ class ProxyServer(
                 jetty.removeConnector(old)
             }
         }.exceptionOrNull()?.let {
-            val message = "Cannot open the admin UI on ${config.host}:${config.port}: ${it.message}"
-            if (current != null) staticLog(KLogger.Level.ERROR, TAG) { "$message. It stays on ${current.first.host}:${current.first.port}" }
+            val message = "Cannot open the admin UI on $ADMIN_HOST:${config.port}: ${it.message}"
+            if (current != null) staticLog(KLogger.Level.ERROR, TAG) { "$message. It stays on port ${current.first.port}" }
             message
         }
     }
@@ -294,7 +292,7 @@ class ProxyServer(
             sendServerVersion = false
             sendDateHeader = false
         })).apply {
-            host = config.host
+            host = ADMIN_HOST
             port = config.port
         }
         jetty.addConnector(connector)
@@ -306,7 +304,7 @@ class ProxyServer(
         }
         admin = config to connector
         adminPort = connector.localPort
-        staticLog(KLogger.Level.INFO, TAG) { "Admin UI on http://${config.host}:${connector.localPort}" }
+        staticLog(KLogger.Level.INFO, TAG) { "Admin UI on http://$ADMIN_HOST:${connector.localPort}" }
     }
 
     /** Applies new limits to the proxy connectors, for new connections and requests. */
@@ -470,38 +468,55 @@ internal class NeutralErrorHandler : ErrorHandler() {
  *
  * HTTP/2 streams time out after [STALLED_STREAM_TIMEOUT] already, so a write the visitor does not take is cut early
  * (Jetty fails a pending write without asking the listeners). A stream that is only quiet reaches the listeners after
- * every such period ([stallPeriod] milliseconds). It is passed on only once it has been quiet for [quietLimit]
- * milliseconds in a row, as long as on HTTP/1.1.
+ * every such period. It is passed on only once nothing was written to or read from it for
+ * [quietLimit] milliseconds, as long as on HTTP/1.1 (at most one period later). The quiet time counts from the last
+ * activity, so a heartbeat rarer than the period keeps the stream open.
  */
-internal class WaitWithoutIdleTimeout(handler: Handler, private val quietLimit: () -> Long, private val stallPeriod: () -> Long) : Handler.Wrapper(handler) {
-    override fun handle(request: Request, response: Response, callback: Callback): Boolean =
-        super.handle(OnlyAfterCommit(request, response, quietLimit, stallPeriod), response, callback)
+internal class WaitWithoutIdleTimeout(handler: Handler, private val quietLimit: () -> Long) : Handler.Wrapper(handler) {
+    override fun handle(request: Request, response: Response, callback: Callback): Boolean {
+        val activity = Activity()
+        val tracked = TrackedResponse(request, response, activity)
+        return super.handle(OnlyAfterCommit(request, tracked, quietLimit, activity), tracked, callback)
+    }
 
-    /** Passes idle timeout listeners on with the condition that the [response] has started. */
+    /** Milliseconds (monotonic) of the last read or write of one request. */
+    private class Activity {
+        @Volatile
+        var last: Long = now()
+
+        fun touch() {
+            last = now()
+        }
+
+        companion object {
+            fun now(): Long = System.nanoTime() / 1_000_000
+        }
+    }
+
+    /** Notes every write as activity. */
+    private class TrackedResponse(request: Request, response: Response, private val activity: Activity) : Response.Wrapper(request, response) {
+        override fun write(last: Boolean, byteBuffer: java.nio.ByteBuffer?, callback: Callback) {
+            activity.touch()
+            super.write(last, byteBuffer, callback)
+        }
+    }
+
+    /** Passes idle timeout listeners on with the condition that the [response] has started, and notes every read. */
     private class OnlyAfterCommit(
         request: Request,
         private val response: Response,
         private val quietLimit: () -> Long,
-        private val stallPeriod: () -> Long,
+        private val activity: Activity,
     ) : Request.Wrapper(request) {
         private val http2 = request.connectionMetaData.httpVersion == org.eclipse.jetty.http.HttpVersion.HTTP_2
-        private var quietSince = 0L
-        private var lastTimeout = 0L
+
+        override fun read(): org.eclipse.jetty.io.Content.Chunk? = super.read().also { if (it != null) activity.touch() }
 
         override fun addIdleTimeoutListener(onIdleTimeout: Predicate<TimeoutException>) {
             super.addIdleTimeoutListener { timeout -> response.isCommitted && quietLongEnough() && onIdleTimeout.test(timeout) }
         }
 
-        /** Always on HTTP/1.1, whose idle period is the limit itself. On HTTP/2 once the timeouts came in a row for [quietLimit]. */
-        @Synchronized
-        private fun quietLongEnough(): Boolean {
-            if (http2.not()) return true
-            val now = System.nanoTime() / 1_000_000
-            val period = stallPeriod()
-            // A gap longer than one period means the stream was active in between, the quiet time starts again
-            if (lastTimeout == 0L || now - lastTimeout > 2 * period) quietSince = now - period
-            lastTimeout = now
-            return now - quietSince >= quietLimit()
-        }
+        /** Always on HTTP/1.1, whose idle period is the limit itself. On HTTP/2 once quiet for [quietLimit]. */
+        private fun quietLongEnough(): Boolean = http2.not() || Activity.now() - activity.last >= quietLimit()
     }
 }

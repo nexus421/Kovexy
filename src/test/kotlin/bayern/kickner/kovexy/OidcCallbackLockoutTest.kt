@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 
 /**
  * Failed OIDC callbacks share the lockout of the password login, so calls of `/auth/callback` cannot write audit
- * entries and security events without any limit.
+ * entries and security events without any limit. A callback without the login cookie is no login attempt at all: a
+ * foreign page can make the admin's browser load the callback, but cannot send the cookie with it.
  */
 class OidcCallbackLockoutTest {
     // Real time: the mock provider signs its ID tokens with the real clock
@@ -40,7 +41,12 @@ class OidcCallbackLockoutTest {
         oidc.close()
     }
 
-    private fun forgedCallback() = rawRequest(harness.adminPort, host, "/auth/callback?code=x&state=y")
+    /** A callback with a login cookie that is not Kovexy's, a login attempt that failed. */
+    private fun forgedCallback() = rawRequest(harness.adminPort, host, "/auth/callback?code=x&state=y", headers = listOf("Cookie" to "__Host-kovexy-login=forged"))
+
+    /** What an `<img>` or `<iframe>` on a foreign page sends: no login cookie, `Sec-Fetch-Site: cross-site`. */
+    private fun foreignCallback(query: String = "code=x&state=y") =
+        rawRequest(harness.adminPort, host, "/auth/callback?$query", headers = listOf("Sec-Fetch-Site" to "cross-site", "Sec-Fetch-Dest" to "image"))
 
     private fun failedLogins() = harness.kovexy.audit.latest(AuditAction.LOGIN_FAILED, limit = 100_000).size
 
@@ -83,4 +89,20 @@ class OidcCallbackLockoutTest {
         assertNull(harness.kovexy.loginThrottle.lockedUntil("127.0.0.1"))
         repeat(4) { assertEquals(403, forgedCallback().status, "The count starts again") }
     }
+
+    @Test
+    fun aForeignPageCannotLockTheAdminOut(): Unit {
+        repeat(20) { assertEquals(403, foreignCallback().status) }
+        repeat(5) { assertEquals(403, foreignCallback("error=access_denied&state=y").status, "a cancelled login without cookie neither") }
+        assertNull(harness.kovexy.loginThrottle.lockedUntil("127.0.0.1"), "no lockout")
+        assertEquals(0, failedLogins(), "no failed login in the audit log")
+        assertEquals(200, realLogin(), "the admin logs in")
+    }
+
+    @Test
+    fun aLockedAddressStaysLockedForCallbacksWithoutCookie(): Unit {
+        repeat(5) { forgedCallback() }
+        assertEquals(429, foreignCallback().status)
+    }
+
 }

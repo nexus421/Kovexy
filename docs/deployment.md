@@ -97,8 +97,8 @@ Then:
   front. Add an allow list for your home network or switch to OIDC.
 - **That domain belongs to the admin UI alone.** It may have redirects and deny routes, but no other backend and no
   static files. An app on the same origin could use your login. The configuration check refuses it.
-- **Use loopback as address.** Kovexy recognizes the admin UI only by the admin port on `127.0.0.1`, `::1`, `localhost`
-  or the admin address, not by the LAN address of the host.
+- **Use `127.0.0.1:<admin port>` as backend address.** The admin UI listens there only, the configuration check
+  refuses `localhost`, `::1` or another address on that port.
 - **The admin UI sees the real visitor.** The proxy hands it the address in a header signed per process, so lockouts
   and logs are right. `X-Forwarded-For` is never believed there.
 
@@ -150,7 +150,7 @@ certificate. It means the route is missing, not that the firewall blocks.
 - 80 and 443 must be reachable from the internet for every domain that should get a certificate.
 - If one of them cannot be bound, Kovexy ends with exit code 78 and systemd tries again (see
   [Coming back by itself](#coming-back-by-itself)).
-- An admin address that cannot be bound does not stop the proxy.
+- An admin port that cannot be bound does not stop the proxy.
 
 ## A tunnel or proxy in front of Kovexy
 
@@ -212,7 +212,7 @@ After changing the unit run `sudo systemctl daemon-reload`.
   - A Kovexy that hangs stops reporting. After 30 seconds systemd kills and restarts it, the journal shows
     `Watchdog timeout`.
   - The probe port has no connection limits, so a flood on the proxy ports does not look like a hang.
-- **Admin address not available** (for example a VPN address at boot): the proxy starts anyway. The admin UI is tried
+- **Admin port not available** (another program holds it): the proxy starts anyway. The admin UI is tried
   again every 30 seconds. Webhook events `adminUnavailable` and `adminAvailable`.
 - **Broken database:** `kovexy.db` is moved to `kovexy.db.broken-<time>` and a new one is created. Statistics, logs,
   sessions and bans start empty, `kovexy.json` and the certificates stay. Webhook event `databaseReplaced`. Other

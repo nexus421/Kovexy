@@ -86,7 +86,6 @@ class FreshLoginTest {
             "maxAcceptsPerSecond" to c.limits.maxAcceptsPerSecond.toString(),
             "maxConnectionsPerAddress" to c.limits.maxConnectionsPerAddress.toString(),
             "adminPort" to c.admin.port.toString(),
-            "adminHost" to c.admin.host,
             "publicUrl" to c.admin.publicUrl,
             "language" to c.language,
         ), cookie)

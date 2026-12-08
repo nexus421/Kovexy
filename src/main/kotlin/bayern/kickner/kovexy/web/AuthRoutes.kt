@@ -116,6 +116,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
             }
 
             is ResultOf2.Failure -> {
+                if (start.value == LoginError.Busy) return@get call.loginPage(kovexy, loginErrorText(start.value), HttpStatusCode.ServiceUnavailable)
                 staticLog(KLogger.Level.ERROR, TAG) { "Cannot start the OIDC login: ${start.value}" }
                 call.loginPage(kovexy, "The identity provider is not reachable. Try again in a moment.", HttpStatusCode.ServiceUnavailable)
             }
@@ -133,17 +134,22 @@ fun Route.authRoutes(kovexy: Kovexy) {
         val loginCookie = call.request.cookies[LOGIN_COOKIE]
         call.response.cookies.append(shortCookie(LOGIN_COOKIE, "", 0, "Lax"))
         val ip = call.adminClientIp
-        // The callback is open to anybody, so a failed one counts like a wrong password: five of them lock the address
-        // out of every admin login for 15 minutes, a locked address writes nothing and reaches no provider (decided on
-        // 04.12.2026)
+        // The callback is open to anybody, so a failed one with a login cookie counts like a wrong password: five of
+        // them lock the address out of every admin login for 15 minutes, a locked address writes nothing and reaches
+        // no provider (decided on 04.12.2026)
         kovexy.loginThrottle.lockedUntil(ip)?.let { return@get call.loginPage(kovexy, lockedOutText(it), HttpStatusCode.TooManyRequests) }
+        // Without the login cookie there was no login: a foreign page can make the admin's browser load this URL, but
+        // the SameSite=Lax cookie never goes along with an image or a frame. No failure, no event, no webhook.
+        if (loginCookie == null) return@get call.loginPage(kovexy, loginErrorText(LoginError.UnknownAttempt), HttpStatusCode.Forbidden)
         val clientKey = parseIpLiteral(ip)?.let { addressKey(InetAddress.getByAddress(it)) }
         val result = withContext(Dispatchers.IO) { oidc.finishLogin(loginCookie, q["state"], q["code"], q["error"], q["error_description"], clientKey) }
         val claims = when (result) {
             is ResultOf2.Success -> result.value.also { kovexy.loginThrottle.success(ip) }
             is ResultOf2.Failure -> {
-                // Busy is nobody's failed login, it is no event, no webhook and no failure
-                if (result.value == LoginError.Busy) return@get call.loginPage(kovexy, loginErrorText(result.value), HttpStatusCode.ServiceUnavailable)
+                // A busy or unreachable provider is nobody's failed login, it is no event, no webhook and no failure
+                if (result.value == LoginError.Busy || result.value is LoginError.ProviderUnavailable) {
+                    return@get call.loginPage(kovexy, loginErrorText(result.value), HttpStatusCode.ServiceUnavailable)
+                }
                 kovexy.loginThrottle.begin(ip)
                 staticLog(KLogger.Level.WARN, TAG) { "OIDC login failed: ${result.value}" }
                 call.failedLogin(kovexy, Actor("unknown", "unknown", call.adminClientIp), "OIDC: ${result.value::class.simpleName}")
@@ -276,5 +282,5 @@ private fun loginErrorText(error: LoginError): String = when (error) {
     LoginError.StateMismatch -> "The login response did not belong to this browser. Please start again."
     is LoginError.ProviderUnavailable -> "The identity provider is not reachable."
     is LoginError.InvalidToken -> "The identity provider's answer could not be verified."
-    LoginError.Busy -> "Another login from this address is running. Please start again in a moment."
+    LoginError.Busy -> "Too many logins at the same time. Please start again in a moment."
 }

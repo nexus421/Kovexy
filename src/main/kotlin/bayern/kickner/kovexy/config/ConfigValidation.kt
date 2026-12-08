@@ -59,6 +59,10 @@ fun validateConfig(config: KovexyConfig): List<String> = buildList {
     // A domain that leads to the admin UI is its alone: an app or a static page on the same origin could call the admin
     // UI with the admin's cookie and a matching Origin header (decided on 30.11.2026). Redirect and deny stay allowed.
     val adminBackends = config.backends.filter { it.leadsToAdmin(config.admin) }.map { it.name }.toSet()
+    // Another local spelling of the admin port would reach nothing or another service, never the admin UI
+    config.backends.filter { it.leadsToAdmin(config.admin) && it.isAdminAddress(config.admin).not() }.forEach {
+        add("backend \"${it.name}\" points at the admin port, the admin UI is only at $ADMIN_HOST:${config.admin.port}")
+    }
     config.domains.forEachIndexed { i, domain ->
         val targets = domain.routes.mapNotNull { (it.target as? Target.Backend)?.backend }.distinct()
         if (targets.none { it in adminBackends }) return@forEachIndexed
@@ -85,7 +89,6 @@ fun validateConfig(config: KovexyConfig): List<String> = buildList {
 }
 
 private fun MutableList<String>.validateAdmin(admin: AdminConfig) {
-    if (admin.host.isBlank()) add("admin.host must not be blank")
     if (admin.port !in 1..65535) add("admin.port must be between 1 and 65535, is ${admin.port}")
     if (admin.port in DEFAULT_LISTENERS.map { it.port }) add("admin.port must not be a proxy port (80 or 443)")
     if (admin.publicUrl.isNotEmpty()) {
@@ -283,11 +286,16 @@ private fun MutableList<String>.validateProfile(owner: String, profile: AccessPr
 }
 
 /**
- * Whether this backend is Kovexy's own admin UI: the port of [admin] on loopback, `localhost` or the admin address
- * itself. The same port on another host is somebody else's.
+ * Whether this backend points at the port of [admin] on this machine: loopback or `localhost`. Only
+ * `127.0.0.1:<port>` is the admin UI itself ([isAdminAddress]), the validation refuses the other local spellings.
+ * The same port on another host is somebody else's.
  */
 fun BackendConfig.leadsToAdmin(admin: AdminConfig): Boolean {
     val address = HostPort.parse(this.address) ?: return false
-    return address.port == admin.port && (address.host.equals("localhost", ignoreCase = true) || address.host == admin.host ||
+    return address.port == admin.port && (address.host.equals("localhost", ignoreCase = true) ||
         parseIpLiteral(address.host)?.let { java.net.InetAddress.getByAddress(it).isLoopbackAddress } == true)
 }
+
+/** Whether this backend is exactly the admin UI, [ADMIN_HOST] on the port of [admin]. */
+fun BackendConfig.isAdminAddress(admin: AdminConfig): Boolean =
+    HostPort.parse(this.address)?.let { it.host == ADMIN_HOST && it.port == admin.port } == true

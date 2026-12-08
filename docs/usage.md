@@ -21,7 +21,7 @@
 | Security | Active bans with "Lift", the latest security events |
 | Webhooks | Targets for events, with a preset for KNot and a test message |
 | Audit | Who changed what and when, with a diff, secrets as `***` |
-| Settings | Login, password, sessions, admin address, trusted proxies, limits, retention, backup and restore |
+| Settings | Login, password, sessions, admin port, trusted proxies, limits, retention, backup and restore |
 
 Good to know:
 

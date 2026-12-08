@@ -19,11 +19,12 @@ import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -45,7 +46,11 @@ const val MAX_WEBSOCKET_FRAME_BYTES = 16L * 1024 * 1024
  */
 const val MAX_VISITOR_WEBSOCKET_FRAME_BYTES = 1L * 1024 * 1024
 
-/** Open WebSockets in total. One more gets 503. Together with [MAX_VISITOR_WEBSOCKET_FRAME_BYTES] it bounds the memory. */
+/**
+ * Open WebSockets in total. One more gets 503. A WebSocket whose visitor stops reading holds a few frames of up to
+ * [MAX_WEBSOCKET_FRAME_BYTES] each for at most [WEBSOCKET_WRITE_TIMEOUT], so big frames of an app still add up (known
+ * limit, see docs/security.md).
+ */
 const val MAX_WEBSOCKETS = 128
 
 /** IPv6 prefix for [MAX_WEBSOCKETS_PER_ADDRESS], wider than the /64 of bans: one attacker usually has a /56 or /48. */
@@ -53,6 +58,15 @@ const val WEBSOCKET_IPV6_PREFIX = 56
 
 /** Open WebSockets of one visitor address (IPv6 per /56, a whole household or VPS). One more gets 503. */
 const val MAX_WEBSOCKETS_PER_ADDRESS = 16
+
+/**
+ * How long writing one relayed frame to a side may take. A side that reads nothing for this long loses the WebSocket,
+ * like a stalled HTTP/2 stream, instead of holding the other side's frames in memory.
+ */
+val WEBSOCKET_WRITE_TIMEOUT = 30.seconds
+
+/** How long sending a close frame to one side may take when Kovexy closes a WebSocket, then it is cut. */
+private val CLOSE_FRAME_TIMEOUT = 2.seconds
 
 /** Frames a relayed WebSocket buffers per direction and side before reading pauses (backpressure). */
 const val WEBSOCKET_QUEUE_FRAMES = 1
@@ -94,6 +108,16 @@ class WebSocketRegistry {
 
     /** Number of open WebSockets. */
     val count: Int get() = open.size
+
+    /** How long writing one frame to a side may take, see [WEBSOCKET_WRITE_TIMEOUT]. */
+    @Volatile
+    internal var writeTimeout: Duration = WEBSOCKET_WRITE_TIMEOUT
+        private set
+
+    /** Shortens [writeTimeout], for tests. */
+    internal fun writeTimeoutForTests(timeout: Duration) {
+        writeTimeout = timeout
+    }
 
     private val places = AddressSlots(MAX_WEBSOCKETS, MAX_WEBSOCKETS_PER_ADDRESS)
 
@@ -140,15 +164,23 @@ class WebSocketRegistry {
         close(scope, open.filter { predicate(it.tag) }, Duration.ZERO, CloseReason(CloseReason.Codes.VIOLATED_POLICY, why), why)
     }
 
+    /**
+     * Closes [sockets] after [delay], each on its own: a visitor that reads nothing cannot hold up the close of its own
+     * WebSocket ([CLOSE_FRAME_TIMEOUT] for each close frame) nor of the others.
+     */
     private fun close(scope: CoroutineScope, sockets: List<Open>, delay: Duration, reason: CloseReason, why: String) {
         if (sockets.isEmpty()) return
         scope.launch {
             delay(delay)
-            sockets.forEach { ws ->
-                runCatching { ws.visitor.close(reason) }
-                runCatching { ws.backend.close(reason) }
-                withTimeoutOrNull(5.seconds) { ws.job.cancelAndJoin() }
-            }
+            sockets.map { ws ->
+                launch {
+                    withTimeoutOrNull(CLOSE_FRAME_TIMEOUT) { runCatching { ws.visitor.close(reason) } }
+                    withTimeoutOrNull(CLOSE_FRAME_TIMEOUT) { runCatching { ws.backend.close(reason) } }
+                    ws.job.cancel()
+                    ws.visitor.cancel()
+                    ws.backend.cancel()
+                }
+            }.joinAll()
             staticLog(KLogger.Level.INFO, TAG) { "Closed ${sockets.size} WebSocket(s) $why" }
         }
     }
@@ -212,8 +244,8 @@ private suspend fun ApplicationCall.upgrade(protocol: String?, backend: WebSocke
             val relay = coroutineContext[Job]!!
             val handle = registry.add(visitor, backend, relay, tag)
             try {
-                val down = launch { pump(backend, visitor, traffic.toVisitor) }
-                val up = launch { pump(visitor, backend, traffic.toBackend) }
+                val down = launch { pump(backend, visitor, traffic.toVisitor, registry.writeTimeout) }
+                val up = launch { pump(visitor, backend, traffic.toBackend, registry.writeTimeout) }
                 // Whichever direction ends first ends the other
                 kotlinx.coroutines.selects.select {
                     down.onJoin { }
@@ -236,16 +268,21 @@ private suspend fun ApplicationCall.upgrade(protocol: String?, backend: WebSocke
 }
 
 /**
- * Relays frames from [from] to [to] until [from] closes. A close frame is forwarded and ends the relay.
+ * Relays frames from [from] to [to] until [from] closes or [to] takes longer than [writeTimeout] for one frame. A close
+ * frame is forwarded and ends the relay. The frame goes on as it came, raw sessions read every frame into an array of
+ * its own.
  */
-private suspend fun pump(from: WebSocketSession, to: WebSocketSession, counter: AtomicLong) {
+private suspend fun pump(from: WebSocketSession, to: WebSocketSession, counter: AtomicLong, writeTimeout: Duration) {
     runCatching {
         for (frame in from.incoming) {
             counter.addAndGet(frame.data.size.toLong())
-            to.outgoing.send(frame.copy())
             // Waits until the frame is written, so a side that does not read stops the relay from reading the
-            // other side (backpressure down to TCP) instead of frames piling up in memory
-            to.flush()
+            // other side (backpressure down to TCP) instead of frames piling up in memory. A side that reads
+            // nothing at all loses the WebSocket after the timeout.
+            withTimeout(writeTimeout) {
+                to.outgoing.send(frame)
+                to.flush()
+            }
             if (frame is Frame.Close) break
         }
     }.onFailure { staticLog(KLogger.Level.DEBUG, TAG) { "WebSocket relay ended: ${it.message}" } }

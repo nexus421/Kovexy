@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.proxy
 
+import bayern.kickner.kovexy.config.ADMIN_HOST
 import bayern.kickner.kovexy.config.plainAddress
 import bayern.kickner.kovexy.access.addressKey
 import bayern.kickner.klogger.KLogger
@@ -81,6 +82,9 @@ import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import bayern.kickner.kovexy.web.LOGIN_COOKIE
+import bayern.kickner.kovexy.web.PENDING_COOKIE
+import bayern.kickner.kovexy.web.SESSION_COOKIE
 
 private const val TAG = "Proxy"
 
@@ -92,10 +96,17 @@ const val STATUS_CLIENT_GONE = 499
 
 /**
  * Requests of one visitor address (IPv6 per /56, like WebSockets) that are forwarded to a backend at once. One more
- * gets 503. A response the visitor does not read holds up to 1 MiB, so one address holds at most about 64 MiB of the
- * heap instead of any amount. Loopback is exempt, like from the connection limit.
+ * gets 503. A response the visitor does not read holds about 1.5 MiB, so one address holds at most about 100 MiB of
+ * the heap. Loopback has no limit of its own, like with the connection limit, but counts for [MAX_FORWARDS_TOTAL].
  */
 const val MAX_FORWARDS_PER_ADDRESS = 64
+
+/**
+ * Requests forwarded to backends at once, all visitors together, loopback included. One more gets 503. A response the
+ * visitor does not read holds about 1.5 MiB, so all of them stay below half of the 512 MiB heap. It also bounds
+ * parallel downloads and server-sent event streams of all visitors together, far more than a home server sees.
+ */
+const val MAX_FORWARDS_TOTAL = 160
 
 /** Status codes whose responses never have a body. */
 private val NO_BODY_STATUSES = setOf(204, 304)
@@ -145,7 +156,6 @@ private class Trace(val start: Long, val clientIp: String, val method: String, v
  * @param dyndns Answers `/nic/update` on domains with `dyndns`.
  * @param geo Country of the visitor for the statistics.
  * @param adminPort Port the admin UI listens on, `-1` while it is not open.
- * @param adminHost Address the admin UI listens on, `null` while it is not open, see [reachesAdmin].
  * @param responseTimeout Time a backend may take for its response headers, zero is off (`limits.backendResponseTimeout`).
  * @param clock Unix milliseconds.
  */
@@ -164,7 +174,6 @@ class ProxyHandler(
     private val dyndns: DyndnsEndpoint,
     private val geo: Geo,
     private val adminPort: () -> Int = { -1 },
-    private val adminHost: () -> String? = { null },
     private val responseTimeout: () -> kotlin.time.Duration = { kotlin.time.Duration.ZERO },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -615,7 +624,7 @@ class ProxyHandler(
             }
             return
         }
-        // Each forward can hold a response of up to 1 MiB the visitor does not read, the number per address bounds it
+        // Each forward can hold a response the visitor does not read, the number in total and per address bounds it
         val forwardKey = parseIpLiteral(trace.clientIp)?.let { InetAddress.getByAddress(it) }
             ?.takeUnless { exemptLoopback && it.isLoopbackAddress }?.let { addressKey(it, WEBSOCKET_IPV6_PREFIX) }
         if (forwards.reserve(forwardKey).not()) {
@@ -631,8 +640,8 @@ class ProxyHandler(
         }
     }
 
-    /** Forwards in progress per visitor address, [MAX_FORWARDS_PER_ADDRESS] each, no limit in total. */
-    private val forwards = AddressSlots(0, MAX_FORWARDS_PER_ADDRESS)
+    /** Forwards in progress, [MAX_FORWARDS_TOTAL] in total and [MAX_FORWARDS_PER_ADDRESS] per visitor address. */
+    private val forwards = AddressSlots(MAX_FORWARDS_TOTAL, MAX_FORWARDS_PER_ADDRESS)
 
     /** Whether loopback visitors are exempt from [MAX_FORWARDS_PER_ADDRESS], like from the connection limit. */
     @Volatile
@@ -649,8 +658,10 @@ class ProxyHandler(
         headers.removeHopByHop()
         headers.remove(ADMIN_RELAY_HEADER)
         // The admin UI published through a domain learns the real visitor from Kovexy itself, never from a header a
-        // visitor or a local process could set
-        if (reachesAdmin(server.address.host, server.address.port, adminHost(), adminPort())) headers.set(ADMIN_RELAY_HEADER, "$ADMIN_RELAY_SECRET $clientIp")
+        // visitor or a local process could set. Kovexy's own cookies go to the open admin listener only, never to a
+        // process that holds the admin address while Kovexy does not, or the old address after the admin UI moved.
+        if (reachesAdmin(server.address.host, server.address.port, adminPort())) headers.set(ADMIN_RELAY_HEADER, "$ADMIN_RELAY_SECRET $clientIp")
+        else headers.removeCookies(ADMIN_COOKIES)
         IDENTITY_HEADERS.forEach(headers::remove)
         val host = headers["Host"] ?: call.request.local.serverHost.let { h ->
             val port = call.request.local.serverPort
@@ -1001,6 +1012,9 @@ val REFUSED_METHODS = setOf("TRACE", "TRACK")
 internal fun Throwable.reason(): String =
     (message ?: "").substringBefore("[url=").substringBefore('?').trim().ifEmpty { this::class.simpleName ?: "error" }
 
+/** The cookies of the admin UI: session, OIDC login attempt and the pending OIDC step of the login mode `both`. */
+private val ADMIN_COOKIES = setOf(SESSION_COOKIE, LOGIN_COOKIE, PENDING_COOKIE)
+
 /** Header that carries the visitor's address from the proxy to the admin UI behind it, with [ADMIN_RELAY_SECRET]. */
 const val ADMIN_RELAY_HEADER = "X-Kovexy-Client"
 
@@ -1008,26 +1022,13 @@ const val ADMIN_RELAY_HEADER = "X-Kovexy-Client"
 val ADMIN_RELAY_SECRET: String = randomToken()
 
 /**
- * Whether a backend at [host]:[port] is Kovexy's own admin UI listening on [adminHost]:[adminPort], so it may get the
- * visitor's address with [ADMIN_RELAY_SECRET]. Only the admin address itself, `localhost` for an admin on
- * `127.0.0.1`, and for an admin on a wildcard address the loopback addresses of its family. Never any loopback
- * address on the admin port, a local service on `127.0.0.2` must not get the secret.
+ * Whether a backend at [host]:[port] is Kovexy's own open admin UI, so it may get the visitor's address with
+ * [ADMIN_RELAY_SECRET] and the admin cookies. Only [ADMIN_HOST] on [adminPort], never another loopback address: a
+ * local service on `127.0.0.2` must not get the secret.
  *
- * @param adminHost `null` while the admin UI is not open.
+ * @param adminPort `-1` while the admin UI is not open.
  */
-fun reachesAdmin(host: String, port: Int, adminHost: String?, adminPort: Int): Boolean {
-    if (adminHost == null || port != adminPort) return false
-    val admin = parseIpLiteral(adminHost)
-    val backend = parseIpLiteral(host)
-    return when {
-        admin == null || backend == null ->
-            host.equals(adminHost, ignoreCase = true) || (host.equals("localhost", ignoreCase = true) && admin?.contentEquals(LOOPBACK_V4) == true)
-        InetAddress.getByAddress(admin).isAnyLocalAddress -> backend.size == admin.size && InetAddress.getByAddress(backend).isLoopbackAddress
-        else -> backend.contentEquals(admin)
-    }
-}
-
-private val LOOPBACK_V4 = byteArrayOf(127, 0, 0, 1)
+fun reachesAdmin(host: String, port: Int, adminPort: Int): Boolean = adminPort >= 0 && port == adminPort && host == ADMIN_HOST
 
 /** Whether [host] is a loopback address or `localhost`. */
 internal fun isLoopbackHost(host: String): Boolean =

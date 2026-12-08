@@ -5,6 +5,7 @@ import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.auth.LoginThrottle
 import bayern.kickner.kovexy.i18n.I18n
 import bayern.kickner.kovexy.auth.SessionStore
+import bayern.kickner.kovexy.config.ADMIN_HOST
 import bayern.kickner.kovexy.config.AdminConfig
 import bayern.kickner.kovexy.config.ChangeSource
 import bayern.kickner.kovexy.config.ConfigStore
@@ -183,7 +184,6 @@ class Kovexy internal constructor(
         },
         geo = geo,
         adminPort = { server.adminPort },
-        adminHost = { server.adminHost },
         responseTimeout = { config.limits.backendResponseTimeout },
         clock = clock,
     )
@@ -273,8 +273,7 @@ class Kovexy internal constructor(
                 delay(adminRetryInterval)
                 if (server.adminOpen.not()) server.updateAdmin(config.admin)
             }
-            val admin = config.admin
-            webhooks.emit(Event(WebhookEvent.ADMIN_AVAILABLE, "Admin UI open again", "The admin UI listens on ${admin.host}:${server.adminPort}.", time = clock()))
+            webhooks.emit(Event(WebhookEvent.ADMIN_AVAILABLE, "Admin UI open again", "The admin UI listens on $ADMIN_HOST:${server.adminPort}.", time = clock()))
         }
     }
 
