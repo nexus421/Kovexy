@@ -26,7 +26,7 @@ class SmallHardeningTest {
     fun staticFilesAreNeverSniffed(): Unit = runBlocking {
         val root = Files.createTempDirectory("static").toFile().apply { deleteOnExit() }
         File(root, "a.txt").writeText("<script>alert(1)</script>")
-        Harness("""{ "admin": { "port": ADMIN_PORT }, "domains": [ { "names": ["a.test"], "routes": [ { "path": "/files", "target": { "type": "static", "root": "${root.absolutePath}" } } ] } ] }""").use { h ->
+        Harness("""{ "admin": { "port": ADMIN_PORT }, "domains": [ { "name": "a.test", "routes": [ { "path": "/files", "target": { "type": "static", "root": "${root.absolutePath}" } } ] } ] }""").use { h ->
             h.waitForCertificate()
             val response = h.https("a.test", "/files/a.txt")
             assertEquals(200, response.status)
@@ -43,7 +43,7 @@ class SmallHardeningTest {
         File(outside, "secret-names.txt").writeText("x")
         Files.createSymbolicLink(File(root, "link-out").toPath(), File(outside, "secret-names.txt").toPath())
         Files.createSymbolicLink(File(root, "link-in").toPath(), File(root, "inside.txt").toPath())
-        Harness("""{ "admin": { "port": ADMIN_PORT }, "domains": [ { "names": ["a.test"], "routes": [ { "path": "/files", "target": { "type": "static", "root": "${root.absolutePath}", "directoryListing": true } } ] } ] }""").use { h ->
+        Harness("""{ "admin": { "port": ADMIN_PORT }, "domains": [ { "name": "a.test", "routes": [ { "path": "/files", "target": { "type": "static", "root": "${root.absolutePath}", "directoryListing": true } } ] } ] }""").use { h ->
             h.waitForCertificate()
             val list = h.https("a.test", "/files/").text
             assertTrue("link-out" !in list, "A link out of the root is not listed")
@@ -78,7 +78,7 @@ class SmallHardeningTest {
             }
         }
         try {
-            Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${server.localPort}" } ], "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""").use { h ->
+            Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${server.localPort}" } ], "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""").use { h ->
                 h.waitForCertificate()
                 assertEquals(502, h.https("a.test", "/big").status)
                 val normal = h.https("a.test", "/small")

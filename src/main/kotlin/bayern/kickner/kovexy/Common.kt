@@ -25,6 +25,13 @@ val timestampFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy
 fun formatTimestamp(epochMillis: Long): String =
     Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(timestampFormat)
 
+/** Format of a date without time, e.g. `15.10.2026`, matching [timestampFormat]. */
+val dateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.ENGLISH)
+
+/** Formats Unix milliseconds with [dateFormat] in the host's time zone. */
+fun formatDate(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(dateFormat)
+
 /** Version and build time for the start banner and the page footer. */
 val appVersion: String = "${BuildConfig.VERSION} (built ${formatTimestamp(BuildConfig.BUILD_TIME)})"
 

@@ -9,7 +9,7 @@
 
 | Page | What it does |
 |---|---|
-| Status | Is everything fine? Four colored tiles with the reason, below backends, certificates, blocked requests and errors of today. Updates live |
+| Status | Is everything fine? Four colored tiles with the reason, below domains (certificate, valid until, requests in and forwarded to a backend in the last 24 hours), backends, blocked requests and errors of today. Updates live |
 | Statistics | Requests, blocked requests, errors and response times per domain, charts for 24 hours up to 365 days, top lists |
 | Access log | The latest requests, filtered by domain, status or text. Blocked requests show why |
 | Domains | Domains and their routes, each route with target and headers |
@@ -84,7 +84,7 @@ In this order:
 
 ## Certificates
 
-- Every name of an enabled domain gets its own certificate from Let's Encrypt.
+- Every enabled domain gets its own certificate from Let's Encrypt.
 - Renewal in the last third of the lifetime, checked every 10 minutes. "Renew now" starts at once.
 - After a failure Kovexy waits 1, 2, 2, 5, 10 minutes and so on, up to 6 hours, for at most 30 days, like Caddy. While
   it fails, retries run against Let's Encrypt staging first, so the production limits are not hit.

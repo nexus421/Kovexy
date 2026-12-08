@@ -138,9 +138,9 @@ private val HELP: Map<String, HelpText> = mapOf(
         "Off for a routine backup of the configuration and certificates.",
     ),
     // Domains and routes
-    "names" to HelpText(
-        "The domain names this entry serves, one per line, for example example.com and www.example.com. No wildcards.",
-        "Every name gets its own certificate from Let's Encrypt. The name must point to this server and port 80 must be reachable from the internet. A name can belong to one domain only.",
+    "domain.name" to HelpText(
+        "The exact name this domain serves, for example example.com or app.example.com. No wildcards.",
+        "It gets its own certificate from Let's Encrypt. The name must point to this server and port 80 must be reachable from the internet. For several names on the same backend add one domain per name.",
     ),
     "domain.dyndns" to HelpText(
         "Makes this domain the address your routers report their IP to.",

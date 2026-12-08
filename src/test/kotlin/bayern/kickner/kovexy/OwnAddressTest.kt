@@ -17,8 +17,8 @@ class OwnAddressTest {
     private val config = """
         { "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}", "publicUrl": "https://admin.test" }, "trustedProxies": ["127.0.0.1/32"],
           "backends": [ { "name": "kovexy-admin", "address": "127.0.0.1:ADMIN_PORT" } ],
-          "domains": [ { "names": ["admin.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "kovexy-admin" } } ] },
-                       { "names": ["app.test"], "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }
+          "domains": [ { "name": "admin.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "kovexy-admin" } } ] },
+                       { "name": "app.test", "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }
     """.trimIndent()
 
     @Test

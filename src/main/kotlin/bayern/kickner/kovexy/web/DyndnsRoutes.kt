@@ -40,7 +40,7 @@ private fun newDyndnsPassword(): String = HexFormat.of().formatHex(ByteArray(24)
 fun Route.dyndnsRoutes(kovexy: Kovexy) {
     get("/dyndns") {
         val config = kovexy.config
-        val hosts = config.domains.filter { it.dyndns && it.enabled }.flatMap { it.names }
+        val hosts = config.domains.filter { it.dyndns && it.enabled }.map { it.name }
         call.page("DynDNS", call.session, Nav.DYNDNS) {
             pageHeader("DynDNS", "Routers report their current IP, Kovexy adds it to the allow list of the access profiles you pick.") {
                 linkButton("/dyndns/new", "Add client", "primary")
@@ -190,7 +190,7 @@ private fun onlyRestrictedBy(kovexy: Kovexy, name: String): List<String> {
 
 /** Shows the password once, together with the settings for the router. */
 private suspend fun ApplicationCall.passwordPage(kovexy: Kovexy, name: String, password: String) {
-    val host = kovexy.config.domains.firstOrNull { it.dyndns && it.enabled }?.names?.firstOrNull()
+    val host = kovexy.config.domains.firstOrNull { it.dyndns && it.enabled }?.name
     page("DynDNS", session, Nav.DYNDNS) {
         pageHeader(t("DynDNS client {0}", name)) { linkButton("/dyndns", "All clients", "ghost") }
         notice("warn", "This is the only time the password is shown. Copy it into the router now.")

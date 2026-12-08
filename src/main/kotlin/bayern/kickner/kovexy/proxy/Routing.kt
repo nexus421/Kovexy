@@ -13,11 +13,11 @@ import java.nio.charset.StandardCharsets
  * A domain ready for matching.
  *
  * @property config The domain from the config.
- * @property name Display name, the first domain.
+ * @property name The domain name.
  * @property routes Enabled routes, most specific first.
  */
 class CompiledDomain(val config: DomainConfig) {
-    val name: String = config.names.first()
+    val name: String = config.name
 
     val routes: List<RouteConfig> = config.routes
         .filter { it.enabled }
@@ -61,13 +61,9 @@ fun pathUnder(path: String, prefix: String): Boolean {
  * @property trustedProxies Parsed [KovexyConfig.trustedProxies].
  */
 class RoutingTable(val config: KovexyConfig) {
-    /** Domain to domain, only enabled domains. */
-    private val byDomain: Map<String, CompiledDomain> = buildMap {
-        config.domains.filter { it.enabled }.forEach { domain ->
-            val compiled = CompiledDomain(domain)
-            domain.names.forEach { put(it, compiled) }
-        }
-    }
+    /** Domain name to domain, only enabled domains. */
+    private val byDomain: Map<String, CompiledDomain> =
+        config.domains.filter { it.enabled }.associate { it.name to CompiledDomain(it) }
 
     val trustedProxies: List<Cidr> = config.trustedProxies.mapNotNull(Cidr::parse)
 

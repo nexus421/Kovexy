@@ -30,7 +30,7 @@ class StatusTilesTest {
         Harness(
             """{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
                 "backends": [ { "name": "app", "address": "127.0.0.1:$dead" } ],
-                "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
+                "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
             issuer = FakeIssuer(lifetimeMillis = 10L * 86_400_000 - 3_600_000),
         ).use { h ->
             repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
@@ -49,7 +49,7 @@ class StatusTilesTest {
     fun statisticsErrorTileKeepsTheDomain(): Unit = runBlocking {
         Harness(
             """{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
-                "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""",
+                "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""",
         ).use { h ->
             repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
             h.https("a.test", "/")
@@ -70,7 +70,7 @@ class StatusTilesTest {
             Harness(
                 """{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
                     "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-                    "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
+                    "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
             ).use { h ->
                 repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
                 val page = statusPage(h)

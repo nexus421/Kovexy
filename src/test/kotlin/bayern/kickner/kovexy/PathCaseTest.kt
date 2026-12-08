@@ -28,7 +28,7 @@ class PathCaseTest {
 
     @Test
     fun routesMatchInAnyCase(): Unit {
-        val domain = CompiledDomain(DomainConfig(listOf("a.test"), routes = listOf(route("/"), route("/secret"), route("/exact", MatchType.EXACT))))
+        val domain = CompiledDomain(DomainConfig("a.test", routes = listOf(route("/"), route("/secret"), route("/exact", MatchType.EXACT))))
         assertEquals("/secret", domain.routeFor("/SECRET")?.path)
         assertEquals("/secret", domain.routeFor("/Secret/x")?.path)
         assertEquals("/", domain.routeFor("/SECRETX")?.path, "Still only at path boundaries")
@@ -50,7 +50,7 @@ class PathCaseTest {
 
     @Test
     fun routesThatDifferOnlyInCaseAreRefused(): Unit {
-        val config = KovexyConfig(domains = listOf(DomainConfig(listOf("a.test"), routes = listOf(route("/App"), route("/app")))))
+        val config = KovexyConfig(domains = listOf(DomainConfig("a.test", routes = listOf(route("/App"), route("/app")))))
         assertTrue(validateConfig(config).any { "more than one" in it }, validateConfig(config).toString())
     }
 
@@ -59,7 +59,7 @@ class PathCaseTest {
         TestBackend().use { backend ->
             Harness(
                 """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-                  "domains": [ { "names": ["a.test"], "routes": [
+                  "domains": [ { "name": "a.test", "routes": [
                     { "path": "/", "target": { "type": "backend", "backend": "app" } },
                     { "path": "/api", "stripPrefix": true, "target": { "type": "backend", "backend": "app" } },
                     { "path": "/secret", "target": { "type": "deny", "status": 403 } } ] } ] }""",

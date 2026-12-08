@@ -2,6 +2,7 @@ package bayern.kickner.kovexy.web
 
 import bayern.kickner.kovexy.i18n.t
 import bayern.kickner.kovexy.Kovexy
+import bayern.kickner.kovexy.formatDate
 import bayern.kickner.kovexy.formatTimestamp
 import bayern.kickner.kovexy.access.BlockKind
 import bayern.kickner.kovexy.audit.SecurityEventType
@@ -10,6 +11,7 @@ import bayern.kickner.kovexy.stats.TopKind
 import bayern.kickner.kovexy.stats.topLists
 import bayern.kickner.kovexy.stats.FALLBACK_KEY
 import bayern.kickner.kovexy.stats.statistics
+import bayern.kickner.kovexy.stats.trafficSince
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.sse.sse
@@ -31,10 +33,14 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /** Interval of the live updates of the status page. */
 private val LIVE_INTERVAL = 5.seconds
+
+/** The domain card counts the current hour and this many full hours before it, so about the last 24 hours. */
+private val TRAFFIC_HOURS_BACK = 23.hours
 
 /** Certificates that expire within this time are shown as warning. */
 private val EXPIRY_WARNING = 14.days
@@ -91,49 +97,33 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
         stat(requestsToday.toString(), "Requests today", "/statistics", note = t("{0} of them blocked", blockedToday))
     }
 
-    div("columns gap-top") {
-        card("Backends") {
-            if (backends.isEmpty()) p("muted") { +t("No backends yet.") }
-            else div("table-wrap") {
-                table("stack-mobile") {
-                    thead { tr { th { +t("Backend") }; th { +t("Address") }; th { +t("State") } } }
-                    tbody {
-                        backends.forEach { backend ->
-                            tr {
-                                td { attributes["data-label"] = t("Backend"); a(href = "/backends/${urlPart(backend.name)}") { +backend.name } }
-                                td { attributes["data-label"] = t("Address"); +backend.address.toString() }
-                                td {
-                                    attributes["data-label"] = t("State")
-                                    if (backend.healthy) pill("ok", "up") else pill("error", "down")
-                                    backend.lastError?.let { span("muted small") { +" $it" } }
-                                }
-                            }
-                        }
+    card("Domains", "gap-top") {
+        // Enabled domains only, a disabled one has neither certificate nor traffic
+        val domains = config.domains.withIndex().filter { it.value.enabled }.sortedBy { it.value.name }
+        if (domains.isEmpty()) p("muted") { +t("No domain yet.") }
+        else div("table-wrap") {
+            val certByDomain = certs.associateBy { it.domain }
+            val traffic = kovexy.storage.trafficSince(kovexy.accessLog.hourStart(now) - TRAFFIC_HOURS_BACK.inWholeMilliseconds)
+            table("stack-mobile") {
+                thead {
+                    tr {
+                        th { +t("Domain") }; th { +t("Certificate") }; th { +t("Valid until") }
+                        th(classes = "num") { +t("Incoming (24 h)") }; th(classes = "num") { +t("Forwarded (24 h)") }
                     }
                 }
-            }
-            // A moment value, only worth a line while there are any
-            when (val open = kovexy.webSockets.count) {
-                0 -> Unit
-                1 -> p("muted small") { +t("1 WebSocket is open.") }
-                else -> p("muted small") { +t("{0} WebSockets are open.", open) }
-            }
-        }
-        card("Certificates") {
-            if (certs.isEmpty()) p("muted") { +t("No domain yet.") }
-            else div("table-wrap") {
-                table("stack-mobile") {
-                    thead { tr { th { +t("Domain") }; th { +t("State") }; th { +t("Valid until") } } }
-                    tbody {
-                        certs.forEach { cert ->
-                            tr {
-                                td { attributes["data-label"] = t("Domain"); +cert.domain }
-                                td {
-                                    attributes["data-label"] = t("State")
-                                    certificatePill(cert, now)
-                                }
-                                td("nowrap") { attributes["data-label"] = t("Valid until"); +(cert.notAfter?.let(::formatTimestamp) ?: "-") }
+                tbody {
+                    domains.forEach { (i, domain) ->
+                        val cert = certByDomain[domain.name]
+                        val counts = traffic[domain.name]
+                        tr {
+                            td { attributes["data-label"] = t("Domain"); a(href = "/domains/$i") { +domain.name } }
+                            td {
+                                attributes["data-label"] = t("Certificate")
+                                if (cert == null) +"-" else certificatePill(cert, now)
                             }
+                            td("nowrap") { attributes["data-label"] = t("Valid until"); +(cert?.notAfter?.let(::formatDate) ?: "-") }
+                            td("num") { attributes["data-label"] = t("Incoming (24 h)"); +(counts?.requests ?: 0).toString() }
+                            td("num") { attributes["data-label"] = t("Forwarded (24 h)"); +(counts?.forwarded ?: 0).toString() }
                         }
                     }
                 }
@@ -141,6 +131,33 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
         }
     }
 
+    card("Backends", "gap-top") {
+        if (backends.isEmpty()) p("muted") { +t("No backends yet.") }
+        else div("table-wrap") {
+            table("stack-mobile") {
+                thead { tr { th { +t("Backend") }; th { +t("Address") }; th { +t("State") } } }
+                tbody {
+                    backends.forEach { backend ->
+                        tr {
+                            td { attributes["data-label"] = t("Backend"); a(href = "/backends/${urlPart(backend.name)}") { +backend.name } }
+                            td { attributes["data-label"] = t("Address"); +backend.address.toString() }
+                            td {
+                                attributes["data-label"] = t("State")
+                                if (backend.healthy) pill("ok", "up") else pill("error", "down")
+                                backend.lastError?.let { span("muted small") { +" $it" } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // A moment value, only worth a line while there are any
+        when (val open = kovexy.webSockets.count) {
+            0 -> Unit
+            1 -> p("muted small") { +t("1 WebSocket is open.") }
+            else -> p("muted small") { +t("{0} WebSockets are open.", open) }
+        }
+    }
     card("Blocked today", "gap-top") {
         val reasons = kovexy.storage.topLists(today, null, 20)[TopKind.BLOCK_KIND].orEmpty()
         if (reasons.isEmpty()) p("muted") { +t("Nothing was blocked today.") }

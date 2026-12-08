@@ -230,7 +230,7 @@ private fun profileSummary(p: AccessProfile): String = buildList {
 
 /** Domains, routes and DynDNS clients that use the profile [name]. */
 private fun usedBy(config: KovexyConfig, name: String): List<String> = config.domains.flatMap { domain ->
-    val label = domain.names.firstOrNull().orEmpty()
+    val label = domain.name
     listOfNotNull(label.takeIf { domain.access == name }) + domain.routes.filter { it.access == name }.map { "$label${it.path}" }
 } + config.dyndnsClients.filter { name in it.profiles }.map { t("DynDNS client {0}", it.name) }
 

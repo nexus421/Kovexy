@@ -34,12 +34,15 @@ class LiveChangeTest {
     private lateinit var backend: TestBackend
     private lateinit var harness: Harness
 
-    private fun config(extra: String = "") = """
+    private fun config(extra: String = "", withB: Boolean = true) = """
         {
           "admin": { "port": ADMIN_PORT },
           $extra
           "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-          "domains": [ { "names": ["a.test", "b.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ]
+          "domains": [
+            { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }${if (withB) "," else ""}
+            ${if (withB) """{ "name": "b.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }""" else ""}
+          ]
         }
     """.trimIndent()
 
@@ -98,11 +101,11 @@ class LiveChangeTest {
     @Test
     fun invalidFileChangesNothing(): Unit = runBlocking {
         val before = harness.store.current.version
-        harness.writeConfigByHand("""{ "domains": [ { "names": ["UPPER.test"] } ], "typo": 1 }""", expectApplied = false)
+        harness.writeConfigByHand("""{ "domains": [ { "name": "UPPER.test" } ], "typo": 1 }""", expectApplied = false)
         assertEquals(before, harness.store.current.version)
         assertEquals(200, rawRequest(harness.ports.https, "a.test", "/x", tls = true).status)
         // A valid change by hand is applied: b.test disappears
-        harness.writeConfigByHand(config().replace("\"a.test\", \"b.test\"", "\"a.test\""))
+        harness.writeConfigByHand(config(withB = false))
         assertEquals(404, rawRequest(harness.ports.https, "b.test", "/x", tls = true).status)
     }
 

@@ -58,10 +58,10 @@ class GoogleCaptchaTest {
           ],
           "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
           "domains": [
-            { "names": ["a.test"], "access": "v2", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
-            { "names": ["b.test"], "access": "ai", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
-            { "names": ["c.test"], "access": "limited", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
-            { "names": ["d.test"], "access": "v3", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
+            { "name": "a.test", "access": "v2", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
+            { "name": "b.test", "access": "ai", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
+            { "name": "c.test", "access": "limited", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
+            { "name": "d.test", "access": "v3", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
           ] }
     """.trimIndent()
 
@@ -189,7 +189,7 @@ class NoAppLoginTest {
     private val config = """
         { "admin": { "port": ADMIN_PORT },
           "backends": [ { "name": "app", "address": "127.0.0.1:BACKEND" } ],
-          "domains": [ { "names": ["app.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+          "domains": [ { "name": "app.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
     """.trimIndent()
 
     @Test

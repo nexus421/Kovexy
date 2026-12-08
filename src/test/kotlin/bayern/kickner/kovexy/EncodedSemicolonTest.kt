@@ -27,7 +27,7 @@ class EncodedSemicolonTest {
         TestBackend().use { backend ->
             Harness(
                 """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-                  "domains": [ { "names": ["a.test"], "routes": [
+                  "domains": [ { "name": "a.test", "routes": [
                     { "path": "/", "target": { "type": "backend", "backend": "app" } },
                     { "path": "/secret", "target": { "type": "deny", "status": 403 } } ] } ] }""",
             ).use { h ->

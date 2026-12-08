@@ -24,12 +24,12 @@ class TranslationsTest {
           "accessProfiles": [ { "name": "p", "denyIps": ["10.0.0.0/8"], "allowIps": ["127.0.0.1"], "exploitFilter": { "commonExploits": true, "aiBots": true },
                                 "trapPaths": { "enabled": true }, "rateLimit": { "requestsPerSecond": 5 }, "allowedMethods": ["GET"] } ],
           "backends": [ { "name": "app", "address": "127.0.0.1:9", "healthCheck": { "path": "/health" } } ],
-          "domains": [ { "names": ["a.test"], "access": "p", "routes": [
+          "domains": [ { "name": "a.test", "access": "p", "routes": [
               { "path": "/", "target": { "type": "backend", "backend": "app" } },
               { "path": "/files", "target": { "type": "static", "root": "/tmp" } },
               { "path": "/go", "target": { "type": "redirect", "url": "https://x.test" } },
               { "path": "/no", "target": { "type": "deny" } } ] },
-            { "names": ["quiet.test"], "accessLog": false }, { "names": ["dyn.test"], "dyndns": true } ],
+            { "name": "quiet.test", "accessLog": false }, { "name": "dyn.test", "dyndns": true } ],
           "dyndnsClients": [ { "name": "c", "passwordHash": "${"0".repeat(64)}", "profiles": ["p"] } ],
           "webhooks": [ { "name": "w", "url": "https://hook.test/x" } ] }
     """.trimIndent()
@@ -77,7 +77,7 @@ class TranslationsTest {
                 rawRequest(harness.adminPort, host, "/login")
                 rawRequest(harness.adminPort, host, "/nothing-here")
                 // Refused forms show their problems and keep the fields
-                post("/domains/new", form("names" to "*.test"), cookie)
+                post("/domains/new", form("name" to "*.test"), cookie)
                 post("/access/new", form("name" to ""), cookie)
                 post("/backends/new", form("name" to ""), cookie)
                 post("/webhooks/new", form("name" to ""), cookie)

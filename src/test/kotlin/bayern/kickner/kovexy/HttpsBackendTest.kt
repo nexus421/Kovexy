@@ -65,7 +65,7 @@ class HttpsBackendTest {
                 { "name": "strict", "address": "127.0.0.1:${server.localPort}", "tls": true },
                 { "name": "named", "address": "localhost:${server.localPort}", "tls": true }
               ],
-              "domains": [ { "names": ["a.test"], "routes": [
+              "domains": [ { "name": "a.test", "routes": [
                 { "path": "/any", "target": { "type": "backend", "backend": "any" } },
                 { "path": "/strict", "target": { "type": "backend", "backend": "strict" } },
                 { "path": "/named", "target": { "type": "backend", "backend": "named" } }

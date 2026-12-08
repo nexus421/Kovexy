@@ -43,7 +43,7 @@ private enum class Range(val key: String, val label: String, val hourly: Boolean
 }
 
 /** Every domain key with statistics plus the configured domains. */
-private fun Kovexy.statsDomains(): List<String> = (config.domains.map { it.names.first() } +
+private fun Kovexy.statsDomains(): List<String> = (config.domains.map { it.name } +
     storage.tx { exec("SELECT DISTINCT site FROM stats_daily") { rs -> buildList { while (rs.next()) add(rs.getString(1)) } } }.orEmpty())
     .distinct().sortedWith(compareBy({ it.isEmpty() }, { it }))
 

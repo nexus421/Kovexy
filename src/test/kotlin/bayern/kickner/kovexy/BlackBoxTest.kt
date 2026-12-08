@@ -50,7 +50,7 @@ class BlackBoxTest {
                 { "name": "blocked", "denyIps": ["0.0.0.0/0", "::/0"] }
               ],
               "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-              "domains": [ { "names": ["a.test"], "routes": [
+              "domains": [ { "name": "a.test", "routes": [
                 { "path": "/", "target": { "type": "backend", "backend": "app" } },
                 { "path": "/admin", "access": "auth", "target": { "type": "backend", "backend": "app" } },
                 { "path": "/internal", "access": "blocked", "target": { "type": "backend", "backend": "app" } },

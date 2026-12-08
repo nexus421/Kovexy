@@ -61,7 +61,7 @@ class BackendPassThroughTest {
               "admin": { "port": ADMIN_PORT },
               "backends": [ { "name": "app", "address": "127.0.0.1:$backendPort" } ],
               "domains": [
-                { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
+                { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
               ]
             }
             """.trimIndent(),

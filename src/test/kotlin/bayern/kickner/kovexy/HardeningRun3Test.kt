@@ -21,7 +21,7 @@ class HardeningRun3Test {
     @Test
     fun aStaticRootThatHoldsTheDataDirectoryServesNothing(): Unit = runBlocking {
         Harness(
-            """{ "admin": { "port": ADMIN_PORT }, "domains": [ { "names": ["a.test"], "routes": [
+            """{ "admin": { "port": ADMIN_PORT }, "domains": [ { "name": "a.test", "routes": [
                 { "path": "/", "target": { "type": "static", "root": "." } },
                 { "path": "/site", "target": { "type": "static", "root": "www" } } ] } ] }""",
         ).use { h ->
@@ -34,7 +34,7 @@ class HardeningRun3Test {
     /** H-4: values of request header rules are secrets in the audit log, like webhook headers. */
     @Test
     fun requestHeaderValuesNeverReachTheAuditLog(): Unit {
-        fun config(token: String) = KovexyConfig(domains = listOf(DomainConfig(listOf("a.test"), routes = listOf(
+        fun config(token: String) = KovexyConfig(domains = listOf(DomainConfig("a.test", routes = listOf(
             RouteConfig("/api", target = Target.Deny(), requestHeaders = listOf(HeaderRule(HeaderAction.SET, "Authorization", "Bearer $token"))),
         ))))
         val diff = configDiff(config("old-token"), config("new-token"))
@@ -48,7 +48,7 @@ class HardeningRun3Test {
         TestBackend().use { backend ->
             Harness(
                 """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-                  "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
+                  "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
             ).use { h ->
                 repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
                 val names = listOf(
@@ -65,7 +65,7 @@ class HardeningRun3Test {
     /** H-10: a header rule cannot remove or replace the visitor address Kovexy hands to its admin UI. */
     @Test
     fun aHeaderRuleCannotTouchTheAdminRelay(): Unit {
-        val config = KovexyConfig(domains = listOf(DomainConfig(listOf("a.test"), routes = listOf(
+        val config = KovexyConfig(domains = listOf(DomainConfig("a.test", routes = listOf(
             RouteConfig("/", target = Target.Deny(), requestHeaders = listOf(HeaderRule(HeaderAction.REMOVE, "x-kovexy-client"))),
         ))))
         assertTrue(validateConfig(config).any { "X-Kovexy-Client" in it }, validateConfig(config).toString())

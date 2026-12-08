@@ -154,12 +154,13 @@ private fun topKeys(r: AccessRecord): List<Pair<TopKind, String>> = listOfNotNul
 private class Counter(
     var requests: Long = 0, var s2: Long = 0, var s3: Long = 0, var s4: Long = 0, var s5: Long = 0,
     var bytesIn: Long = 0, var bytesOut: Long = 0, var durationSum: Long = 0, var durationMax: Long = 0,
-    var blocked: Long = 0, var redirected: Long = 0,
+    var blocked: Long = 0, var redirected: Long = 0, var forwarded: Long = 0,
 ) {
     fun add(record: AccessRecord) {
         requests++
         if (record.block.isNotEmpty()) blocked++
         if (record.reason == REASON_HTTPS_REDIRECT) redirected++
+        if (record.backend.isNotEmpty()) forwarded++
         when (record.status / 100) {
             2 -> s2++
             3 -> s3++
@@ -315,6 +316,7 @@ class AccessLog(private val storage: Storage, private val zone: ZoneId = ZoneId.
                 counter.durationMax = maxOf(counter.durationMax, row[table.durationMax])
                 counter.blocked += row[table.blocked]
                 counter.redirected += row[table.redirected]
+                counter.forwarded += row[table.forwarded]
             }
         }
         table.batchUpsert(counters.entries, shouldReturnGeneratedValues = false) { (key, c) ->
@@ -331,6 +333,7 @@ class AccessLog(private val storage: Storage, private val zone: ZoneId = ZoneId.
             this[table.durationMax] = c.durationMax
             this[table.blocked] = c.blocked
             this[table.redirected] = c.redirected
+            this[table.forwarded] = c.forwarded
         }
     }
 
@@ -399,6 +402,7 @@ class AccessLog(private val storage: Storage, private val zone: ZoneId = ZoneId.
  * @property bucket Start of the hour or day, Unix milliseconds.
  * @property blocked Requests Kovexy blocked (see [bayern.kickner.kovexy.access.BlockKind]).
  * @property redirected Plain HTTP requests answered with the redirect to HTTPS.
+ * @property forwarded Requests Kovexy sent to a backend, also when the backend did not answer.
  */
 data class StatsRow(
     val domain: String,
@@ -414,6 +418,7 @@ data class StatsRow(
     val durationMax: Long,
     val blocked: Long = 0,
     val redirected: Long = 0,
+    val forwarded: Long = 0,
 ) {
     /** Mean response time in milliseconds. */
     val durationAvg: Long get() = if (requests == 0L) 0 else durationSum / requests
@@ -434,9 +439,26 @@ fun Storage.statistics(hourly: Boolean, from: Long, domains: List<String>? = nul
         StatsRow(
             row[table.domain], row[table.bucket], row[table.requests], row[table.status2xx], row[table.status3xx],
             row[table.status4xx], row[table.status5xx], row[table.bytesIn], row[table.bytesOut], row[table.durationSum],
-            row[table.durationMax], row[table.blocked], row[table.redirected],
+            row[table.durationMax], row[table.blocked], row[table.redirected], row[table.forwarded],
         )
     }
+}
+
+/**
+ * Requests and forwards of one domain over a time range.
+ *
+ * @property requests Every request to the domain.
+ * @property forwarded The requests Kovexy sent to a backend.
+ */
+data class DomainTraffic(val requests: Long, val forwarded: Long)
+
+/** Requests and forwards per domain from the hourly statistics since the bucket [from], summed in SQLite. */
+fun Storage.trafficSince(from: Long): Map<String, DomainTraffic> = tx {
+    val t = StatsHourlyTable
+    val requests = t.requests.sum()
+    val forwarded = t.forwarded.sum()
+    t.select(t.domain, requests, forwarded).where { t.bucket greaterEq from }.groupBy(t.domain)
+        .associate { it[t.domain] to DomainTraffic(it[requests] ?: 0, it[forwarded] ?: 0) }
 }
 
 /** A stored histogram, counts separated by commas. */

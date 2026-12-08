@@ -100,7 +100,7 @@ class AdminWebTest {
         assertTrue(settings.contains("Largest size of all request headers") || settings.contains("largest size of all request headers"), "With the text behind it")
         // The same field name on two pages must not show the text of the other page
         assertTrue(get("/webhooks/new", cookie).text.contains("The address Kovexy sends the POST request to."))
-        assertTrue(get("/domains/new", cookie).text.contains("The domain names this entry serves"))
+        assertTrue(get("/domains/new", cookie).text.contains("The exact name this domain serves"))
     }
 
     @Test
@@ -129,17 +129,17 @@ class AdminWebTest {
         assertEquals(302, created.status, created.text)
         assertEquals("app", harness.kovexy.config.backends.single().name)
 
-        val stale = post("/domains/new", form("version" to version, "names" to "a.test", "enabled" to "on"), cookie)
+        val stale = post("/domains/new", form("version" to version, "name" to "a.test", "enabled" to "on"), cookie)
         assertEquals(400, stale.status)
         assertTrue(stale.text.contains("changed since this page was loaded"))
 
-        val invalid = post("/domains/new", form("version" to harness.store.current.version, "names" to "*.test"), cookie)
+        val invalid = post("/domains/new", form("version" to harness.store.current.version, "name" to "*.test"), cookie)
         assertEquals(400, invalid.status)
         assertTrue(invalid.text.contains("without wildcard"))
 
-        val domain = post("/domains/new", form("version" to harness.store.current.version, "names" to "a.test\nb.test", "enabled" to "on", "rootBackend" to "app"), cookie)
+        val domain = post("/domains/new", form("version" to harness.store.current.version, "name" to " A.test ", "enabled" to "on", "rootBackend" to "app"), cookie)
         assertEquals(302, domain.status)
-        assertEquals(listOf("a.test", "b.test"), harness.kovexy.config.domains.single().names)
+        assertEquals("a.test", harness.kovexy.config.domains.single().name, "Trimmed and lower case")
         assertEquals(502, harness.https("a.test").status, "The new domain works at once (its backend is down)")
         assertTrue(harness.store.backupDir.listFiles()!!.isNotEmpty(), "Every save keeps a copy of the previous file")
     }

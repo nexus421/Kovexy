@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 class TargetsTest {
 
     private fun domain(target: String, domain: String = "a.test") =
-        """{ "names": ["$domain"], "routes": [ { "path": "/", "target": $target } ] }"""
+        """{ "name": "$domain", "routes": [ { "path": "/", "target": $target } ] }"""
 
     @Test
     fun singleServerIsUsedEvenWhenDownAndAnswers502(): Unit = runBlocking {

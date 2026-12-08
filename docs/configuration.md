@@ -52,7 +52,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `dyndnsClients` | `[]` | DynDNS clients, see below |
 | `aiCrawlers` | no changes | Changes to the shipped AI crawler list, see below |
 | `backends` | `[]` | Backends, one server each |
-| `domains` | `[]` | Domains with names and routes |
+| `domains` | `[]` | Domains with their name and routes |
 | `webhooks` | `[]` | Webhook targets |
 | `limits` | see below | Timeouts and sizes |
 | `retention` | see below | How long data is kept |
@@ -114,7 +114,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 
 | Field | Default | Meaning |
 |---|---|---|
-| `names` | required | Exact lower case names, no wildcards. A name belongs to one domain only |
+| `name` | required | Exact lower case name, no wildcards. One name per domain, several names on the same backend are several domains |
 | `access` | empty | Access profile for the whole domain |
 | `enabled` | `true` | |
 | `accessLog` | `true` | Requests go to the access log. Statistics count them anyway |

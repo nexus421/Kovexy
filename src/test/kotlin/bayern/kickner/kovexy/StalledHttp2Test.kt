@@ -158,7 +158,7 @@ class StalledHttp2Test {
     }
 
     private fun config(backendPort: Int) = """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "big", "address": "127.0.0.1:$backendPort" } ],
-        "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "big" } } ] } ] }"""
+        "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "big" } } ] } ] }"""
 
     @Test
     fun oneAddressHoldsAtMost64ForwardsAndAConnectionAtMost32Streams(): Unit = runBlocking {

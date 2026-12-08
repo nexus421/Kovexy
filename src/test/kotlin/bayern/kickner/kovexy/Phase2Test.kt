@@ -207,11 +207,11 @@ class Phase2IntegrationTest {
           "accessProfiles": [ $profiles ],
           "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
           "domains": [
-            { "names": ["a.test"], $domainAccess "routes": [
+            { "name": "a.test", $domainAccess "routes": [
               { "path": "/", "target": { "type": "backend", "backend": "app" } },
               { "path": "/open", "access": "open", "target": { "type": "backend", "backend": "app" } },
               { "path": "/.env", "match": "exact", "target": { "type": "backend", "backend": "app" } } ] },
-            { "names": ["b.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
+            { "name": "b.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
           ] }
     """.trimIndent()
 
@@ -367,7 +367,7 @@ class Phase2IntegrationTest {
                       "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" },
                                      { "name": "fallback", "address": "127.0.0.1:${fallback.port}" } ],
                       "fallback": { "type": "backend", "backend": "fallback" },
-                      "domains": [ { "names": ["tls.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+                      "domains": [ { "name": "tls.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
                 """.trimIndent()
                 Harness(config).use { h ->
                     val domain = get(h, "tls.test", "/x")

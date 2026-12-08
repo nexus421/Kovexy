@@ -16,7 +16,7 @@ class TraceMethodTest {
         TestBackend().use { backend ->
             Harness(
                 """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-                  "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
+                  "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
             ).use { h ->
                 repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
                 listOf("TRACE", "TRACK").forEach { method ->

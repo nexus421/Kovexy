@@ -16,7 +16,7 @@ class StatusLinksTest {
     fun rateLimitRowLeadsToItsEvents(): Unit = runBlocking {
         Harness("""{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
             "accessProfiles": [ { "name": "p", "rateLimit": { "requestsPerSecond": 1 } } ],
-            "domains": [ { "names": ["app.test"], "access": "p", "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""").use { h ->
+            "domains": [ { "name": "app.test", "access": "p", "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""").use { h ->
             repeat(100) { if (h.kovexy.keyManager.certificateOf("app.test") == null) delay(50) }
             repeat(5) { h.https("app.test", "/limited") }
             // The writers hold a batch for up to a second
@@ -28,7 +28,11 @@ class StatusLinksTest {
                 headers = listOf("Content-Type" to "application/x-www-form-urlencoded", "Origin" to "http://$host"),
             ).headerAll("Set-Cookie").first { it.startsWith("__Host-kovexy-session=") }.substringBefore(';')
             fun page(path: String) = rawRequest(h.adminPort, host, path, headers = listOf("Cookie" to cookie)).text
-            assertTrue("<a href=\"/security?type=RATE_LIMITED\">Rate limit</a>" in page("/"), "The row is a link")
+            val status = page("/")
+            assertTrue("<a href=\"/security?type=RATE_LIMITED\">Rate limit</a>" in status, "The row is a link")
+            // The domain card: linked name, five requests in, none forwarded (deny route and rate limit)
+            assertTrue("<a href=\"/domains/0\">app.test</a>" in status, "The domain links to its page")
+            assertTrue("data-label=\"Incoming (24 h)\">5</td>" in status && "data-label=\"Forwarded (24 h)\">0</td>" in status, status)
             val events = page("/security?type=RATE_LIMITED")
             assertTrue("rate limit: GET /limited" in events && "app.test" in events, "The events name domain and path")
         }

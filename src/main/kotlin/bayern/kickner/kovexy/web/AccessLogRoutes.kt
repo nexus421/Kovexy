@@ -24,7 +24,7 @@ private const val PAGE_SIZE = 200
 fun Route.accessLogRoutes(kovexy: Kovexy) {
     get("/access-log") {
         val params = call.request.queryParameters
-        val domains = kovexy.config.domains.map { it.names.first() }
+        val domains = kovexy.config.domains.map { it.name }
         val domain = params["domain"]?.takeIf { it != "*" }
         val blockedOnly = params["status"] == "blocked"
         val redirectsOnly = params["status"] == "redirects"
@@ -79,7 +79,7 @@ fun Route.accessLogRoutes(kovexy: Kovexy) {
                 }
                 if (entries.size == PAGE_SIZE) p("muted small gap-top") { +t("Showing the newest {0} entries. Narrow the filter to see older ones.", PAGE_SIZE) }
                 // The statistics and the tiles of the status page count these domains too, the list cannot show them
-                val unlogged = kovexy.config.domains.filter { it.accessLog.not() }.map { it.names.first() }
+                val unlogged = kovexy.config.domains.filter { it.accessLog.not() }.map { it.name }
                 if (unlogged.isNotEmpty()) p("muted small gap-top") {
                     +t("These domains have the access log turned off, their requests are counted in the statistics but not listed here: {0}", unlogged.joinToString(", "))
                 }

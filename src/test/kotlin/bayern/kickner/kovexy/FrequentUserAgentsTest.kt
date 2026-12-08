@@ -14,7 +14,7 @@ class FrequentUserAgentsTest {
     @Test
     fun accessPageListsFrequentUserAgents(): Unit = runBlocking {
         Harness("""{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
-            "domains": [ { "names": ["app.test"], "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""").use { h ->
+            "domains": [ { "name": "app.test", "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""").use { h ->
             repeat(100) { if (h.kovexy.keyManager.certificateOf("app.test") == null) delay(50) }
             repeat(3) { h.https("app.test", "/", headers = listOf("User-Agent" to "StrangeScraper/2.1 (+https://scraper.example.com)")) }
             h.https("app.test", "/", headers = listOf("User-Agent" to "Mozilla/5.0 (compatible; GPTBot/1.2)"))
@@ -36,7 +36,7 @@ class FrequentUserAgentsTest {
     @Test
     fun requestsWithoutUserAgentDoNotTakeAPlace(): Unit = runBlocking {
         Harness("""{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
-            "domains": [ { "names": ["app.test"], "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""").use { h ->
+            "domains": [ { "name": "app.test", "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""").use { h ->
             repeat(100) { if (h.kovexy.keyManager.certificateOf("app.test") == null) delay(50) }
             // Without user agent most often, then 20 different ones
             repeat(5) { h.https("app.test", "/") }

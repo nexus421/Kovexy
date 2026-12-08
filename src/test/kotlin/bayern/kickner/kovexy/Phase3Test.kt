@@ -108,7 +108,7 @@ class CaptchaUnitTest {
         val base = KovexyConfig()
         val captcha = base.copy(accessProfiles = listOf(bayern.kickner.kovexy.config.AccessProfile("c", captcha = CaptchaConfig())))
         assertTrue(validateConfig(captcha).any { it.contains("siteKey") }, validateConfig(captcha).toString())
-        val withDomain = captcha.copy(accessProfiles = listOf(bayern.kickner.kovexy.config.AccessProfile("c", captcha = CaptchaConfig("k", "s"))), domains = listOf(bayern.kickner.kovexy.config.DomainConfig(listOf("a.test"), access = "c")))
+        val withDomain = captcha.copy(accessProfiles = listOf(bayern.kickner.kovexy.config.AccessProfile("c", captcha = CaptchaConfig("k", "s"))), domains = listOf(bayern.kickner.kovexy.config.DomainConfig("a.test", access = "c")))
         assertTrue(validateConfig(withDomain).isEmpty(), "Every domain is HTTPS only, so a captcha profile is fine on any domain: ${validateConfig(withDomain)}")
     }
 
@@ -178,7 +178,7 @@ class StatisticsPhase3Test {
         assertEquals("127.0.0.1", bayern.kickner.kovexy.config.plainAddress("127.0.0.1"))
         TestBackend().use { backend ->
             val config = """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-                "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }"""
+                "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }"""
             Harness(config).use { h ->
                 val socket = runCatching { trustAllContext.socketFactory.createSocket("::1", h.ports.https) }.getOrNull() ?: return@use
                 socket.use { s ->

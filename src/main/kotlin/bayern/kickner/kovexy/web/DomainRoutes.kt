@@ -82,11 +82,11 @@ fun Route.domainRoutes(kovexy: Kovexy) {
                 if (config.domains.isEmpty()) p("muted") { +t("No domains yet. Add one to forward a name to a backend.") }
                 else div("table-wrap") {
                     table("stack-mobile") {
-                        thead { tr { th { +t("Domains") }; th { +t("Routes") }; th { +t("State") }; th { } } }
+                        thead { tr { th { +t("Domain") }; th { +t("Routes") }; th { +t("State") }; th { } } }
                         tbody {
                             config.domains.forEachIndexed { i, domain ->
                                 tr {
-                                    td { attributes["data-label"] = t("Domains"); a(href = "/domains/$i") { +domain.names.joinToString(", ") } }
+                                    td { attributes["data-label"] = t("Domain"); a(href = "/domains/$i") { +domain.name } }
                                     td { attributes["data-label"] = t("Routes"); +domain.routes.joinToString(", ") { it.path + " → " + targetLabel(it.target) } }
                                     td { attributes["data-label"] = t("State"); if (domain.enabled) pill("ok", "enabled") else pill("", "disabled") }
                                     td("actions") { linkButton("/domains/$i", "Edit", "sm") }
@@ -99,11 +99,11 @@ fun Route.domainRoutes(kovexy: Kovexy) {
         }
     }
 
-    get("/domains/new") { call.domainForm(kovexy, null, DomainConfig(names = emptyList()), emptyList()) }
+    get("/domains/new") { call.domainForm(kovexy, null, DomainConfig(name = ""), emptyList()) }
 
     post("/domains/new") {
         val params = call.receiveForm()
-        val (domain, parseProblems) = domainFromForm(params, DomainConfig(names = emptyList()))
+        val (domain, parseProblems) = domainFromForm(params, DomainConfig(name = ""))
         val backend = params["rootBackend"].orEmpty()
         val withRoot = if (backend.isNotEmpty() && domain.dyndns.not()) domain.copy(routes = listOf(RouteConfig("/", target = Target.Backend(backend)))) else domain
         // The backend is refused, not dropped, the admin picked it and gets told why it cannot be used
@@ -216,9 +216,8 @@ private suspend fun ApplicationCall.routeIndex(kovexy: Kovexy, domain: Int): Int
 }
 
 private fun domainFromForm(params: Parameters, base: DomainConfig): Pair<DomainConfig, List<String>> {
-    val domains = params["names"].orEmpty().split('\n', ',', ' ').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
     val domain = base.copy(
-        names = domains,
+        name = params["name"].orEmpty().trim().lowercase(),
         enabled = params["enabled"] != null,
         accessLog = params["accessLog"] != null,
         dyndns = params["dyndns"] != null,
@@ -229,16 +228,16 @@ private fun domainFromForm(params: Parameters, base: DomainConfig): Pair<DomainC
 
 private suspend fun ApplicationCall.domainForm(kovexy: Kovexy, index: Int?, domain: DomainConfig, problems: List<String>, posted: String? = null) {
     val version = posted ?: kovexy.configStore.current.version
-    val title = if (index == null) "Add domain" else domain.names.firstOrNull() ?: "Domain"
+    val title = if (index == null) "Add domain" else domain.name
     page(title, session, Nav.DOMAINS, status = if (problems.isEmpty()) HttpStatusCode.OK else HttpStatusCode.BadRequest) {
-        pageHeader(title, "Every name gets its own certificate. Plain HTTP on port 80 is always redirected to HTTPS.") {
+        pageHeader(title, "The domain gets its own certificate. Plain HTTP on port 80 is always redirected to HTTPS.") {
             linkButton("/domains", "All domains", "ghost")
         }
         if (problems.isNotEmpty()) problems("Not saved:", problems)
         card("Domain") {
             form(action = if (index == null) "/domains/new" else "/domains/$index", method = FormMethod.post, classes = "form") {
                 versionField(version)
-                textAreaField("Domain names", "names", domain.names.joinToString("\n"), rows = 3, hint = t("One per line, exact names like example.com and www.example.com. No wildcards."), required = true, editor = ListEditor.ENTRIES)
+                textField("Domain name", "name", domain.name, hint = t("Exact name like example.com or app.example.com. No wildcards."), help = "domain.name")
                 checkField("Enabled", "enabled", domain.enabled, help = "domain.enabled")
                 checkField("Write requests to the access log", "accessLog", domain.accessLog)
                 checkField("Use for DynDNS", "dyndns", domain.dyndns, hint = "answers only /nic/update, no routes", help = "domain.dyndns")
@@ -375,7 +374,7 @@ private data class RouteForm(
 
 private suspend fun ApplicationCall.routeForm(kovexy: Kovexy, domain: Int, index: Int?, form: RouteForm, problems: List<String>, posted: String? = null) {
     val version = posted ?: kovexy.configStore.current.version
-    val domainName = kovexy.config.domains[domain].names.firstOrNull().orEmpty()
+    val domainName = kovexy.config.domains[domain].name
     val title = if (index == null) "Add route" else t("Route {0}", form.path)
     page(title, session, Nav.DOMAINS, status = if (problems.isEmpty()) HttpStatusCode.OK else HttpStatusCode.BadRequest) {
         pageHeader(title, t("Domain {0}", domainName)) { linkButton("/domains/$domain", "Back to the domain", "ghost") }

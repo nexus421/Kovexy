@@ -120,7 +120,7 @@ file while running (see [Configuration](configuration.md#the-config-file)).
 ],
 "domains": [
   {
-    "names": ["proxy.example.com"],
+    "name": "proxy.example.com",
     "routes": [
       { "path": "/", "target": { "type": "backend", "backend": "kovexy-admin" } }
     ]

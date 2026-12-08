@@ -1,6 +1,8 @@
 package bayern.kickner.kovexy
 
+import bayern.kickner.kovexy.stats.DomainTraffic
 import bayern.kickner.kovexy.stats.statistics
+import bayern.kickner.kovexy.stats.trafficSince
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
@@ -21,7 +23,7 @@ class ProxyIntegrationTest {
           "backends": [ { "name": "app", "address": "127.0.0.1:$backendPort" } ],
           "domains": [
             {
-              "names": ["a.test", "www.a.test"],
+              "name": "a.test",
               "routes": [
                 { "path": "/", "target": { "type": "backend", "backend": "app" } },
                 { "path": "/api", "stripPrefix": true, "target": { "type": "backend", "backend": "app" },
@@ -31,7 +33,8 @@ class ProxyIntegrationTest {
                 { "path": "/old", "target": { "type": "redirect", "url": "https://new.test/base", "status": 301 } },
                 { "path": "/exact", "match": "exact", "target": { "type": "deny", "status": 410 } }
               ]
-            }
+            },
+            { "name": "www.a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
           ],
           "fallback": { "type": "notFound" }
         }
@@ -202,6 +205,27 @@ class ProxyIntegrationTest {
         assertTrue(entries.any { it.path == "/admin" && it.status == 403 && it.reason == "denied" })
         val stats = harness.kovexy.storage.statistics(hourly = true, from = 0, domains = listOf("a.test"))
         assertTrue(stats.sumOf { it.requests } >= 2)
+    }
+
+    /** Forwarded counts only what reached a backend: no deny, no redirect route, no redirect to HTTPS. */
+    @Test
+    fun forwardedCountsOnlyRequestsThatReachedABackend(): Unit = runBlocking {
+        assertEquals(200, https("a.test", "/").status)
+        assertEquals(200, https("a.test", "/api/x").status)
+        assertEquals(403, https("a.test", "/admin").status)
+        assertEquals(301, https("a.test", "/old").status)
+        assertEquals(308, http("a.test", "/").status)
+        // The record is queued after the answer went out, wait until all five are written
+        var traffic: DomainTraffic? = null
+        repeat(50) {
+            harness.kovexy.accessLog.flush()
+            traffic = harness.kovexy.storage.trafficSince(0)["a.test"]
+            if (traffic?.requests == 5L) return@repeat
+            delay(100)
+        }
+        assertEquals(DomainTraffic(requests = 5, forwarded = 2), traffic)
+        val daily = harness.kovexy.storage.statistics(hourly = false, from = 0, domains = listOf("a.test")).single()
+        assertEquals(2, daily.forwarded, "the daily statistics count it too")
     }
 
     private fun run(block: () -> Unit) = block()

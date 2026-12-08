@@ -20,7 +20,7 @@ class TlsCipherTest {
 
     @BeforeTest
     fun setUp() {
-        harness = Harness("""{ "admin": { "port": ADMIN_PORT }, "domains": [ { "names": ["a.test"], "routes": [ { "path": "/", "target": { "type": "deny", "status": 403 } } ] } ] }""")
+        harness = Harness("""{ "admin": { "port": ADMIN_PORT }, "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "deny", "status": 403 } } ] } ] }""")
         runBlocking {
             repeat(100) {
                 if (harness.kovexy.keyManager.certificateOf("a.test") != null) return@runBlocking

@@ -25,8 +25,8 @@ import org.sqlite.SQLiteException
 private const val TAG = "Storage"
 
 /*
- * Column names of earlier versions are kept so an existing database keeps working: `site` holds the first name of the
- * domain entry, `domain` in `access_log` the requested host, `location` the route and `upstream` the backend.
+ * Column names of earlier versions are kept so an existing database keeps working: `site` holds the name of the
+ * domain, `domain` in `access_log` the requested host, `location` the route and `upstream` the backend.
  */
 
 /** Name of the database file in the data directory. */
@@ -70,6 +70,7 @@ abstract class StatsTable(name: String) : Table(name) {
     val durationMax = long("duration_max_ms")
     val blocked = long("blocked").default(0)
     val redirected = long("redirected").default(0)
+    val forwarded = long("forwarded").default(0)
     override val primaryKey = PrimaryKey(domain, bucket)
 }
 
@@ -262,6 +263,8 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
             Triple("stats_hourly", "redirected", "BIGINT NOT NULL DEFAULT 0"),
             Triple("stats_daily", "blocked", "BIGINT NOT NULL DEFAULT 0"),
             Triple("stats_daily", "redirected", "BIGINT NOT NULL DEFAULT 0"),
+            Triple("stats_hourly", "forwarded", "BIGINT NOT NULL DEFAULT 0"),
+            Triple("stats_daily", "forwarded", "BIGINT NOT NULL DEFAULT 0"),
         )
         DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { connection ->
             added.forEach { (table, column, definition) ->

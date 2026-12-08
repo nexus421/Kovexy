@@ -108,10 +108,7 @@
   ],
   "domains": [
     {
-      "names": [
-        "example.com",
-        "www.example.com"
-      ],
+      "name": "example.com",
       "routes": [
         {
           "path": "/",
@@ -191,9 +188,22 @@
       "access": "public"
     },
     {
-      "names": [
-        "proxy.example.com"
+      "name": "www.example.com",
+      "routes": [
+        {
+          "path": "/",
+          "target": {
+            "type": "redirect",
+            "url": "https://example.com",
+            "status": 301,
+            "keepPath": true
+          }
+        }
       ],
+      "access": "public"
+    },
+    {
+      "name": "proxy.example.com",
       "routes": [
         {
           "path": "/",
@@ -206,9 +216,7 @@
       "access": "home-only"
     },
     {
-      "names": [
-        "nas.example.com"
-      ],
+      "name": "nas.example.com",
       "routes": [
         {
           "path": "/",

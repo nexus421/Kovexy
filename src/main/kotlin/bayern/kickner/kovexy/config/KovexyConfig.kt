@@ -68,7 +68,7 @@ const val LETS_ENCRYPT_STAGING = "https://acme-staging-v02.api.letsencrypt.org/d
  * @property dyndnsClients Clients that report their IP to a domain with `dyndns`, see [DyndnsClient].
  * @property aiCrawlers Changes to the shipped AI crawler list, for every profile.
  * @property backends Backends, each one server, used by routes of any domain.
- * @property domains Domains with their names and routes.
+ * @property domains Domains with their name and routes.
  * @property webhooks Webhook targets for notifications.
  * @property limits Timeouts and size limits.
  * @property retention How long the access log and the statistics are kept.
@@ -260,10 +260,11 @@ data class HealthCheckConfig(
 )
 
 /**
- * A domain: one or more names with their routes. Always reachable over HTTPS only, plain HTTP on port 80 is
+ * A domain: one name with its routes. Always reachable over HTTPS only, plain HTTP on port 80 is
  * redirected for every host and never reaches a domain.
  *
- * @property names Exact domain names, e.g. `example.com` and `www.example.com`. Each gets its own certificate.
+ * @property name Exact domain name, e.g. `example.com`, with its own certificate. Several names on the same backend
+ *   are several domains.
  * @property access Name of an access profile for the whole domain.
  * @property routes Path rules. The most specific matching one wins, the order does not matter.
  * @property enabled A disabled domain is treated as if it did not exist.
@@ -274,7 +275,7 @@ data class HealthCheckConfig(
  */
 @Serializable
 data class DomainConfig(
-    val names: List<String>,
+    val name: String,
     val access: String? = null,
     val routes: List<RouteConfig> = emptyList(),
     val enabled: Boolean = true,

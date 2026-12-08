@@ -60,11 +60,11 @@ private fun secretChanges(old: KovexyConfig, new: KovexyConfig): List<String> = 
         if (before != null && before != client.passwordHash) add("password of DynDNS client ${client.name}")
     }
     new.domains.forEach { domain ->
-        val oldDomain = old.domains.firstOrNull { it.names.firstOrNull() == domain.names.firstOrNull() } ?: return@forEach
+        val oldDomain = old.domains.firstOrNull { it.name == domain.name } ?: return@forEach
         domain.routes.forEach { route ->
             val before = oldDomain.routes.firstOrNull { it.path == route.path && it.match == route.match }?.requestHeaders.orEmpty().associate { it.name to it.value }
             route.requestHeaders.forEach { rule ->
-                if (before[rule.name] != null && before[rule.name] != rule.value) add("request header ${rule.name} of route ${route.path} on ${domain.names.firstOrNull()}")
+                if (before[rule.name] != null && before[rule.name] != rule.value) add("request header ${rule.name} of route ${route.path} on ${domain.name}")
             }
         }
     }

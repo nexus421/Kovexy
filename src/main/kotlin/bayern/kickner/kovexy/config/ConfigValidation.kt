@@ -69,9 +69,8 @@ fun validateConfig(config: KovexyConfig): List<String> = buildList {
             add("domains[$i] leads to the admin UI and must not serve static files at ${route.path} too, a page there could use the admin's login. Give the admin UI a domain of its own")
         }
     }
-    val domainOwners = config.domains.flatMapIndexed { i, domain -> domain.names.map { it to i } }
-    domainOwners.groupBy({ it.first }, { it.second }).filter { it.value.size > 1 }.forEach { (domain, owners) ->
-        add("name \"$domain\" belongs to more than one domain (domains ${owners.joinToString(", ")})")
+    config.domains.withIndex().groupBy({ it.value.name }, { it.index }).filter { it.value.size > 1 }.forEach { (name, owners) ->
+        add("name \"$name\" belongs to more than one domain (domains ${owners.joinToString(", ")})")
     }
 
     config.webhooks.forEachIndexed { i, hook -> validateWebhook("webhooks[$i]", hook) }
@@ -173,11 +172,7 @@ private fun MutableList<String>.validateFallback(fallback: Fallback, backends: S
 val REDIRECT_STATUSES = setOf(301, 307)
 
 private fun MutableList<String>.validateDomain(owner: String, domain: DomainConfig, backends: Set<String>, profiles: Set<String>) {
-    if (domain.names.isEmpty()) add("$owner needs at least one name")
-    domain.names.forEach { name ->
-        if (isValidHostName(name).not()) add("$owner name \"$name\" must be a lower case domain name without wildcard, port or trailing dot")
-    }
-    domain.names.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { add("$owner lists name $it more than once") }
+    if (isValidHostName(domain.name).not()) add("$owner name \"${domain.name}\" must be a lower case domain name without wildcard, port or trailing dot")
     domain.access?.let { if (it !in profiles) add("$owner.access \"$it\" is no access profile") }
 
     if (domain.dyndns && domain.routes.isNotEmpty()) add("$owner.dyndns answers only /nic/update, remove the routes of this domain")

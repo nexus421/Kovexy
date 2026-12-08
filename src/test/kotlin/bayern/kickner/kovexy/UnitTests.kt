@@ -65,7 +65,7 @@ class ConfigTest {
         assertIs<ResultOf2.Success<KovexyConfig>>(parsed)
         assertEquals(KovexyConfig(), parsed.value)
         assertEquals("{}\n", encodeConfig(KovexyConfig()))
-        val withDomain = KovexyConfig(domains = listOf(DomainConfig(listOf("a.test"), routes = listOf(RouteConfig("/", target = Target.Deny())))))
+        val withDomain = KovexyConfig(domains = listOf(DomainConfig("a.test", routes = listOf(RouteConfig("/", target = Target.Deny())))))
         val text = encodeConfig(withDomain)
         assertTrue(text.contains("\"type\": \"deny\""), text)
         assertEquals(withDomain, (parseConfig(text) as ResultOf2.Success).value)
@@ -81,7 +81,7 @@ class ConfigTest {
         fun backend(name: String, address: String) = bayern.kickner.kovexy.config.BackendConfig(name, address)
         fun config(vararg routes: RouteConfig) = KovexyConfig(
             backends = listOf(backend("admin", "127.0.0.1:8000"), backend("local", "localhost:8000"), backend("app", "127.0.0.1:3000"), backend("remote", "192.168.1.20:8000")),
-            domains = listOf(DomainConfig(listOf("kovexy.test"), routes = routes.toList())),
+            domains = listOf(DomainConfig("kovexy.test", routes = routes.toList())),
         )
         val mixed = validateConfig(config(RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/app", target = Target.Backend("app"))))
         assertTrue(mixed.any { "admin UI" in it && "app" in it }, mixed.toString())
@@ -117,6 +117,14 @@ class ConfigTest {
         assertIs<ResultOf2.Success<*>>(new)
     }
 
+    /** Several names per domain were removed on 08.12.2026, an old config fails at startup instead of being converted. */
+    @Test
+    fun oldDomainNamesListIsRefused(): Unit = run {
+        val old = parseConfig("""{ "domains": [ { "names": ["a.test"] } ] }""")
+        assertIs<ResultOf2.Failure<List<String>>>(old)
+        assertTrue(old.value.joinToString("\n").contains("names"), old.value.joinToString("\n"))
+    }
+
     @Test
     fun unknownFieldsAndEveryProblemAtOnce(): Unit = run {
         val unknown = parseConfig("""{ "sitez": [] }""")
@@ -127,10 +135,10 @@ class ConfigTest {
             { "admin": { "port": 443, "loginMode": "oidc", "session": { "idleTimeout": "30s" } },
               "listeners": [ { "name": "http", "port": 8080, "tls": false } ],
               "trustedProxies": ["nope"],
-              "domains": [ { "names": ["*.a.test", "a.test"], "access": "x", "routes": [
+              "domains": [ { "name": "*.a.test", "access": "x", "routes": [
                 { "path": "api/", "target": { "type": "backend", "backend": "missing" } },
                 { "path": "/x/", "target": { "type": "redirect", "url": "ftp://x", "status": 302 } } ] },
-                { "names": ["a.test"] } ] }
+                { "name": "a.test" }, { "name": "a.test" } ] }
             """
         )
         assertIs<ResultOf2.Failure<List<String>>>(broken)
@@ -199,13 +207,13 @@ class RoutingTest {
 
     @Test
     fun mostSpecificRouteWinsAtPathBoundaries() {
-        val domain = CompiledDomain(DomainConfig(listOf("a.test"), routes = listOf(loc("/"), loc("/api"), loc("/api", MatchType.EXACT), loc("/api/v2"))))
+        val domain = CompiledDomain(DomainConfig("a.test", routes = listOf(loc("/"), loc("/api"), loc("/api", MatchType.EXACT), loc("/api/v2"))))
         assertEquals("/", domain.routeFor("/apix")?.path)
         assertEquals(MatchType.EXACT, domain.routeFor("/api")?.match)
         assertEquals(MatchType.PREFIX, domain.routeFor("/api/users")?.match)
         assertEquals("/api/v2", domain.routeFor("/api/v2/x")?.path)
         assertEquals("/api", domain.routeFor("/api/v22")?.path)
-        assertNull(CompiledDomain(DomainConfig(listOf("a.test"), routes = listOf(loc("/x")))).routeFor("/y"))
+        assertNull(CompiledDomain(DomainConfig("a.test", routes = listOf(loc("/x")))).routeFor("/y"))
     }
 
     @Test
