@@ -1,6 +1,7 @@
 # Security
 
-What Kovexy protects and how. Known limits are named at the end of a section.
+What Kovexy protects and how. Known limits are named at the end of a section, points left as they are on purpose in
+[Decisions](decisions.md).
 
 ## Admin login
 
@@ -204,6 +205,10 @@ What Kovexy protects and how. Known limits are named at the end of a section.
   (`systemctl restart kovexy`).
 - A DynDNS report counts only while the client has the password it was made with, a new password drops an address a
   leaked one reported.
+- The 160 forwards in total are full with 3 addresses (64 each) or one IPv6 /48. Somebody who asks for big
+  responses and does not read them holds them up to `clientIdleTimeout` (HTTP/1.1, 30 seconds on HTTP/2), all other
+  visitors get 503 meanwhile. Without the total such visitors filled the heap and ended Kovexy. A few addresses can
+  overload a home connection anyway, a lower limit per address would hit households behind one router.
 - A request that already waits for its backend when its address is banned still gets its answer. New requests get
   403 at once.
 - A DynDNS client that reports a new address removes the old one from the allow lists for new requests. WebSockets

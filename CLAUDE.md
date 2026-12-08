@@ -17,7 +17,8 @@ compatibility code, but every break must be announced (commit message, answer, d
 implicit, ask instead of deciding. [README.md](README.md)
 is the short project page, details live in [docs/](docs). Read [docs/security.md](docs/security.md) before changing
 security relevant code (admin guards, login, sessions, config writing, backup restore, static files, header
-handling).
+handling). Reviews and audits do not report again what [docs/decisions.md](docs/decisions.md) and the "Known limits"
+of docs/security.md name as decided, a new decision goes there as one bullet (problem and reason, no history).
 
 ## Commands
 

@@ -5,6 +5,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.header
+import io.ktor.websocket.ChannelOverflow
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readBytes
 import io.ktor.websocket.readText
@@ -30,7 +31,19 @@ class WebSocketRelayTest {
           "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
     """.trimIndent()
 
-    private fun client() = HttpClient(CIO) { install(WebSockets); engine { https { trustManager = TrustAllManager } } }
+    /**
+     * A client whose channels hold one frame like Kovexy's own. Ktor's default has no bound, against `/ws-flood` its
+     * reader would fill the test JVM's heap faster than the test takes the frames.
+     */
+    private fun client() = HttpClient(CIO) {
+        install(WebSockets) {
+            channels {
+                incoming = bounded(1, ChannelOverflow.SUSPEND)
+                outgoing = bounded(1, ChannelOverflow.SUSPEND)
+            }
+        }
+        engine { https { trustManager = TrustAllManager } }
+    }
 
     /** A WebSocket handshake over TLS that never reads anything after the response header, with a small receive buffer. */
     private fun silentVisitor(port: Int, path: String, headers: String = ""): Socket {

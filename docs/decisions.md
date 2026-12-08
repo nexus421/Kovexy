@@ -1,0 +1,62 @@
+# Decisions
+
+Points that reviews and audits found and that are left as they are on purpose, each with its reason. Together with the
+"Known limits" in [Security](security.md) and [Configuration](configuration.md) they are decided: do not report them
+again unless the reason no longer holds. Rule for fixes: only what an outside visitor can trigger. A hostile own
+backend, a misused admin login, a crafted backup or a local process are named, not fixed.
+
+## Proxy
+
+- **Redirect to HTTPS for any valid `Host`:** no open redirect, the requester only redirects itself.
+- **TLS:** only CBC suites are excluded. The curve order stays the JVM default, it changes nothing for real clients.
+- **HTTP/2:** Jetty answers some malformed requests with 400 instead of a stream error (h2spec). Harmless.
+- **`%2F`, `%3B`, `%5C` always 400:** breaks apps that need them in the path (GitLab API, npm scopes in Verdaccio).
+  Safer than any way of reading them.
+- **Path segments ending in a dot or space** (`/admin./x`) are not cleaned. Only Windows backends read them as
+  `/admin/x`, Kovexy targets Linux backends.
+- **`X-Forwarded-For` entries with a port** (`ip:port`) from a trusted proxy are skipped. Common proxies send only the
+  address.
+- **Limits count IPv6 per /56:** a holder of a /48 can still fill the global connection limit.
+- **WebSocket `Origin`** is compared by host only, not scheme and port. Domains are HTTPS on 443 only.
+- **Exploit filter runs before the rate limit:** a few milliseconds of CPU per request above the limit, no real gain.
+- **Trap paths and `/.kovexy/` are case sensitive:** traps only detect, deny routes (without case) protect.
+- **The fallback may lead to the admin UI:** unknown hosts share no origin with another service.
+- **Static files:** no `Range` requests, always the whole file with 200.
+- **No retry** when a backend closes a kept connection without saying so (502). Common servers announce it.
+- **WebSocket handshakes and health checks** use a client without a header limit. Only an own backend can abuse it.
+
+## Admin UI and login
+
+- **Backup download without a fresh login,** although it holds the password hash: the fresh login only guards changes
+  that make a session permanent, a session reaches the same data anyway.
+- **OIDC answers are read without a size limit:** the provider is chosen and trusted by the admin.
+- **The OIDC step of mode `both` survives a change of the provider** for its 5 minutes.
+- **Failed OIDC callbacks with a login cookie count for the lockout,** provider mishaps included. Callbacks without the
+  cookie count nothing.
+
+## Data
+
+- **Restore is not atomic:** a failure half way can leave a mix, a restore point is written before. A crafted backup
+  can get past the trigger check, only restore your own backups.
+- **ACME:** the chain is installed without matching it against the key, and the key is written before the chain. A
+  pair that does not match is refused at the next start and issued again.
+- **No `VACUUM`:** the database never shrinks, SQLite reuses free pages.
+- **DynDNS reports never expire:** routers report only on a change, an expiry would lock them out.
+- **Webhooks over plain HTTP** are allowed, the admin's choice.
+
+## Build and release
+
+- **Release checksum in the same release as the JAR,** no signature or build provenance. Look at it again before 1.0.
+- **Second Maven repository without `exclusiveContent`:** every artifact is pinned by SHA-256 in
+  `gradle/verification-metadata.xml`.
+- **No Semgrep or ZAP in CI.**
+
+## Scanner reports that are no problem
+
+- ZAP "Absence of Anti-CSRF Tokens": `Origin` check plus `SameSite=Strict`, tested.
+- ZAP "HTTP Only Site": the admin UI is on loopback, from outside only through HTTPS.
+- ZAP "Bypassing 403": compared a POST without `Origin` (CSRF refusal) with a GET.
+- ZAP "Cross-Origin-Embedder-Policy missing": only needed with `SharedArrayBuffer`.
+- ZAP "Dangerous JS Functions" (`eval` in htmx): the CSP forbids `eval`, `allowEval` is off.
+- ZAP "Private IP Disclosure": showing addresses is the access log's job.
+- Semgrep bcrypt hash in `kovexy.example.json`: an example value.

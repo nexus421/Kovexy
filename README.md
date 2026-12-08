@@ -112,6 +112,7 @@ hand first, see [Deployment](docs/deployment.md#without-an-ssh-tunnel).
 - [Configuration](docs/configuration.md): command line, `kovexy.json`, every field
 - [Deployment](docs/deployment.md): systemd, directories, reaching the admin UI with TLS
 - [Security](docs/security.md): what Kovexy protects and how
+- [Decisions](docs/decisions.md): what reviews found and Kovexy leaves as it is on purpose
 - [Development](docs/development.md): build, tests, project layout
 - [Performance](docs/performance.md): how fast Kovexy is, what the JVM can do and why it keeps Ktor
 - [The story](docs/story.md): why Kovexy exists
