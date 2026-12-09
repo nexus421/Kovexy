@@ -74,8 +74,9 @@ class ParserFuzzTest {
         val forwarded = stripPrefix(route, raw, normalized)
         check(forwarded.startsWith("/")) { "no leading slash: $forwarded" }
         val seenByBackend = normalizePath(forwarded)
+        // Already decoded once, decoding it again here would turn a literal `%a1` into a different character
         val below = normalized.removePrefix(prefix).ifEmpty { "/" }
-        check(seenByBackend == normalizePath(below)) { "backend sees $seenByBackend, rules saw $below (raw $raw)" }
+        check(seenByBackend == below) { "backend sees $seenByBackend, rules saw $below (raw $raw)" }
     }
 
     /** IP literals parse to 4 or 16 bytes or to nothing, never through DNS, never with an exception. */

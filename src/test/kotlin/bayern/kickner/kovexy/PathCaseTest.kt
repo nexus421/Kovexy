@@ -63,4 +63,30 @@ class PathCaseTest {
             }
         }
     }
+
+    /**
+     * Found by fuzzing: `//api/$%25a1g!` reaches the rules as `/api/$%a1g!`. After cutting the prefix the backend gets
+     * `%25` again, so it decodes to the same `/$%a1g!` and never a second time to an `%a1` byte. Jetty refuses both an
+     * empty segment and `%25` in the path with 400 before Kovexy, so such a path never even reaches the proxy.
+     */
+    @Test
+    fun aStrippedPathIsDecodedOnlyOnceByTheBackend(): Unit = runBlocking {
+        assertEquals("/\$%25a1g!", stripPrefix(route("/api"), "//api/\$%25a1g!", normalizePath("//api/\$%25a1g!")))
+        assertEquals("/\$%25a1g!", stripPrefix(route("/api"), "/%61pi/\$%25a1g!", normalizePath("/%61pi/\$%25a1g!")))
+        TestBackend().use { backend ->
+            Harness(
+                """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
+                  "domains": [ { "name": "a.test", "routes": [
+                    { "path": "/api", "stripPrefix": true, "target": { "type": "backend", "backend": "app" } } ] } ] }""",
+            ).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                listOf("//api/\$%25a1g!", "/%61pi/\$%25a1g!", "//api/x", "/api/%25").forEach { path ->
+                    val answer = h.https("a.test", path)
+                    assertEquals(400, answer.status, path)
+                    assertTrue("uri=" !in answer.text, "Never reaches the backend: $path")
+                }
+                assertTrue(h.https("a.test", "/%61pi/x").text.contains("uri=/x\n"), "The same way works for a plain path")
+            }
+        }
+    }
 }
