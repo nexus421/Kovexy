@@ -8,6 +8,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.url
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.RequestConnectionPoint
 import io.ktor.util.AttributeKey
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
@@ -47,9 +48,9 @@ const val MAX_WEBSOCKET_FRAME_BYTES = 16L * 1024 * 1024
 const val MAX_VISITOR_WEBSOCKET_FRAME_BYTES = 1L * 1024 * 1024
 
 /**
- * Open WebSockets in total. One more gets 503. A WebSocket whose visitor stops reading holds a few frames of up to
- * [MAX_WEBSOCKET_FRAME_BYTES] each for at most [WEBSOCKET_WRITE_TIMEOUT], so big frames of an app still add up (known
- * limit, see docs/security.md).
+ * Open WebSockets in total. One more gets 503. A WebSocket whose visitor stops reading holds about 5 MiB of an app's
+ * frames, a few frames of up to [MAX_WEBSOCKET_FRAME_BYTES] with big ones, until [WEBSOCKET_WRITE_TIMEOUT] and a short
+ * flush try end it. 128 of them can hold more than the heap for that time (decided, see docs/decisions.md).
  */
 const val MAX_WEBSOCKETS = 128
 
@@ -60,8 +61,9 @@ const val WEBSOCKET_IPV6_PREFIX = 56
 const val MAX_WEBSOCKETS_PER_ADDRESS = 16
 
 /**
- * How long writing one relayed frame to a side may take. A side that reads nothing for this long loses the WebSocket,
- * like a stalled HTTP/2 stream, instead of holding the other side's frames in memory.
+ * How long writing one relayed frame to a side may take. A side that takes longer loses the WebSocket, like a stalled
+ * HTTP/2 stream, instead of holding the other side's frames in memory. It counts per frame: a visitor who reads
+ * steadily but too slowly for one big frame (16 MiB need about 4.5 Mbit/s) loses the WebSocket too.
  */
 val WEBSOCKET_WRITE_TIMEOUT = 30.seconds
 
@@ -113,6 +115,14 @@ class WebSocketRegistry {
     @Volatile
     internal var writeTimeout: Duration = WEBSOCKET_WRITE_TIMEOUT
         private set
+
+    /**
+     * Closes the TCP connection of a visitor, set by [ProxyServer]. Ending the WebSocket session is not enough for a
+     * visitor that reads nothing: Ktor waits for the last write, and Jetty keeps the connection, the bytes buffered
+     * for it and its place until its idle timeout of 60 minutes.
+     */
+    @Volatile
+    internal var closeConnection: (RequestConnectionPoint) -> Unit = {}
 
     /** Shortens [writeTimeout], for tests. */
     internal fun writeTimeoutForTests(timeout: Duration) {
@@ -253,7 +263,9 @@ private suspend fun ApplicationCall.upgrade(protocol: String?, backend: WebSocke
                 }
                 // A side that stopped reading would block a flush forever
                 withTimeoutOrNull(5.seconds) { runCatching { backend.flush() } }
-                withTimeoutOrNull(5.seconds) { runCatching { visitor.flush() } }
+                // A visitor that still reads nothing would keep its connection, the frames buffered for it and its place
+                // until Jetty's idle timeout of 60 minutes
+                if (withTimeoutOrNull(5.seconds) { runCatching { visitor.flush() } } == null) registry.closeConnection(request.local)
                 down.cancel()
                 up.cancel()
                 runCatching { backend.outgoing.close() }

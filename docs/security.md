@@ -150,7 +150,7 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 - At most 128 WebSockets in total and 16 per address (IPv6 per /56), one more gets 503. The place is taken before
   the handshake, so parallel handshakes cannot get past the limit.
 - The relay waits until each frame is written, a side that stops reading slows the other down instead of filling
-  the memory. A side that reads nothing for 30 seconds loses the WebSocket.
+  the memory. Each frame must be taken within 30 seconds, else the WebSocket ends on both sides.
 - A WebSocket that a profile lets in by who the visitor is (an allow list, Basic Auth) needs an `Origin`
   of the same domain, else 403. A browser sends the address and cached credentials along with a WebSocket any page
   opens. Clients without `Origin` are no browsers and pass. A WebSocket to another domain of the same app is refused
@@ -198,9 +198,12 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   fill the memory and end Kovexy. Only add backends you trust that far.
 - A browser sends each WebSocket message as one frame. An app that sends more than 1 MiB per message from the browser
   does not work behind Kovexy.
-- From a backend a WebSocket frame may have up to 16 MiB. A visitor who stops reading holds a few of them per
-  WebSocket for up to 30 seconds. Only somebody who can make an app send such big messages (usually after its login)
-  can fill the memory that way. An access profile in front of the app keeps strangers away from it.
+- A visitor who stops reading holds what the app sends until the relay gives up after about 35 seconds: about 5 MiB
+  per WebSocket even with small frames, a few frames of up to 16 MiB with big ones. 128 such WebSockets hold more than
+  the heap. Only somebody who can make an app send that much (usually after its login) can fill the memory that way.
+  An access profile in front of the app keeps strangers away from it.
+- Each WebSocket frame must reach the visitor within 30 seconds. A visitor who reads steadily but slower than about
+  4.5 Mbit/s loses the WebSocket at a frame of 16 MiB.
 - A config change that withdraws access (an address removed from `allowIps`, a new Basic Auth password, a route set
   to deny) refuses new requests at once. Responses that already run, a download, server-sent events or a camera
   stream, go on until the visitor ends them. WebSockets are closed. To cut everything at once, restart Kovexy

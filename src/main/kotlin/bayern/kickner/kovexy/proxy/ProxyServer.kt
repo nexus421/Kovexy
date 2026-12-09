@@ -9,11 +9,13 @@ import bayern.kickner.kovexy.config.Cidr
 import bayern.kickner.kovexy.config.LISTENER_HTTP
 import bayern.kickner.kovexy.config.LISTENER_HTTPS
 import bayern.kickner.kovexy.config.LimitsConfig
+import bayern.kickner.kovexy.config.parseIpLiteral
 import bayern.kickner.kovexy.randomToken
 import bayern.kickner.kovexy.site.neutralPage
 import bayern.kickner.kovexy.tls.CertificateBundle
 import bayern.kickner.kovexy.tls.DynamicKeyManager
 import bayern.kickner.kovexy.tls.FALLBACK_ALIAS
+import io.ktor.http.RequestConnectionPoint
 import io.ktor.server.application.Application
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.connector
@@ -39,6 +41,7 @@ import org.eclipse.jetty.server.handler.MinimumDataRateHandler
 import org.eclipse.jetty.util.Callback
 import org.eclipse.jetty.util.component.LifeCycle
 import org.eclipse.jetty.util.ssl.SslContextFactory
+import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.util.concurrent.TimeoutException
@@ -240,6 +243,14 @@ class ProxyServer(
     val proxyConnections: Int get() = proxyConnectors().sumOf { it.connectedEndPoints.size }
 
     private fun proxyConnectors(): List<ServerConnector> = jetty.connectors.filterIsInstance<ServerConnector>().filter { it != admin?.second && it != probe }
+
+    /** Closes the TCP connection of [point] on a proxy port, see [WebSocketRegistry.closeConnection]. */
+    fun closeConnection(point: RequestConnectionPoint) {
+        val remote = parseIpLiteral(point.remoteAddress) ?: return
+        proxyConnectors().filter { it.localPort == point.localPort }.flatMap { it.connectedEndPoints }
+            .firstOrNull { (it.remoteSocketAddress as? InetSocketAddress)?.let { a -> a.port == point.remotePort && a.address.address.contentEquals(remote) } == true }
+            ?.close()
+    }
 
     /** Stops everything. */
     fun stop() {

@@ -24,6 +24,8 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **Static files:** no `Range` requests, always the whole file with 200.
 - **No retry** when a backend closes a kept connection without saying so (502). Common servers announce it.
 - **WebSocket handshakes and health checks** use a client without a header limit. Only an own backend can abuse it.
+- **128 WebSockets in total,** although 128 visitors who read nothing can hold more than the heap for about 35 seconds.
+  A lower total would cut real use, and only somebody an app lets receive a lot can do it.
 
 ## Admin UI and login
 

@@ -206,6 +206,7 @@ class Kovexy internal constructor(
     val startedAt: Long = clock()
 
     init {
+        webSockets.closeConnection = server::closeConnection
         backends.reconcile(config.backends)
         // Reports of clients that left the config while Kovexy was stopped
         dyndns.retain(config.dyndnsClientNames())
