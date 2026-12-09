@@ -144,7 +144,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
         val clientKey = parseIpLiteral(ip)?.let { addressKey(InetAddress.getByAddress(it)) }
         val result = withContext(Dispatchers.IO) { oidc.finishLogin(loginCookie, q["state"], q["code"], q["error"], q["error_description"], clientKey) }
         val claims = when (result) {
-            is ResultOf2.Success -> result.value.also { kovexy.loginThrottle.success(ip) }
+            is ResultOf2.Success -> result.value
             is ResultOf2.Failure -> {
                 // A busy or unreachable provider is nobody's failed login, it is no event, no webhook and no failure
                 if (result.value == LoginError.Busy || result.value is LoginError.ProviderUnavailable) {
@@ -174,6 +174,8 @@ fun Route.authRoutes(kovexy: Kovexy) {
                 card { p { +t("Signed in as {0}. Now the password.", claims.name) } }
             }
         }
+        // Only a finished login clears the failures: in mode both the password step does, a refused account never
+        kovexy.loginThrottle.success(ip)
         call.startSession(kovexy, claims.sub, claims.name)
     }
 

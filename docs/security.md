@@ -22,6 +22,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 - **Lockout:** 5 failed logins from one address (IPv6 per /64) lock it out for 15 minutes. Lockouts live in memory,
   a restart ends them.
   - Every attempt counts before the password is checked, so parallel requests get no extra guesses.
+  - Only a finished login clears the failures. In mode `both` that is the password step, the OIDC step alone clears
+    nothing, and neither does an account that `allowedSubjects` refuses.
   - At most two password checks run at a time. No free check within 5 seconds: 503, not counted.
   - Failed OIDC callbacks count on the same counter. `/auth/callback` is public, a locked address gets 429 there,
     writes nothing and reaches no provider.
