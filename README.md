@@ -19,7 +19,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/statistics-light.png">
-    <img src="docs/images/statistics-dark.png" width="900" alt="Statistics page of the Kovexy admin UI with requests, answers by status class, blocked requests and response time percentiles">
+    <img src="docs/images/statistics-dark.png" width="900" alt="Statistics page of the Kovexy admin UI with requests per domain by status class, blocked requests, server errors and the median response time">
   </picture>
 </p>
 
