@@ -586,7 +586,6 @@ class ProxyHandler(
         trace: Trace,
         dropAuthorization: Boolean = false,
     ) {
-        trace.backend = server.name
         val isWebSocket = call.request.httpMethod == HttpMethod.Get &&
             call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)
         val headers = backendHeaders(call, table, server, route, peer, trace.clientIp)
@@ -604,6 +603,8 @@ class ProxyHandler(
                 respondText(call, trace, neutralPage(503, "Service Unavailable", "Too many open connections, please try again later."), ContentType.Text.Html, HttpStatusCode.ServiceUnavailable)
                 return
             }
+            // Only now the request goes to the backend, the statistics count it as forwarded
+            trace.backend = server.name
             val scheme = if (server.config.tls) "wss" else "ws"
             val traffic = WebSocketTraffic()
             try {
@@ -633,6 +634,7 @@ class ProxyHandler(
             respondText(call, trace, neutralPage(503, "Service Unavailable", "Too many requests at once, please try again later."), ContentType.Text.Html, HttpStatusCode.ServiceUnavailable)
             return
         }
+        trace.backend = server.name
         try {
             forwardHttp(call, clients().httpFor(server.config.skipCertVerify, server.address.host), server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, route, trace, tag)
         } finally {
