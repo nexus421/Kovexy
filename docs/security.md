@@ -59,8 +59,9 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 
 **Known limits**
 
-- A login that is being checked while the password changes can keep its session. After changing a leaked password,
-  end the other sessions once more in Settings.
+- A login that is being checked while the password, the login mode or `allowedSubjects` changes can keep its
+  session. This also holds for `reset-password`. After such a change against a leaked password or a removed person,
+  end the other sessions once more in Settings a few seconds later.
 
 ## Web hardening (taken from Dirl)
 
@@ -103,7 +104,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   fooled by a visitor.
 - A route header rule cannot touch `X-Kovexy-Client`, the visitor address Kovexy hands to its admin UI.
 - The admin cookies (`__Host-kovexy-session`, `-login`, `-pending`) reach only Kovexy's open admin listener. A process
-  that holds the admin port while Kovexy does not, or the old port after the admin UI moved, never gets them.
+  that holds the admin port while Kovexy does not, or the old port after the admin UI moved, does not get them. One
+  exception is decided: a kept connection to the process that held the admin port before Kovexy took it over.
 - Removed headers are also caught in spellings with `_`, `.` or another character instead of `-`, which CGI servers
   read as the same header (`X_Real_IP`).
 - `X-Forwarded-Port`, `-Prefix` and `-Server` pass unchanged, they name no address.

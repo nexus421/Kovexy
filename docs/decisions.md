@@ -26,6 +26,9 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **WebSocket handshakes and health checks** use a client without a header limit. Only an own backend can abuse it.
 - **128 WebSockets in total,** although 128 visitors who read nothing can hold more than the heap for about 35 seconds.
   A lower total would cut real use, and only somebody an app lets receive a lot can do it.
+- **Static files do not count for the forward limits.** A visitor who does not read holds up to about 3 MiB per
+  download, so it takes files from about 1 MiB and a few hundred such connections to fill the heap. Kovexy then
+  restarts by itself, nobody gets in, and the JVM keeps the rest of the host stable.
 
 ## Admin UI and login
 
@@ -35,6 +38,11 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **The OIDC step of mode `both` survives a change of the provider** for its 5 minutes.
 - **Failed OIDC callbacks with a login cookie count for the lockout,** provider mishaps included. Callbacks without the
   cookie count nothing.
+- **A refused login start after a failed OIDC discovery starts the 15 second pause again.** Only possible before the
+  first successful discovery after a start, it ends after 15 seconds without login attempts.
+- **A local process that held the admin port when Kovexy started** can keep a connection from that time, and Kovexy
+  sends the admin cookies and the relay secret over it after it took the port over. A local process is named, not
+  fixed.
 
 ## Data
 

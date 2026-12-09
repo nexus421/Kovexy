@@ -204,8 +204,9 @@ class OidcClient(
     }
 
     /**
-     * Fetches and caches the discovery document. After a failure no new fetch happens for [DISCOVERY_RETRY_AFTER],
-     * so a flood of login attempts against an unreachable provider does not turn into a flood of requests.
+     * Fetches and caches the discovery document. After a failure no new fetch happens until [DISCOVERY_RETRY_AFTER]
+     * passed without an attempt, so a flood of login attempts against an unreachable provider does not turn into a
+     * flood of requests (decided, see docs/decisions.md).
      *
      * A trailing slash of the issuer (Authentik: `https://auth.example.com/application/o/kovexy/`) is dropped before the
      * path is appended, as OpenID Connect Discovery 1.0 section 4 requires. The `iss` check still uses the issuer as
