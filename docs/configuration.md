@@ -8,7 +8,7 @@ Arguments are `key=value` pairs or single words.
 |---|---|
 | `dataDir=<path>` | Data directory, default `/var/lib/kovexy` |
 | `check` | Validates `kovexy.json` and exits |
-| `reset-password` | New random admin password, printed once. A running Kovexy uses it at once and ends every session |
+| `reset-password` | New random admin password, printed once. A running Kovexy uses it at once and ends every session, a login checked at that moment can keep its own (see Security, Known limits) |
 | `login-mode=password` | Back to password only, for example when the OIDC provider is down |
 
 | Exit code | Meaning |

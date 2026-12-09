@@ -68,7 +68,7 @@ const val MIN_UPLOAD_BYTES_PER_SECOND = 512L
 
 /**
  * Streams a visitor may open at once on one HTTP/2 connection, instead of Jetty's 128. Browsers use far fewer. Each
- * stream can hold a response of up to 1 MiB that the visitor does not read.
+ * stream can hold a response the visitor does not read, see [MAX_FORWARDS_PER_ADDRESS].
  */
 const val MAX_HTTP2_STREAMS = 32
 
@@ -272,7 +272,7 @@ class ProxyServer(
     val ownPorts: Set<Int> get() = setOf(ports.http, ports.https, adminPort, probePort).filter { it >= 0 }.toSet()
 
     /**
-     * Moves the admin connector when host or port changed, or opens it when it is not open yet. The new one opens
+     * Moves the admin connector when the port changed, or opens it when it is not open yet. The new one opens
      * before the old one closes, so a failed bind leaves the admin UI where it was. Only a failed move is logged here,
      * a failed first opening is reported by the caller.
      *

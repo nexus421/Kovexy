@@ -146,7 +146,8 @@ fun Route.authRoutes(kovexy: Kovexy) {
         val claims = when (result) {
             is ResultOf2.Success -> result.value
             is ResultOf2.Failure -> {
-                // A busy or unreachable provider is nobody's failed login, it is no event, no webhook and no failure
+                // A busy provider or a failed discovery is nobody's failed login, it is no event, no webhook and no
+                // failure. A failed token exchange counts, see docs/decisions.md
                 if (result.value == LoginError.Busy || result.value is LoginError.ProviderUnavailable) {
                     return@get call.loginPage(kovexy, loginErrorText(result.value), HttpStatusCode.ServiceUnavailable)
                 }

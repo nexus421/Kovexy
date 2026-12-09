@@ -109,7 +109,7 @@ private fun resetPassword(store: ConfigStore): Int {
     val password = generatePassword()
     val hash = hashPassword(password)
     return report(store, store.update { it.copy(admin = it.admin.copy(passwordHash = hash)) }) {
-        System.err.println("New admin password, shown only this once. A running Kovexy uses it at once and ends every session:")
+        System.err.println("New admin password, shown only this once. A running Kovexy uses it at once and ends every session except a login checked right now:")
         println(password)
     }
 }

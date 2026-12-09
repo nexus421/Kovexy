@@ -14,7 +14,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   - The ID token comes straight from the token endpoint over TLS. `iss`, `aud`, `azp`, `exp`, `iat` and `nonce` are
     checked. `iat` is required, `azp` must name Kovexy whenever it is there.
   - At most 4 calls to the provider at a time, 2 per address, so one visitor cannot block other logins. A login that
-    finds them taken, or a provider that cannot be reached, gets 503 and counts as no failure.
+    finds them taken, or whose discovery fails, gets 503 and counts as no failure. A failed token exchange counts, also
+    when the provider cannot be reached for it (see [Decisions](decisions.md)).
   - A login whose token exchange ends after a change of the login mode or the provider creates no session.
   - Restrict the client to a group at the provider. `allowedSubjects` is a second barrier, checked again in the
     password step of mode `both`.
@@ -74,8 +75,7 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   `Cache-Control: no-store`, HSTS when `publicUrl` is HTTPS.
 - kotlinx.html escapes all text, no raw HTML, no `innerHTML`. Messages after a redirect come from fixed keys.
 - Forms carry the config version, a save based on an old version is refused.
-- Forms are read with a size limit (1 MiB in the admin UI, 16 KiB on proxied domains). A bigger body counts as an
-  empty form and is never read into memory.
+- Forms are read with a size limit of 1 MiB. A bigger body counts as an empty form and is never read into memory.
 
 ## The proxy
 

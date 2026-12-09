@@ -95,7 +95,7 @@ class RoutingTable(val config: KovexyConfig) {
  *
  * A `..` segment in any spelling (`..`, `%2e%2e`, `..;x`) is refused too. Kovexy resolves it for its rules but
  * forwards the raw path, so a backend that routes before resolving could see a protected prefix the rules did not
- *. Browsers and curl resolve dot segments themselves. Dots inside a name and single `.` segments
+ * check. Browsers and curl resolve dot segments themselves. Dots inside a name and single `.` segments
  * stay allowed, a `.` cannot lead out of a protected path.
  */
 fun isValidPath(rawPath: String): Boolean {
