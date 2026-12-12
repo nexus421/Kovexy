@@ -122,10 +122,14 @@ files:
   least `.sha1`) and find out why it changed.
 - **No** sum yet (usually a BOM or parent POM a warm cache skipped): run the command above, then compare each new sum
   with the file downloaded directly from Maven Central before committing.
+- **Only in the IntelliJ sync:** IntelliJ also loads the sources of the Kotlin that Gradle itself embeds (see
+  `./gradlew --version`), and with them POM files the command above never resolves, such as `kotlin-reflect`. Add
+  their sums by hand after comparing with Maven Central. Expect this after every Gradle update.
 
 Trusted without a sum (`<trusted-artifacts>`):
 
-- `-sources.jar` and `-javadoc.jar`, only the IDE downloads them.
+- `-sources.jar` and `-javadoc.jar`, only the IDE downloads them. Without this exception the IntelliJ sync fails.
+- `gradle-<version>-src.zip`, the sources of Gradle itself, which the IntelliJ sync downloads for the build script.
 - `org.gradle:github-dependency-graph-gradle-plugin`, loaded by the pinned action `dependency-submission`. A sum would
   break that job on every update of the action.
 
