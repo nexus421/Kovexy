@@ -48,7 +48,7 @@ curl -fL --remote-name-all https://github.com/nexus421/Kovexy/releases/latest/do
 sha256sum -c kovexy.jar.sha256
 ```
 
-For a fixed version replace `latest/download` with `download/v0.5.0-test` and `master` with `v0.5.0-test`. Then
+For a fixed version replace `latest/download` with `download/v0.6.0-test` and `master` with `v0.6.0-test`. Then
 install and start:
 
 ```bash
