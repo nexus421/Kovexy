@@ -91,12 +91,18 @@ long as only a password protects the admin UI, every page says so.
 
 ## Quick start
 
-Needs Java 21 or newer, recommended is Amazon Corretto 25 (see [Deployment](docs/deployment.md#java)). Download `kovexy.jar` from the [releases](https://github.com/nexus421/Kovexy/releases).
+Needs Java 21 or newer, recommended is Amazon Corretto 25 (see [Deployment](docs/deployment.md#java)). No clone needed, this gets `kovexy.jar` of the [latest release](https://github.com/nexus421/Kovexy/releases/latest) with its SHA-256 sum and the systemd unit:
 
 ```bash
-sudo mkdir -p /opt/kovexy
-sudo cp kovexy.jar /opt/kovexy/
-sudo cp deploy/kovexy.service /etc/systemd/system/
+cd "$(mktemp -d)"
+curl -fL --remote-name-all https://github.com/nexus421/Kovexy/releases/latest/download/kovexy.jar{,.sha256} \
+  https://raw.githubusercontent.com/nexus421/Kovexy/master/deploy/kovexy.service
+sha256sum -c kovexy.jar.sha256
+```
+
+```bash
+sudo install -Dm 0644 kovexy.jar /opt/kovexy/kovexy.jar
+sudo install -Dm 0644 kovexy.service /etc/systemd/system/kovexy.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now kovexy
 journalctl -u kovexy | grep "admin password"

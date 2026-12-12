@@ -38,11 +38,22 @@ If you need an official image, open an issue. If there is demand, it will come.
 
 ## Install
 
+A server needs no clone. `master` is always the latest release, so this gets `kovexy.jar` with its SHA-256 sum and
+the unit of the same version:
+
 ```bash
-sudo mkdir -p /opt/kovexy
-sudo cp kovexy.jar /opt/kovexy/
-sudo chmod 0644 /opt/kovexy/kovexy.jar
-sudo cp deploy/kovexy.service /etc/systemd/system/
+cd "$(mktemp -d)"
+curl -fL --remote-name-all https://github.com/nexus421/Kovexy/releases/latest/download/kovexy.jar{,.sha256} \
+  https://raw.githubusercontent.com/nexus421/Kovexy/master/deploy/kovexy.service
+sha256sum -c kovexy.jar.sha256
+```
+
+For a fixed version replace `latest/download` with `download/v0.5.0-test` and `master` with `v0.5.0-test`. Then
+install and start:
+
+```bash
+sudo install -Dm 0644 kovexy.jar /opt/kovexy/kovexy.jar
+sudo install -Dm 0644 kovexy.service /etc/systemd/system/kovexy.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now kovexy
 ```
