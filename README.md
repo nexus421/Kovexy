@@ -45,8 +45,8 @@
 
 | | |
 |---|---|
-| ![Domains with their routes](docs/images/domains.png) | ![Backends with their health state](docs/images/backends.png) |
-| **Domains.** Routes by path to backends, static files, redirects or a block. | **Backends.** One address each, with active and passive health checks. |
+| ![Domains with their targets](docs/images/domains.png) | ![Backends with their health state](docs/images/backends.png) |
+| **Domains.** Each name to one backend, static files or a redirect. | **Backends.** One address each, with active and passive health checks. |
 | ![Access profile with exploit filter, trap paths and rate limit](docs/images/access.png) | ![Access log with status, duration and backend](docs/images/access-log.png) |
 | **Access profiles.** Block and allow lists, exploit filter, trap paths, rate limit. | **Access log.** Every request with status, duration and the backend that answered. |
 
@@ -55,17 +55,17 @@ Light mode, phone width and German are included.
 ## Features
 
 **Routing**
-- Routing by domain and path. The most specific route wins, a prefix only matches at path boundaries.
+- One target per domain: a backend, static files or a redirect. The path reaches it unchanged.
 - Backends with active and passive health checks.
-- Static files, redirects, blocked paths and a fallback for unknown domains.
-- Request and response headers per route, with a template for security headers.
+- A fallback for unknown domains.
+- Request and response headers per domain, with a template for security headers.
 - HTTP/2, WebSockets, streaming of large bodies in both directions.
 
 **Certificates**
 - One certificate per domain from Let's Encrypt (ACME, HTTP-01), renewed automatically and swapped without restart.
 
 **Protection**
-- Access profiles per domain or route: IP and country rules, exploit filter, AI crawlers, trap paths with automatic
+- Access profiles per domain: IP and country rules, exploit filter, AI crawlers, trap paths with automatic
   bans, rate limit, allowed methods, Basic Auth.
 - DynDNS: routers report their changing IP and Kovexy adds it to the allow list of chosen access profiles. One login
   per device, never share it between devices.

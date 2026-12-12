@@ -63,7 +63,7 @@ class BackendPassThroughTest {
               "admin": { "port": ADMIN_PORT },
               "backends": [ { "name": "app", "address": "127.0.0.1:$backendPort" } ],
               "domains": [
-                { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
+                { "name": "a.test", "target": { "type": "backend", "backend": "app" } }
               ]
             }
             """.trimIndent(),
@@ -170,7 +170,7 @@ class BackendPassThroughTest {
             }
         }
         try {
-            Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${server.localPort}" } ], "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""").use { h ->
+            Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${server.localPort}" } ], "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ] }""").use { h ->
                 repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
                 assertEquals(502, h.https("a.test", "/big").status)
                 val normal = h.https("a.test", "/small")

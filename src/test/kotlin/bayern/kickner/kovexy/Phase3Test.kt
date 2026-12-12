@@ -30,7 +30,7 @@ class StatisticsPhase3Test {
         val now = System.currentTimeMillis()
         fun record(ip: String, duration: Long, status: Int = 200, reason: String = "") = log.record(
             AccessRecord(time = now, clientIp = ip, method = "GET", host = "a.test", path = "/p", status = status, bytesIn = 0, bytesOut = 0,
-                durationMs = duration, domain = "a.test", route = "/", backend = "127.0.0.1:1", userAgent = "UA", reason = reason,
+                durationMs = duration, domain = "a.test", backend = "127.0.0.1:1", userAgent = "UA", reason = reason,
                 referer = "https://ref.test/page", country = "DE")
         )
         repeat(TOP_LIST_SIZE + 50) { record("10.0.${it / 250}.${it % 250}", 5) }
@@ -69,7 +69,7 @@ class StatisticsPhase3Test {
         assertEquals("127.0.0.1", bayern.kickner.kovexy.config.plainAddress("127.0.0.1"))
         TestBackend().use { backend ->
             val config = """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-                "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }"""
+                "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ] }"""
             Harness(config).use { h ->
                 val socket = runCatching { trustAllContext.socketFactory.createSocket("::1", h.ports.https) }.getOrNull() ?: return@use
                 socket.use { s ->

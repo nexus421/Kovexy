@@ -18,7 +18,6 @@ import bayern.kickner.kovexy.access.isDrop
 import bayern.kickner.kovexy.access.isForeignInitiated
 import bayern.kickner.kovexy.cleanText
 import bayern.kickner.kovexy.isVisitorDisconnect
-import bayern.kickner.kovexy.config.MatchType
 import bayern.kickner.kovexy.dyndns.DYNDNS_UPDATE_PATH
 import bayern.kickner.kovexy.dyndns.DyndnsEndpoint
 import bayern.kickner.kovexy.config.AccessProfile
@@ -26,7 +25,7 @@ import bayern.kickner.kovexy.config.parseIpLiteral
 import bayern.kickner.kovexy.config.Fallback
 import bayern.kickner.kovexy.config.HeaderAction
 import bayern.kickner.kovexy.config.LISTENER_HTTP
-import bayern.kickner.kovexy.config.RouteConfig
+import bayern.kickner.kovexy.config.DomainConfig
 import bayern.kickner.kovexy.config.Target
 import bayern.kickner.kovexy.config.domainOfHostHeader
 import bayern.kickner.kovexy.config.isValidHostName
@@ -119,7 +118,6 @@ private class Trace(val start: Long, val clientIp: String, val method: String, v
     val bytesIn = AtomicLong()
     val bytesOut = AtomicLong()
     var domain = FALLBACK_KEY
-    var route = ""
     var backend = ""
     var reason = ""
 
@@ -136,11 +134,9 @@ private class Trace(val start: Long, val clientIp: String, val method: String, v
  * 3. Plain HTTP to HTTPS, for every host (HTTPS or nothing). Port 80 never reaches a domain.
  * 4. The domain by domain, otherwise the fallback.
  * 4b. Kovexy's reserved paths `/.kovexy/`, never forwarded. Nothing lives there today, they answer 404.
- * 5. The most specific route.
- * 6. The access profile of the route or else of the domain. It also runs when no route matches, so a trap
- *    path fires on a domain that does not serve that path.
- * 7. Request headers, 8. the target, 9. response headers.
- * 10. Access log and statistics, asynchronous.
+ * 5. The access profile of the domain. It also runs for a domain without a target, so a trap path fires there too.
+ * 6. Request headers, 7. the target of the domain, 8. response headers.
+ * 9. Access log and statistics, asynchronous.
  *
  * @param routing The routing table of the current config version.
  * @param pool Backends.
@@ -217,7 +213,7 @@ class ProxyHandler(
                 AccessRecord(
                     time = trace.start, clientIp = trace.clientIp, method = trace.method, host = trace.host, path = trace.path,
                     status = trace.status, bytesIn = trace.bytesIn.get(), bytesOut = trace.bytesOut.get(),
-                    durationMs = clock() - trace.start, domain = trace.domain, route = trace.route, backend = trace.backend,
+                    durationMs = clock() - trace.start, domain = trace.domain, backend = trace.backend,
                     userAgent = trace.userAgent, reason = trace.reason, block = trace.block?.name.orEmpty(), logged = trace.logged,
                     referer = refererWithoutQuery(call.request.headers[HttpHeaders.Referrer]),
                     country = parseIpLiteral(trace.clientIp)?.let { runCatching { geo.country(InetAddress.getByAddress(it)) }.getOrNull() }.orEmpty(),
@@ -273,9 +269,9 @@ class ProxyHandler(
 
         // 2. Banned addresses
         val address = parseIpLiteral(trace.clientIp)?.let { InetAddress.getByAddress(it) }
-        // A ban is global, but an address that the profile of this very domain and route names in its allow list passes
+        // A ban is global, but an address that the profile of this very domain names in its allow list passes
         // (decided on 20.11.2026). Without a profile (unknown domain, fallback) every ban holds
-        if (address != null) bans.banOf(address)?.takeIf { table.profileFor(trace.host, normalizePath(rawPath))?.allowsIp(address) != true }?.let {
+        if (address != null) bans.banOf(address)?.takeIf { table.profileFor(trace.host)?.allowsIp(address) != true }?.let {
             trace.reason = "banned"
             trace.block = BlockKind.BANNED
             respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
@@ -296,7 +292,7 @@ class ProxyHandler(
             return
         }
         trace.domain = domain.name
-        trace.logged = domain.config.accessLog
+        trace.logged = domain.accessLog
 
         // 4b. Reserved paths, on the cleaned path so `/%2Ekovexy/` cannot slip past to a backend
         val path = normalizePath(rawPath)
@@ -305,36 +301,34 @@ class ProxyHandler(
             return
         }
 
-        // 5. Route
-        val route = domain.routeFor(path)
+        val target = domain.target
 
-        // 6. Access profile, the one of the route replaces the one of the domain
-        val profile = (route?.access ?: domain.config.access)?.let { table.profile(it) }
-        val gate = checkProfile(call, domain, route, profile, address, path, rawUri, trace)
+        // 5. Access profile
+        val profile = domain.access?.let { table.profile(it) }
+        val gate = checkProfile(call, domain, profile, address, path, rawUri, trace)
         if (gate.proceed.not()) return
         val basicAuthUser = gate.basicAuthUser
 
-        // A DynDNS domain answers the update path itself and nothing else (it has no routes)
-        if (domain.config.dyndns) {
+        // A DynDNS domain answers the update path itself and nothing else (it has no target)
+        if (domain.dyndns) {
             answerDyndns(call, domain, path, rawUri, trace)
             return
         }
 
-        if (route == null) {
-            trace.reason = "no route"
+        if (target == null) {
+            trace.reason = "no target"
             respondText(call, trace, notFoundPage(), ContentType.Text.Html, HttpStatusCode.NotFound)
             return
         }
-        trace.route = route.path
 
-        // 7. to 9. Target with its headers
-        serveTarget(call, table, domain, route, rawUri, rawPath, path, peer, trace, basicAuthUser)
+        // 6. to 8. Target with its headers
+        serveTarget(call, table, domain, target, rawUri, rawPath, path, peer, trace, basicAuthUser)
     }
 
     /** Step 4b of [dispatch]: Kovexy's reserved paths, with the rate limit of the profile that applies there. */
-    private suspend fun reservedPath(call: ApplicationCall, table: RoutingTable, domain: CompiledDomain, path: String, address: InetAddress?, trace: Trace) {
-        // The rate limit of the profile that applies to this path counts here too (decided on 18.11.2026)
-        val reservedProfile = (domain.routeFor(path)?.access ?: domain.config.access)?.let { table.profile(it) }
+    private suspend fun reservedPath(call: ApplicationCall, table: RoutingTable, domain: DomainConfig, path: String, address: InetAddress?, trace: Trace) {
+        // The rate limit of the domain's profile counts here too (decided on 18.11.2026)
+        val reservedProfile = domain.access?.let { table.profile(it) }
         if (reservedProfile != null && address != null &&
             access.rateLimitExceeded(reservedProfile, address, domain.name, "${call.request.httpMethod.value} $path")
         ) {
@@ -354,8 +348,8 @@ class ProxyHandler(
         }
     }
 
-    /** Step 6 of [dispatch]: runs the access profile. Answers the visitor itself when the request must not go on. */
-    private suspend fun checkProfile(call: ApplicationCall, domain: CompiledDomain, route: RouteConfig?, profile: AccessProfile?, address: InetAddress?, path: String, rawUri: String, trace: Trace): Gate {
+    /** Step 5 of [dispatch]: runs the access profile. Answers the visitor itself when the request must not go on. */
+    private suspend fun checkProfile(call: ApplicationCall, domain: DomainConfig, profile: AccessProfile?, address: InetAddress?, path: String, rawUri: String, trace: Trace): Gate {
         var basicAuthUser: String? = null
         // Fail closed: a profile that cannot check the address does not let the request through unchecked
         if (profile != null && address == null) {
@@ -373,7 +367,6 @@ class ProxyHandler(
                 method = call.request.httpMethod.value,
                 userAgent = call.request.headers[HttpHeaders.UserAgent].orEmpty(),
                 authorization = call.request.headers[HttpHeaders.Authorization],
-                exactRoute = route?.match == MatchType.EXACT && route.path == path,
                 isWebSocket = call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true),
                 foreignInitiated = isForeignInitiated(
                     trace.host, call.request.headers["Sec-Fetch-Site"], call.request.headers[HttpHeaders.Origin], call.request.headers[HttpHeaders.Referrer],
@@ -388,7 +381,6 @@ class ProxyHandler(
                     // clients carry nothing of a visitor (decided on 19.11.2026)
                     val origin = call.request.headers[HttpHeaders.Origin]
                     if (request.isWebSocket && profile.admitsByVisitor && origin != null && originHost(origin) != trace.host) {
-                        route?.let { trace.route = it.path }
                         trace.reason = "websocket from another origin"
                         trace.block = BlockKind.ORIGIN
                         respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
@@ -397,7 +389,6 @@ class ProxyHandler(
                 }
 
                 is AccessResult.Deny -> {
-                    route?.let { trace.route = it.path }
                     trace.reason = result.reason
                     trace.block = result.kind
                     if (result.isDrop) {
@@ -413,7 +404,6 @@ class ProxyHandler(
                 }
 
                 is AccessResult.Challenge -> {
-                    route?.let { trace.route = it.path }
                     trace.reason = result.reason
                     if (result.failed) trace.block = BlockKind.BASIC_AUTH
                     call.response.headers.append(HttpHeaders.WWWAuthenticate, "Basic realm=\"${result.realm}\", charset=\"UTF-8\"")
@@ -426,7 +416,7 @@ class ProxyHandler(
     }
 
     /** A domain with `dyndns` answers the update path itself and nothing else, see [dispatch]. */
-    private suspend fun answerDyndns(call: ApplicationCall, domain: CompiledDomain, path: String, rawUri: String, trace: Trace) {
+    private suspend fun answerDyndns(call: ApplicationCall, domain: DomainConfig, path: String, rawUri: String, trace: Trace) {
         if (path != DYNDNS_UPDATE_PATH) {
             trace.reason = "dyndns domain"
             respondText(call, trace, notFoundPage(), ContentType.Text.Html, HttpStatusCode.NotFound)
@@ -442,48 +432,38 @@ class ProxyHandler(
         respondText(call, trace, answer.body, ContentType.Text.Plain, HttpStatusCode.fromValue(answer.status))
     }
 
-    /** Steps 7 to 9 of [dispatch]: the target of the route with its headers. */
-    private suspend fun serveTarget(call: ApplicationCall, table: RoutingTable, domain: CompiledDomain, route: RouteConfig, rawUri: String, rawPath: String, path: String, peer: String, trace: Trace, basicAuthUser: String?) {
-        when (val target = route.target) {
+    /** Steps 6 to 8 of [dispatch]: the target of the domain with its headers. */
+    private suspend fun serveTarget(call: ApplicationCall, table: RoutingTable, domain: DomainConfig, target: Target, rawUri: String, rawPath: String, path: String, peer: String, trace: Trace, basicAuthUser: String?) {
+        when (target) {
             is Target.Backend -> {
                 val backend = pool.backend(target.backend)
                 if (backend == null) {
                     trace.reason = "unknown backend"
                     respondText(call, trace, badGatewayPage(), ContentType.Text.Html, HttpStatusCode.BadGateway)
                 } else {
-                    // The browser sends Kovexy's Basic Auth login also to excepted paths and to other routes of the
-                    // domain, the backend must not see it there either
-                    // The list of profiles is only built when there is a Basic Auth header to check at all
+                    // The browser sends Kovexy's Basic Auth login also to excepted paths, the backend must not see it
+                    // there either. The profile is only looked up when there is a Basic Auth header to check at all
                     val authorization = call.request.headers[HttpHeaders.Authorization]
-                    val ownCredential = authorization != null && isKovexyBasicCredential(
-                        authorization, (listOf(domain.config.access) + domain.config.routes.map { it.access }).map { it?.let(table::profile) },
-                    )
-                    forward(call, table, backend, route, rawUri, rawPath, path, peer, trace, basicAuthUser != null || ownCredential)
+                    val ownCredential = authorization != null && isKovexyBasicCredential(authorization, listOf(domain.access?.let(table::profile)))
+                    forward(call, table, backend, domain, rawUri, rawPath, peer, trace, basicAuthUser != null || ownCredential)
                 }
             }
 
             is Target.Static -> {
-                val result = call.serveStatic(resolveRoot(target.root), dataDir, rawPath, pathBelow(route, path), target.directoryListing) { applyResponseRules(it, route) }
+                val result = call.serveStatic(resolveRoot(target.root), dataDir, rawPath, path, target.directoryListing) { applyResponseRules(it, domain) }
                 trace.status = result.status
                 trace.bytesOut.set(result.bytes)
             }
 
             is Target.Redirect -> {
-                val rest = if (target.keepPath) encodePath(pathBelow(route, path)).let { if (it == "/") "" else it } else ""
+                val rest = if (target.keepPath && path != "/") encodePath(path) else ""
                 val query = rawUri.substringAfter('?', "").let { if (it.isEmpty() || target.keepPath.not()) "" else "?$it" }
-                applyResponseRules(call, route)
-                // The target URL stays as written unless a rest path is appended
+                applyResponseRules(call, domain)
+                // The target URL stays as written unless a path is appended
                 val base = if (rest.isEmpty()) target.url else target.url.trimEnd('/') + rest
                 call.response.headers.append(HttpHeaders.Location, base + query)
                 trace.status = target.status
                 call.respond(HttpStatusCode.fromValue(target.status))
-            }
-
-            is Target.Deny -> {
-                trace.reason = "denied"
-                applyResponseRules(call, route)
-                val html = target.html.ifEmpty { neutralPage(target.status, HttpStatusCode.fromValue(target.status).description, "Access to this address is not allowed.") }
-                respondText(call, trace, html, ContentType.Text.Html, HttpStatusCode.fromValue(target.status))
             }
         }
     }
@@ -504,7 +484,7 @@ class ProxyHandler(
         }
         table.domain(domain)?.let {
             trace.domain = it.name
-            trace.logged = it.config.accessLog
+            trace.logged = it.accessLog
         }
         val port = httpsPort().let { if (it == 443) "" else ":$it" }
         call.response.headers.append(HttpHeaders.Location, "https://$domain$port$rawUri")
@@ -534,9 +514,8 @@ class ProxyHandler(
 
             is Fallback.Backend -> {
                 val backend = pool.backend(fallback.backend)
-                val root = RouteConfig("/", target = Target.Backend(fallback.backend))
                 if (backend == null) respondText(call, trace, badGatewayPage(), ContentType.Text.Html, HttpStatusCode.BadGateway)
-                else forward(call, table, backend, root, rawUri, rawPath, path, peer, trace)
+                else forward(call, table, backend, null, rawUri, rawPath, peer, trace)
             }
 
             is Fallback.Redirect -> {
@@ -578,19 +557,18 @@ class ProxyHandler(
         call: ApplicationCall,
         table: RoutingTable,
         server: Backend,
-        route: RouteConfig,
+        domain: DomainConfig?,
         rawUri: String,
         rawPath: String,
-        normalizedPath: String,
         peer: String,
         trace: Trace,
         dropAuthorization: Boolean = false,
     ) {
         val isWebSocket = call.request.httpMethod == HttpMethod.Get &&
             call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)
-        val headers = backendHeaders(call, table, server, route, peer, trace.clientIp)
+        val headers = backendHeaders(call, table, server, domain, peer, trace.clientIp)
         if (dropAuthorization) headers.remove(HttpHeaders.Authorization)
-        val path = if (route.stripPrefix) stripPrefix(route, rawPath, normalizedPath) else rawPath
+        val path = rawPath
         val query = rawUri.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" }
         val clientKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it)) }
         val tag = WebSocketTag(clientKey)
@@ -636,7 +614,7 @@ class ProxyHandler(
         }
         trace.backend = server.name
         try {
-            forwardHttp(call, clients().httpFor(server.config.skipCertVerify, server.address.host), server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, route, trace, tag)
+            forwardHttp(call, clients().httpFor(server.config.skipCertVerify, server.address.host), server, "${if (server.config.tls) "https" else "http"}://${server.address}$path$query", headers, domain, trace, tag)
         } finally {
             forwards.release(forwardKey)
         }
@@ -654,8 +632,8 @@ class ProxyHandler(
         exemptLoopback = false
     }
 
-    /** The request headers for the backend: hop-by-hop removed, `X-Forwarded-*` and `X-Real-IP` set, route rules applied. */
-    private fun backendHeaders(call: ApplicationCall, table: RoutingTable, server: Backend, route: RouteConfig, peer: String, clientIp: String): HeaderList {
+    /** The request headers for the backend: hop-by-hop removed, `X-Forwarded-*` and `X-Real-IP` set, the domain's rules applied. */
+    private fun backendHeaders(call: ApplicationCall, table: RoutingTable, server: Backend, domain: DomainConfig?, peer: String, clientIp: String): HeaderList {
         val headers = HeaderList(call.request.headers.entries().flatMap { (name, values) -> values.map { name to it } })
         headers.removeHopByHop()
         headers.remove(ADMIN_RELAY_HEADER)
@@ -675,7 +653,7 @@ class ProxyHandler(
         // Like Caddy since 2.11: an HTTPS backend gets its own address as Host, it usually checks the name against
         // its certificate. X-Forwarded-Host still carries the original name.
         if (server.config.tls) headers.set("Host", server.address.toString())
-        headers.apply(route.requestHeaders)
+        headers.apply(domain?.requestHeaders.orEmpty())
         return headers
     }
 
@@ -697,7 +675,7 @@ class ProxyHandler(
         server: Backend,
         url: String,
         headers: HeaderList,
-        route: RouteConfig,
+        domain: DomainConfig?,
         trace: Trace,
         tag: WebSocketTag,
     ) {
@@ -768,7 +746,7 @@ class ProxyHandler(
                 try {
                     val response = responseHeaders.await()
                     watchdog?.cancel()
-                    relayResponse(call, request, response, responseSource, method, route, trace, tag)
+                    relayResponse(call, request, response, responseSource, method, domain, trace, tag)
                 } finally {
                     watchdog?.cancel()
                 }
@@ -826,7 +804,7 @@ class ProxyHandler(
     }
 
     /**
-     * Relays the backend's [response] to the visitor with the route's header rules. The body is read chunk by chunk
+     * Relays the backend's [response] to the visitor with the domain's header rules. The body is read chunk by chunk
      * from Jetty's [source] and written straight to the visitor, without a buffer of its own.
      */
     private suspend fun relayResponse(
@@ -835,14 +813,14 @@ class ProxyHandler(
         response: JettyResponse,
         source: CompletableDeferred<Content.Source?>,
         method: HttpMethod,
-        route: RouteConfig,
+        domain: DomainConfig?,
         trace: Trace,
         tag: WebSocketTag,
     ) {
         val status = response.status
         val out = HeaderList(response.headers.map { it.name to it.value })
         out.removeHopByHop()
-        out.apply(route.responseHeaders)
+        out.apply(domain?.responseHeaders.orEmpty())
         val responseLength = out["Content-Length"]?.toLongOrNull()
         out.remove("Content-Length")
         val outHeaders = Headers.build { out.entries.forEach { (name, value) -> append(name, value) } }
@@ -922,11 +900,11 @@ class ProxyHandler(
     }
 
     /**
-     * Response header rules for answers Kovexy creates itself (files, redirects, blocks). Set and add both add the
+     * Response header rules for answers Kovexy creates itself (files and redirects). Set and add both add the
      * header, these answers carry no header of the same name yet. Remove has nothing to remove here.
      */
-    private fun applyResponseRules(call: ApplicationCall, route: RouteConfig) {
-        route.responseHeaders.filter { it.action != HeaderAction.REMOVE }.forEach { rule ->
+    private fun applyResponseRules(call: ApplicationCall, domain: DomainConfig) {
+        domain.responseHeaders.filter { it.action != HeaderAction.REMOVE }.forEach { rule ->
             call.response.headers.append(rule.name, rule.value, safeOnly = false)
         }
     }
@@ -1004,7 +982,7 @@ private inline fun <T> visitorSide(isVisitor: Boolean, block: () -> T): T = try 
 internal fun refererWithoutQuery(value: String?): String =
     cleanText(value.orEmpty().substringBefore('?').substringBefore('#'), 512).orEmpty()
 
-/** Methods every proxy port refuses with 405, before any route: they echo a request with its cookies. */
+/** Methods every proxy port refuses with 405, before any domain: they echo a request with its cookies. */
 val REFUSED_METHODS = setOf("TRACE", "TRACK")
 
 /**

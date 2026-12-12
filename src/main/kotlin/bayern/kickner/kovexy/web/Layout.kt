@@ -127,8 +127,6 @@ internal val flashMessages = mapOf(
     "dyndns-deleted" to "Client deleted.",
     "domain-saved" to "Domain saved and applied.",
     "domain-deleted" to "Domain deleted.",
-    "route-saved" to "Route saved and applied.",
-    "route-deleted" to "Route deleted.",
     "backend-saved" to "Backend saved and applied.",
     "backend-deleted" to "Backend deleted.",
     "default-saved" to "Fallback saved and applied.",

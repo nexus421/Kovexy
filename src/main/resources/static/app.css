@@ -376,8 +376,7 @@ legend { padding: 0 6px; color: var(--muted); font-weight: 600; font-size: 13px;
 .target-fields { display: none; }
 form:has(select[name=targetType] option[value=backend]:checked) .target-backend,
 form:has(select[name=targetType] option[value=static]:checked) .target-static,
-form:has(select[name=targetType] option[value=redirect]:checked) .target-redirect,
-form:has(select[name=targetType] option[value=deny]:checked) .target-deny { display: grid; }
+form:has(select[name=targetType] option[value=redirect]:checked) .target-redirect { display: grid; }
 @supports not selector(:has(*)) { .target-fields { display: grid; } }
 
 /* Tables stack on phones: every cell becomes a row with its column name in front. */

@@ -28,7 +28,7 @@ import kotlin.time.Duration.Companion.seconds
 class WebSocketRelayTest {
     private fun config(backend: Int) = """
         { "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
-          "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+          "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ] }
     """.trimIndent()
 
     /**
@@ -119,7 +119,7 @@ class WebSocketRelayTest {
         { "admin": { "port": ADMIN_PORT }, "trustedProxies": ["127.0.0.1/32"], $closeDelay
           "accessProfiles": [ { "name": "p", "trapPaths": { "enabled": true, "paths": ["/trap"] } } ],
           "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
-          "domains": [ { "name": "a.test", "access": "p", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+          "domains": [ { "name": "a.test", "access": "p", "target": { "type": "backend", "backend": "app" } } ] }
     """.trimIndent()
 
     /**

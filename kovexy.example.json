@@ -108,78 +108,32 @@
   "domains": [
     {
       "name": "example.com",
-      "routes": [
+      "target": {
+        "type": "backend",
+        "backend": "app"
+      },
+      "requestHeaders": [
         {
-          "path": "/",
-          "target": {
-            "type": "backend",
-            "backend": "app"
-          },
-          "responseHeaders": [
-            {
-              "action": "set",
-              "name": "Strict-Transport-Security",
-              "value": "max-age=31536000"
-            },
-            {
-              "action": "set",
-              "name": "X-Content-Type-Options",
-              "value": "nosniff"
-            },
-            {
-              "action": "set",
-              "name": "Referrer-Policy",
-              "value": "strict-origin-when-cross-origin"
-            }
-          ]
+          "action": "set",
+          "name": "X-Api",
+          "value": "1"
+        }
+      ],
+      "responseHeaders": [
+        {
+          "action": "set",
+          "name": "Strict-Transport-Security",
+          "value": "max-age=31536000"
         },
         {
-          "path": "/api",
-          "stripPrefix": true,
-          "target": {
-            "type": "backend",
-            "backend": "app"
-          },
-          "requestHeaders": [
-            {
-              "action": "set",
-              "name": "X-Api",
-              "value": "1"
-            }
-          ]
+          "action": "set",
+          "name": "X-Content-Type-Options",
+          "value": "nosniff"
         },
         {
-          "path": "/downloads",
-          "target": {
-            "type": "static",
-            "root": "/srv/downloads",
-            "directoryListing": true
-          }
-        },
-        {
-          "path": "/old",
-          "target": {
-            "type": "redirect",
-            "url": "https://example.com/new",
-            "status": 301,
-            "keepPath": true
-          }
-        },
-        {
-          "path": "/.git",
-          "target": {
-            "type": "deny",
-            "status": 404
-          }
-        },
-        {
-          "path": "/status",
-          "match": "exact",
-          "target": {
-            "type": "deny",
-            "status": 403,
-            "html": "<h1>Not here</h1>"
-          }
+          "action": "set",
+          "name": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
         }
       ],
       "enabled": true,
@@ -187,44 +141,38 @@
       "access": "public"
     },
     {
+      "name": "downloads.example.com",
+      "target": {
+        "type": "static",
+        "root": "/srv/downloads",
+        "directoryListing": true
+      },
+      "access": "public"
+    },
+    {
       "name": "www.example.com",
-      "routes": [
-        {
-          "path": "/",
-          "target": {
-            "type": "redirect",
-            "url": "https://example.com",
-            "status": 301,
-            "keepPath": true
-          }
-        }
-      ],
+      "target": {
+        "type": "redirect",
+        "url": "https://example.com",
+        "status": 301,
+        "keepPath": true
+      },
       "access": "public"
     },
     {
       "name": "proxy.example.com",
-      "routes": [
-        {
-          "path": "/",
-          "target": {
-            "type": "backend",
-            "backend": "kovexy-admin"
-          }
-        }
-      ],
+      "target": {
+        "type": "backend",
+        "backend": "kovexy-admin"
+      },
       "access": "home-only"
     },
     {
       "name": "nas.example.com",
-      "routes": [
-        {
-          "path": "/",
-          "target": {
-            "type": "backend",
-            "backend": "nas"
-          }
-        }
-      ],
+      "target": {
+        "type": "backend",
+        "backend": "nas"
+      },
       "access": "family"
     }
   ],

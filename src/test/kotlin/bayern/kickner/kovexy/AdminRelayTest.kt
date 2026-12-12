@@ -4,7 +4,6 @@ import bayern.kickner.kovexy.auth.hashPassword
 import bayern.kickner.kovexy.config.BackendConfig
 import bayern.kickner.kovexy.config.DomainConfig
 import bayern.kickner.kovexy.config.KovexyConfig
-import bayern.kickner.kovexy.config.RouteConfig
 import bayern.kickner.kovexy.config.Target
 import bayern.kickner.kovexy.config.validateConfig
 import bayern.kickner.kovexy.proxy.ADMIN_RELAY_SECRET
@@ -50,7 +49,7 @@ class AdminRelayTest {
     fun anAdminDomainBackendIsExactlyTheAdminAddress(): Unit {
         fun problems(address: String) = validateConfig(KovexyConfig(
             backends = listOf(BackendConfig("b", address)),
-            domains = listOf(DomainConfig("admin.test", routes = listOf(RouteConfig("/", target = Target.Backend("b"))))),
+            domains = listOf(DomainConfig("admin.test", target = Target.Backend("b"))),
         ))
         listOf("localhost:8000", "[::1]:8000", "127.0.0.2:8000").forEach { address ->
             assertTrue(problems(address).any { "127.0.0.1:8000" in it }, "$address: ${problems(address)}")
@@ -79,7 +78,7 @@ class AdminRelayTest {
         val config = """
             { "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}", "publicUrl": "https://admin.test" }, "trustedProxies": ["127.0.0.1/32"],
               "backends": [ { "name": "kovexy-admin", "address": "127.0.0.1:ADMIN_PORT" } ],
-              "domains": [ { "name": "admin.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "kovexy-admin" } } ] } ] }
+              "domains": [ { "name": "admin.test", "target": { "type": "backend", "backend": "kovexy-admin" } } ] }
         """.trimIndent()
         Harness(config).use { h ->
             fun login(visitor: String, value: String) = h.https(

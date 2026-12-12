@@ -43,7 +43,7 @@ class WebSocketTimeoutTest {
     private val config = """
         { "admin": { "port": ADMIN_PORT }, "trustedProxies": ["127.0.0.1/32"],
           "backends": [ { "name": "app", "address": "127.0.0.1:$backendPort" } ],
-          "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+          "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ] }
     """.trimIndent()
 
     /** Opens a WebSocket from [visitor] with a small receive buffer and reads only the status line and headers. */

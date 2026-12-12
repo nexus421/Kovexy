@@ -26,7 +26,7 @@ private const val TAG = "Storage"
 
 /*
  * Column names of earlier versions are kept so an existing database keeps working: `site` holds the name of the
- * domain, `domain` in `access_log` the requested host, `location` the route and `upstream` the backend.
+ * domain, `domain` in `access_log` the requested host and `upstream` the backend.
  */
 
 /** Name of the database file in the data directory. */
@@ -45,7 +45,6 @@ object AccessLogTable : Table("access_log") {
     val bytesOut = long("bytes_out")
     val durationMs = long("duration_ms")
     val domain = varchar("site", 253).index()
-    val route = varchar("location", 512)
     val backend = varchar("upstream", 300)
     val userAgent = varchar("user_agent", 512)
     val reason = varchar("reason", 200)

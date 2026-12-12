@@ -17,7 +17,7 @@ class DomainTrafficTest {
 
     private fun record(time: Long, domain: String, backend: String) = AccessRecord(
         time = time, clientIp = "203.0.113.1", method = "GET", host = domain, path = "/", status = 200, bytesIn = 0,
-        bytesOut = 0, durationMs = 1, domain = domain, route = "/", backend = backend, userAgent = "UA", reason = "",
+        bytesOut = 0, durationMs = 1, domain = domain, backend = backend, userAgent = "UA", reason = "",
     )
 
     @Test

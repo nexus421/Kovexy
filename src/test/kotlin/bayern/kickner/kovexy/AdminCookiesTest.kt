@@ -35,7 +35,7 @@ class AdminCookiesTest {
     private fun config(adminPort: String, backendPort: String) = """
         { "admin": { "port": $adminPort },
           "backends": [ { "name": "kovexy-admin", "address": "127.0.0.1:$backendPort" } ],
-          "domains": [ { "name": "admin.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "kovexy-admin" } } ] } ] }
+          "domains": [ { "name": "admin.test", "target": { "type": "backend", "backend": "kovexy-admin" } } ] }
     """.trimIndent()
 
     private fun cookiesSeen(response: RawResponse) = response.text.lines().filter { it.startsWith("cookie=") }.map { it.substringAfter('=') }
@@ -96,7 +96,7 @@ class AdminCookiesTest {
         val config = """
             { "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}", "publicUrl": "https://admin.test" },
               "backends": [ { "name": "kovexy-admin", "address": "127.0.0.1:ADMIN_PORT" } ],
-              "domains": [ { "name": "admin.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "kovexy-admin" } } ] } ] }
+              "domains": [ { "name": "admin.test", "target": { "type": "backend", "backend": "kovexy-admin" } } ] }
         """.trimIndent()
         Harness(config).use { h ->
             val login = rawRequest(
@@ -116,7 +116,7 @@ class AdminCookiesTest {
             val config = """
                 { "admin": { "port": ADMIN_PORT },
                   "backends": [ { "name": "app", "address": "127.0.0.1:${app.port}" } ],
-                  "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+                  "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ] }
             """.trimIndent()
             Harness(config).use { h -> assertEquals(expected, cookiesSeen(h.https("a.test", "/x", headers = sent))) }
         }

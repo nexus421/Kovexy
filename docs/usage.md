@@ -12,7 +12,7 @@
 | Status | Is everything fine? Four colored tiles with the reason, below domains (certificate, valid until, requests in and forwarded to a backend in the last 24 hours), backends, blocked requests and errors of today. Updates live |
 | Statistics | Requests, blocked requests, errors and response times per domain, charts for 24 hours up to 365 days, top lists |
 | Access log | The latest requests, filtered by domain, status or text. Blocked requests show why |
-| Domains | Domains and their routes, each route with target and headers |
+| Domains | Domains with their target (backend, static files or redirect), access profile and headers |
 | Backends | The servers behind the proxy, with health check |
 | Certificates | State and expiry per domain, "Renew now", ACME settings |
 | Fallback | The answer for unknown domains |
@@ -28,7 +28,8 @@ Good to know:
 - **Status tiles:** green is fine, yellow is worth a look, red is a problem. Backends turn red when one is down,
   certificates when one fails (yellow within 14 days of expiry or while one is issued), server errors yellow from the first and red from 1 %
   of the requests. Every tile links to the page behind it.
-- **Domains:** "Add security headers" adds HSTS, `nosniff` and a referrer policy to a route.
+- **Domains:** "Add security headers" adds HSTS, `nosniff` and a referrer policy to the domain. "Nothing yet" as
+  target answers every request with 404.
 - **Access log and statistics:** your own address is marked "you". Not through an SSH tunnel, there every local process
   would match.
 - **Access:** a name on the AI crawler list blocks every user agent that contains it, case does not matter. The page
@@ -49,17 +50,12 @@ In this order:
 4. Plain HTTP gets `308` to HTTPS. Port 80 never reaches a domain.
 5. The domain is chosen by name, unknown names go to the fallback.
 6. Kovexy's own paths under `/.kovexy/` answer 404 and never reach a backend.
-7. The most specific route wins:
-   - longer paths before shorter ones, exact before prefix,
-   - a prefix only matches at path boundaries: `/api` matches `/api/users`, not `/apix`,
-   - upper and lower case do not count, like in Caddy: a rule for `/admin` also covers `/Admin`, the path reaches the
-     backend unchanged,
-   - rules see the decoded and cleaned path, so `/a/../admin` and `/%61dmin` hit a rule for `/admin`,
-   - no matching route: 404.
-8. The access profile of the route, or else of the domain. It also runs without a matching route, so a trap path fires
-   on any domain.
-9. Request headers, then the target, then the response headers.
-10. Access log and statistics, written in the background.
+7. The access profile of the domain. It also runs on a domain without target, so a trap path fires on any domain.
+   Basic Auth exceptions and trap paths see the decoded and cleaned path, so `/public/../x` cannot use an exception
+   for `/public`.
+8. Request headers, then the target of the domain with the path unchanged, then the response headers. A domain
+   without target answers 404.
+9. Access log and statistics, written in the background.
 
 ## Backends
 

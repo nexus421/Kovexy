@@ -18,7 +18,7 @@ They cover, among others:
 - **Proxy:** routing, headers, redirects, static files, fallback, health checks, HTTP/2 (needs `curl`), WebSockets,
   large uploads and downloads streamed, backend connections reused, requests that break off on either side.
 - **TLS:** a certificate per domain and the fallback, swaps under load, renewal backoff, only AEAD cipher suites.
-- **Protection:** IP lists, profiles per route, trap paths, exploit filter, AI crawlers, rate limit, Basic Auth,
+- **Protection:** IP lists, profiles per domain, trap paths, exploit filter, AI crawlers, rate limit, Basic Auth,
   connection limits, forged address headers, slow visitors.
 - **Admin UI:** guards and forms, OIDC against a mock provider, login lockout, fresh login, backup and restore,
   audit diff without secrets, every page in German.
@@ -164,7 +164,7 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | `GET /`, `GET /status/events` | Status page and its live stream |
 | `/statistics`, `/statistics/chart.svg` | Statistics and charts |
 | `/access-log` | Access log |
-| `/domains`, `/domains/{i}`, `/domains/{i}/routes/{j}` | Domains and routes |
+| `/domains`, `/domains/{i}` | Domains with their target |
 | `/backends`, `/backends/{name}`, `POST /backends/new/take` | Backends, taking a listening port into the form |
 | `/certificates`, `POST /certificates/acme`, `POST /certificates/renew` | Certificates |
 | `/fallback` | Fallback |

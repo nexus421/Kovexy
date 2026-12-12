@@ -64,11 +64,11 @@ const val LETS_ENCRYPT_STAGING = "https://acme-staging-v02.api.letsencrypt.org/d
  * @property listeners Ports the proxy listens on. Fixed to 80 and 443 in phase 1.
  * @property trustedProxies IPs or CIDR ranges whose `X-Forwarded-*` headers are believed.
  * @property fallback What happens for a name no domain serves.
- * @property accessProfiles Reusable access profiles for domains and routes.
+ * @property accessProfiles Reusable access profiles for domains.
  * @property dyndnsClients Clients that report their IP to a domain with `dyndns`, see [DyndnsClient].
  * @property aiCrawlers Changes to the shipped AI crawler list, for every profile.
- * @property backends Backends, each one server, used by routes of any domain.
- * @property domains Domains with their name and routes.
+ * @property backends Backends, each one server, used by any domain.
+ * @property domains Domains with their name and target.
  * @property webhooks Webhook targets for notifications.
  * @property limits Timeouts and size limits.
  * @property retention How long the access log and the statistics are kept.
@@ -229,7 +229,7 @@ data class ListenerConfig(
 )
 
 /**
- * A backend: one server Kovexy forwards to. Several routes and domains can use the same backend.
+ * A backend: one server Kovexy forwards to. Several domains can use the same backend.
  *
  * @property name Unique name, referenced by targets.
  * @property address `host:port`, IPv6 addresses in brackets.
@@ -264,24 +264,28 @@ data class HealthCheckConfig(
 )
 
 /**
- * A domain: one name with its routes. Always reachable over HTTPS only, plain HTTP on port 80 is
+ * A domain: one name with one target for every path. Always reachable over HTTPS only, plain HTTP on port 80 is
  * redirected for every host and never reaches a domain.
  *
  * @property name Exact domain name, e.g. `example.com`, with its own certificate. Several names on the same backend
  *   are several domains.
+ * @property target What answers every request of the domain. Without a target every request gets a 404.
  * @property access Name of an access profile for the whole domain.
- * @property routes Path rules. The most specific matching one wins, the order does not matter.
+ * @property requestHeaders Header changes for the request to the backend.
+ * @property responseHeaders Header changes for the response to the visitor.
  * @property enabled A disabled domain is treated as if it did not exist.
  * @property accessLog Writes requests of this domain to the access log.
  * @property dyndns The domain answers only `GET /nic/update` (dyndns2) for [KovexyConfig.dyndnsClients] and no other
- *   path. Such a domain has no [routes]. Its access profile applies as everywhere, so one with an allow list locks the
+ *   path. Such a domain has no [target]. Its access profile applies as everywhere, so one with an allow list locks the
  *   routers out.
  */
 @Serializable
 data class DomainConfig(
     val name: String,
+    val target: Target? = null,
     val access: String? = null,
-    val routes: List<RouteConfig> = emptyList(),
+    val requestHeaders: List<HeaderRule> = emptyList(),
+    val responseHeaders: List<HeaderRule> = emptyList(),
     val enabled: Boolean = true,
     val accessLog: Boolean = true,
     val dyndns: Boolean = false,
@@ -302,47 +306,11 @@ data class DyndnsClient(
     val profiles: List<String>,
 )
 
-/** How a route path is compared with the request path. */
-@Serializable
-enum class MatchType {
-    /** The path and everything below it, only at path boundaries: `/api` matches `/api` and `/api/x`, not `/apix`. */
-    @SerialName("prefix")
-    PREFIX,
-
-    /** Only exactly this path. */
-    @SerialName("exact")
-    EXACT,
-}
-
-/**
- * A path rule of a domain.
- *
- * @property path Path starting with `/`.
- * @property match Prefix or exact match.
- * @property stripPrefix Removes the matched prefix before the request goes to a backend.
- * @property target What answers the request.
- * @property access Name of an access profile that replaces the one of the domain completely.
- * @property requestHeaders Header changes for the request to the backend.
- * @property responseHeaders Header changes for the response to the visitor.
- * @property enabled A disabled route is ignored.
- */
-@Serializable
-data class RouteConfig(
-    val path: String,
-    val match: MatchType = MatchType.PREFIX,
-    val stripPrefix: Boolean = false,
-    val target: Target,
-    val access: String? = null,
-    val requestHeaders: List<HeaderRule> = emptyList(),
-    val responseHeaders: List<HeaderRule> = emptyList(),
-    val enabled: Boolean = true,
-)
-
-/** What answers a request of a route. */
+/** What answers the requests of a domain. */
 @Serializable
 sealed interface Target {
     /**
-     * Forwards to a backend.
+     * Forwards to a backend, with the path unchanged.
      *
      * @property backend Name of the backend.
      */
@@ -365,21 +333,11 @@ sealed interface Target {
      *
      * @property url Absolute target URL.
      * @property status `307` (temporary) or `301` (permanent).
-     * @property keepPath Appends the rest of the path after the route and the query to [url].
+     * @property keepPath Appends the requested path and query to [url].
      */
     @Serializable
     @SerialName("redirect")
     data class Redirect(val url: String, val status: Int = 307, val keepPath: Boolean = true) : Target
-
-    /**
-     * Blocks the path.
-     *
-     * @property status Status code of the answer.
-     * @property html Optional HTML page sent with it, otherwise a neutral page.
-     */
-    @Serializable
-    @SerialName("deny")
-    data class Deny(val status: Int = 404, val html: String = "") : Target
 }
 
 /** What happens for a name no domain serves. */
@@ -584,9 +542,8 @@ val DEFAULT_TRAP_PATHS: List<String> = listOf(
 )
 
 /**
- * A reusable access profile. It hangs on a domain or a route, a route with its own profile replaces the one of
- * the domain completely. The checks run in this order (Zoraxy): block lists, allow lists, exploit filter and trap paths,
- * rate limit, allowed methods, basic auth.
+ * A reusable access profile for one or more domains. The checks run in this order (Zoraxy): block lists, allow lists,
+ * exploit filter and trap paths, rate limit, allowed methods, basic auth.
  *
  * @property name Unique name.
  * @property denyIps IPs and CIDR ranges that are blocked.
@@ -702,7 +659,7 @@ data class BasicAuthUser(val name: String, val hash: String)
 /**
  * A request that needs no Basic Auth login, exactly one field is set (Zoraxy `BasicAuthExceptionRule`).
  *
- * @property pathPrefix Paths below this prefix, at path boundaries like routes.
+ * @property pathPrefix Paths below this prefix, only at path boundaries: `/api` covers `/api/x`, not `/apix`.
  * @property cidr Visitors from this IP or range.
  */
 @Serializable

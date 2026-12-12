@@ -56,22 +56,9 @@ fun validateConfig(config: KovexyConfig): List<String> = buildList {
         if (entry.length > MAX_AI_CRAWLER_ENTRY) add("$field entry \"${entry.take(40)}...\" is longer than $MAX_AI_CRAWLER_ENTRY characters")
     }
     if (config.aiCrawlers.add.size + config.aiCrawlers.ignore.size > 1000) add("aiCrawlers has more than 1000 entries")
-    // A domain that leads to the admin UI is its alone: an app or a static page on the same origin could call the admin
-    // UI with the admin's cookie and a matching Origin header (decided on 30.11.2026). Redirect and deny stay allowed.
-    val adminBackends = config.backends.filter { it.leadsToAdmin(config.admin) }.map { it.name }.toSet()
     // Another local spelling of the admin port would reach nothing or another service, never the admin UI
     config.backends.filter { it.leadsToAdmin(config.admin) && it.isAdminAddress(config.admin).not() }.forEach {
         add("backend \"${it.name}\" points at the admin port, the admin UI is only at $ADMIN_HOST:${config.admin.port}")
-    }
-    config.domains.forEachIndexed { i, domain ->
-        val targets = domain.routes.mapNotNull { (it.target as? Target.Backend)?.backend }.distinct()
-        if (targets.none { it in adminBackends }) return@forEachIndexed
-        targets.filter { it !in adminBackends }.forEach { other ->
-            add("domains[$i] leads to the admin UI and must not lead to backend \"$other\" too, an app on the same origin could use the admin's login. Give the admin UI a domain of its own")
-        }
-        domain.routes.filter { it.target is Target.Static }.forEach { route ->
-            add("domains[$i] leads to the admin UI and must not serve static files at ${route.path} too, a page there could use the admin's login. Give the admin UI a domain of its own")
-        }
     }
     config.domains.withIndex().groupBy({ it.value.name }, { it.index }).filter { it.value.size > 1 }.forEach { (name, owners) ->
         add("name \"$name\" belongs to more than one domain (domains ${owners.joinToString(", ")})")
@@ -178,12 +165,22 @@ private fun MutableList<String>.validateDomain(owner: String, domain: DomainConf
     if (isValidHostName(domain.name).not()) add("$owner name \"${domain.name}\" must be a lower case domain name without wildcard, port or trailing dot")
     domain.access?.let { if (it !in profiles) add("$owner.access \"$it\" is no access profile") }
 
-    if (domain.dyndns && domain.routes.isNotEmpty()) add("$owner.dyndns answers only /nic/update, remove the routes of this domain")
-    domain.routes.forEachIndexed { j, route -> validateRoute("$owner.routes[$j]", route, backends, profiles) }
-    // Paths match in any case, so /App and /app would be the same route
-    domain.routes.groupBy { it.path.lowercase() to it.match }.filter { it.value.size > 1 }.keys.forEach { (path, match) ->
-        add("$owner has more than one ${match.name.lowercase()} route for $path")
+    if (domain.dyndns && domain.target != null) add("$owner.dyndns answers only /nic/update, remove the target of this domain")
+    when (val target = domain.target) {
+        is Target.Backend -> if (target.backend !in backends) add("$owner.target.backend \"${target.backend}\" does not exist")
+        is Target.Static -> if (target.root.isBlank()) add("$owner.target.root must not be blank")
+        is Target.Redirect -> {
+            checkAbsoluteUrl("$owner.target.url", target.url) { true }?.let(::add)
+            if (target.status !in REDIRECT_STATUSES) add("$owner.target.status must be 301 or 307")
+        }
+
+        null -> Unit
     }
+    domain.requestHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.requestHeaders[$k]", rule) }
+    // Kovexy hands the visitor's address to its admin UI in this header, a rule would make every visitor one address
+    // for the login lockout
+    if (domain.requestHeaders.any { it.name.equals(ADMIN_RELAY_HEADER, ignoreCase = true) }) add("$owner.requestHeaders must not touch $ADMIN_RELAY_HEADER, Kovexy sets it itself")
+    domain.responseHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.responseHeaders[$k]", rule) }
 }
 
 private val dyndnsClientName = "[A-Za-z0-9._-]{1,64}".toRegex()
@@ -193,33 +190,6 @@ private fun MutableList<String>.validateDyndnsClient(owner: String, client: Dynd
     if (client.passwordHash.matches("[0-9a-f]{64}".toRegex()).not()) add("$owner.passwordHash must be the SHA-256 of the password as 64 lower case hex digits")
     if (client.profiles.isEmpty()) add("$owner needs at least one access profile")
     client.profiles.forEach { if (it !in profiles) add("$owner.profiles \"$it\" is no access profile") }
-}
-
-private fun MutableList<String>.validateRoute(owner: String, route: RouteConfig, backends: Set<String>, profiles: Set<String>) {
-    val path = route.path
-    if (path.startsWith("/").not()) add("$owner.path must start with /")
-    if (route.match == MatchType.PREFIX && path.length > 1 && path.endsWith("/")) {
-        add("$owner.path of a prefix route must not end with a slash, \"${path.trimEnd('/')}\" already matches everything below it")
-    }
-    if (path.any { it.isWhitespace() || it == '?' || it == '#' }) add("$owner.path must not contain spaces, ? or #")
-    route.access?.let { if (it !in profiles) add("$owner.access \"$it\" is no access profile") }
-    if (route.stripPrefix && route.target !is Target.Backend) add("$owner.stripPrefix only applies to backend targets")
-
-    when (val target = route.target) {
-        is Target.Backend -> if (target.backend !in backends) add("$owner.target.backend \"${target.backend}\" does not exist")
-        is Target.Static -> if (target.root.isBlank()) add("$owner.target.root must not be blank")
-        is Target.Redirect -> {
-            checkAbsoluteUrl("$owner.target.url", target.url) { true }?.let(::add)
-            if (target.status !in REDIRECT_STATUSES) add("$owner.target.status must be 301 or 307")
-        }
-
-        is Target.Deny -> if (target.status !in 200..599) add("$owner.target.status must be between 200 and 599")
-    }
-    route.requestHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.requestHeaders[$k]", rule) }
-    // Kovexy hands the visitor's address to its admin UI in this header, a rule would make every visitor one address
-    // for the login lockout
-    if (route.requestHeaders.any { it.name.equals(ADMIN_RELAY_HEADER, ignoreCase = true) }) add("$owner.requestHeaders must not touch $ADMIN_RELAY_HEADER, Kovexy sets it itself")
-    route.responseHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.responseHeaders[$k]", rule) }
 }
 
 private fun MutableList<String>.validateHeaderRule(owner: String, rule: HeaderRule) {

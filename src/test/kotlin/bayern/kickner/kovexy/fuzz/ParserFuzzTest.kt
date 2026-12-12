@@ -3,9 +3,6 @@ package bayern.kickner.kovexy.fuzz
 import bayern.kickner.kovexy.cleanText
 import bayern.kickner.kovexy.config.Cidr
 import bayern.kickner.kovexy.config.HostPort
-import bayern.kickner.kovexy.config.MatchType
-import bayern.kickner.kovexy.config.RouteConfig
-import bayern.kickner.kovexy.config.Target
 import bayern.kickner.kovexy.config.domainOfHostHeader
 import bayern.kickner.kovexy.config.parseConfig
 import bayern.kickner.kovexy.config.parseIpLiteral
@@ -13,7 +10,6 @@ import bayern.kickner.kovexy.proxy.encodePath
 import bayern.kickner.kovexy.proxy.isKovexyBasicCredential
 import bayern.kickner.kovexy.proxy.isValidPath
 import bayern.kickner.kovexy.proxy.normalizePath
-import bayern.kickner.kovexy.proxy.stripPrefix
 import bayern.kickner.kovexy.proxy.visitorIp
 import com.code_intelligence.jazzer.api.FuzzedDataProvider
 import com.code_intelligence.jazzer.junit.FuzzTest
@@ -54,29 +50,6 @@ class ParserFuzzTest {
         check(encoded.none { it == '?' || it == '#' || it.code < 0x21 || it.code > 0x7e }) { "unsafe char in $encoded" }
         val decoded = URLDecoder.decode(encoded.replace("+", "%2B"), StandardCharsets.UTF_8)
         check(decoded == path) { "round trip broke: $path -> $encoded -> $decoded" }
-    }
-
-    /**
-     * The path for the backend after removing a route prefix starts with `/`, and its decoded and normalized form
-     * lies below what the rules saw: the backend cannot be led outside the route.
-     */
-    @FuzzTest(maxDuration = "2m")
-    fun strippedPrefix(data: FuzzedDataProvider) {
-        val prefix = "/" + data.consumeString(12).filter { it.isLetterOrDigit() }.ifEmpty { "api" }
-        // Jetty answers a request target with raw bytes outside printable ASCII with 400 (checked on 03.12.2026), so
-        // only those reach Kovexy. Non-ASCII arrives percent-encoded.
-        val raw = data.consumeRemainingAsString()
-        if (raw.any { it.code !in 0x21..0x7e }) return
-        if (isValidPath(raw).not()) return
-        val normalized = normalizePath(raw)
-        if (normalized != prefix && normalized.startsWith("$prefix/").not()) return
-        val route = RouteConfig(prefix, match = MatchType.PREFIX, stripPrefix = true, target = Target.Backend("b"))
-        val forwarded = stripPrefix(route, raw, normalized)
-        check(forwarded.startsWith("/")) { "no leading slash: $forwarded" }
-        val seenByBackend = normalizePath(forwarded)
-        // Already decoded once, decoding it again here would turn a literal `%a1` into a different character
-        val below = normalized.removePrefix(prefix).ifEmpty { "/" }
-        check(seenByBackend == below) { "backend sees $seenByBackend, rules saw $below (raw $raw)" }
     }
 
     /** IP literals parse to 4 or 16 bytes or to nothing, never through DNS, never with an exception. */

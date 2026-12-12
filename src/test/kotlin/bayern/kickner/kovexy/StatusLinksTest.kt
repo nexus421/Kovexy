@@ -16,7 +16,7 @@ class StatusLinksTest {
     fun rateLimitRowLeadsToItsEvents(): Unit = runBlocking {
         Harness("""{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" },
             "accessProfiles": [ { "name": "p", "rateLimit": { "requestsPerSecond": 1 } } ],
-            "domains": [ { "name": "app.test", "access": "p", "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }""").use { h ->
+            "domains": [ { "name": "app.test", "access": "p" } ] }""").use { h ->
             repeat(100) { if (h.kovexy.keyManager.certificateOf("app.test") == null) delay(50) }
             repeat(5) { h.https("app.test", "/limited") }
             // The writers hold a batch for up to a second

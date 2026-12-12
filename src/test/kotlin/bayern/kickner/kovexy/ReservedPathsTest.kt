@@ -16,7 +16,7 @@ class ReservedPathsTest {
           ${if (profile.isEmpty()) "" else """"accessProfiles": [ $profile ],"""}
           "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
           "domains": [ { "name": "a.test", ${if (profile.isEmpty()) "" else """"access": "p","""}
-                         "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+                         "target": { "type": "backend", "backend": "app" } } ] }
     """.trimIndent()
 
     @Test

@@ -99,15 +99,15 @@ sudo java -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy reset-password
 The admin UI listens on `127.0.0.1:8000`. To reach it under a domain with a certificate:
 
 1. Add a backend `kovexy-admin` with the address `127.0.0.1:8000`.
-2. Add a domain `proxy.example.com` with the route `/` to that backend.
+2. Add a domain `proxy.example.com` with that backend as target.
 3. Under Settings set the public URL to `https://proxy.example.com`.
 
 Then:
 
 - **Protect that domain.** Without an access profile the admin UI is open to the internet with only its login in
   front. Add an allow list for your home network or switch to OIDC.
-- **That domain belongs to the admin UI alone.** It may have redirects and deny routes, but no other backend and no
-  static files. An app on the same origin could use your login. The configuration check refuses it.
+- **That domain belongs to the admin UI alone.** A domain has one target, so no app can share its origin and use
+  your login.
 - **Use `127.0.0.1:<admin port>` as backend address.** The admin UI listens there only, the configuration check
   refuses `localhost`, `::1` or another address on that port.
 - **The admin UI sees the real visitor.** The proxy hands it the address in a header signed per process, so lockouts
@@ -132,9 +132,7 @@ file while running (see [Configuration](configuration.md#the-config-file)).
 "domains": [
   {
     "name": "proxy.example.com",
-    "routes": [
-      { "path": "/", "target": { "type": "backend", "backend": "kovexy-admin" } }
-    ]
+    "target": { "type": "backend", "backend": "kovexy-admin" }
   }
 ]
 ```
@@ -154,7 +152,7 @@ journalctl -u kovexy -f
 5. Open `https://proxy.example.com` and log in with the password from the journal.
 
 A browser warning before that is normal: until a domain is set up, every request gets the self-signed fallback
-certificate. It means the route is missing, not that the firewall blocks.
+certificate. It means the domain is missing, not that the firewall blocks.
 
 ## Ports
 

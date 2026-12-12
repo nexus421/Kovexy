@@ -77,11 +77,11 @@ class HttpsBackendTest {
                 { "name": "strict", "address": "127.0.0.1:${server.localPort}", "tls": true },
                 { "name": "named", "address": "localhost:${server.localPort}", "tls": true }
               ],
-              "domains": [ { "name": "a.test", "routes": [
-                { "path": "/any", "target": { "type": "backend", "backend": "any" } },
-                { "path": "/strict", "target": { "type": "backend", "backend": "strict" } },
-                { "path": "/named", "target": { "type": "backend", "backend": "named" } }
-              ] } ]
+              "domains": [
+                { "name": "a.test", "target": { "type": "backend", "backend": "any" } },
+                { "name": "strict.test", "target": { "type": "backend", "backend": "strict" } },
+                { "name": "named.test", "target": { "type": "backend", "backend": "named" } }
+              ]
             }
             """.trimIndent(),
         )
@@ -100,13 +100,13 @@ class HttpsBackendTest {
         server.close()
     }
 
-    private suspend fun entry(path: String): AccessRecord {
+    private suspend fun entry(domain: String): AccessRecord {
         repeat(50) {
             harness.kovexy.accessLog.flush()
-            harness.kovexy.accessLog.latest(domain = "a.test").firstOrNull { it.path == path }?.let { return it }
+            harness.kovexy.accessLog.latest(domain = domain).firstOrNull()?.let { return it }
             delay(100)
         }
-        error("No access log entry for $path")
+        error("No access log entry for $domain")
     }
 
     @Test
@@ -123,9 +123,9 @@ class HttpsBackendTest {
 
     @Test
     fun aCertificateNoCaSignedIsRefused(): Unit = runBlocking {
-        for (path in listOf("/strict/x", "/named/x")) {
-            assertEquals(502, harness.https("a.test", path).status, path)
-            assertEquals("backend certificate refused", entry(path).reason, path)
+        for (domain in listOf("strict.test", "named.test")) {
+            assertEquals(502, harness.https(domain, "/x").status, domain)
+            assertEquals("backend certificate refused", entry(domain).reason, domain)
         }
         // A setup problem, not an outage: the backends stay up
         assertTrue(harness.kovexy.backends.all().all { it.healthy })

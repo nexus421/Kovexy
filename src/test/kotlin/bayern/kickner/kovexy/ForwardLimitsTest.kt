@@ -18,7 +18,7 @@ class ForwardLimitsTest {
     private fun config(backend: Int) = """
         { "admin": { "port": ADMIN_PORT }, "trustedProxies": ["127.0.0.1/32"],
           "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
-          "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+          "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ] }
     """.trimIndent()
 
     /** The statuses of [perVisitor] requests from each of [visitors] that wait [ms] at the backend, all at once. */

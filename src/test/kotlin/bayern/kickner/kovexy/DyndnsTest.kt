@@ -5,7 +5,6 @@ import bayern.kickner.kovexy.config.AccessProfile
 import bayern.kickner.kovexy.config.DomainConfig
 import bayern.kickner.kovexy.config.DyndnsClient
 import bayern.kickner.kovexy.config.KovexyConfig
-import bayern.kickner.kovexy.config.RouteConfig
 import bayern.kickner.kovexy.config.Target
 import bayern.kickner.kovexy.config.validateConfig
 import bayern.kickner.kovexy.dyndns.DyndnsStore
@@ -64,8 +63,8 @@ class DyndnsTest {
         assertTrue("at least one access profile" in problems(base.copy(dyndnsClients = listOf(client("home")))))
         assertTrue("\"gone\" is no access profile" in problems(base.copy(dyndnsClients = listOf(client("home", "gone")))))
         assertTrue("passwordHash" in problems(base.copy(dyndnsClients = listOf(DyndnsClient("home", "plain", listOf("p"))))))
-        val routes = listOf(RouteConfig("/", target = Target.Deny()))
-        assertTrue("answers only /nic/update" in problems(base.copy(domains = listOf(DomainConfig("dyn.test", routes = routes, dyndns = true)))))
+        val redirect = Target.Redirect("https://b.test")
+        assertTrue("answers only /nic/update" in problems(base.copy(domains = listOf(DomainConfig("dyn.test", target = redirect, dyndns = true)))))
     }
 
     @Test
@@ -99,7 +98,7 @@ class DyndnsTest {
         { "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword("test password 123")}" },
           "accessProfiles": [ { "name": "p", "allowIps": ["192.0.2.1"] } ],
           "dyndnsClients": [ { "name": "home", "passwordHash": "$hash", "profiles": ["p"] } ],
-          "domains": [ { "name": "dyn.test", "dyndns": true }, { "name": "app.test", "access": "p", "routes": [ { "path": "/", "target": { "type": "deny" } } ] } ] }
+          "domains": [ { "name": "dyn.test", "dyndns": true }, { "name": "app.test", "access": "p" } ] }
     """.trimIndent()
 
     private fun basic(password: String, user: String = "home") = "Authorization" to "Basic " + Base64.getEncoder().encodeToString("$user:$password".toByteArray())
@@ -196,8 +195,8 @@ class DyndnsTest {
             assertEquals(302, post("/dyndns/router/delete", form("version" to h.store.current.version), cookie).status)
             assertTrue(h.kovexy.config.dyndnsClients.none { it.name == "router" })
             assertTrue("8.8.8.8/32" !in h.kovexy.routing.profile("p")!!.allowIps)
-            // The domain form saves the flag and refuses routes next to it
-            val domain = post("/domains/new", form("version" to h.store.current.version, "name" to "dyn2.test", "enabled" to "on", "dyndns" to "on", "rootBackend" to ""), cookie)
+            // The domain form saves the flag
+            val domain = post("/domains/new", form("version" to h.store.current.version, "name" to "dyn2.test", "enabled" to "on", "dyndns" to "on", "targetType" to "none"), cookie)
             assertEquals(302, domain.status, domain.text)
             assertTrue(h.kovexy.config.domains.last().dyndns)
         }
@@ -276,7 +275,7 @@ class DyndnsTest {
         { "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword("test password 123")}" },
           "accessProfiles": [ { "name": "only" } ],
           "dyndnsClients": [ { "name": "home", "passwordHash": "$hash", "profiles": ["only"] } ],
-          "domains": [ { "name": "app.test", "access": "only", "routes": [ { "path": "/", "target": { "type": "redirect", "url": "https://x.test" } } ] } ] }
+          "domains": [ { "name": "app.test", "access": "only", "target": { "type": "redirect", "url": "https://x.test" } } ] }
     """.trimIndent()
 
     @Test
@@ -342,10 +341,11 @@ class DyndnsTest {
     }
 
     @Test
-    fun dyndnsDomainRefusesARootBackend(): Unit {
+    fun dyndnsDomainRefusesATarget(): Unit {
         Harness(endpointConfig).use { h ->
-            val domain = Admin(h).post("/domains/new", "name" to "dyn2.test", "enabled" to "on", "dyndns" to "on", "rootBackend" to "web")
-            assertEquals(400, domain.status, "the backend is not dropped without a word")
+            val domain = Admin(h).post("/domains/new", "name" to "dyn2.test", "enabled" to "on", "dyndns" to "on", "targetType" to "backend", "backend" to "web")
+            assertEquals(400, domain.status, "the target is not dropped without a word")
+            assertTrue("has no target" in domain.text, domain.text)
             assertTrue(h.kovexy.config.domains.none { it.name == "dyn2.test" })
         }
     }

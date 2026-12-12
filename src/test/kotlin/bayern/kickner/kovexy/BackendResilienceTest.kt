@@ -26,7 +26,7 @@ class BackendResilienceTest {
             { "name": "app", "address": "127.0.0.1:$backendPort" }
           ],
           "domains": [
-            { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
+            { "name": "a.test", "target": { "type": "backend", "backend": "app" } }
           ]
         }
     """.trimIndent()

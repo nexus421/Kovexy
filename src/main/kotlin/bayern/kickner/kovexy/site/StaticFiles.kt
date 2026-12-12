@@ -34,7 +34,7 @@ data class StaticResult(val status: Int, val bytes: Long)
 /**
  * Serves a file below [root].
  *
- * - The path is the normalized request path below the route, so `..` cannot leave [root]. Symbolic links that
+ * - The path is the normalized request path, so `..` cannot leave [root]. Symbolic links that
  *   point outside of [root] are refused as well.
  * - A directory without trailing slash is redirected to the path with slash (`308`, like Caddy).
  * - A directory gets `index.html`, then `index.htm`, otherwise a listing if [listing] is on (off by default, a
@@ -46,8 +46,8 @@ data class StaticResult(val status: Int, val bytes: Long)
  *
  * @param dataDir Kovexy's data directory.
  * @param requestPath The full request path, for the redirect and the listing heading.
- * @param relative The normalized path below the route, starting with `/`.
- * @param extraHeaders Response headers of the route, applied to every answer.
+ * @param relative The normalized request path, starting with `/`.
+ * @param extraHeaders Response headers of the domain, applied to every answer.
  */
 suspend fun ApplicationCall.serveStatic(
     root: File,
@@ -116,7 +116,7 @@ private var rootWarnedAt = 0L
 private val httpDate: DateTimeFormatter = DateTimeFormatter.RFC_1123_DATE_TIME
 
 /**
- * `X-Content-Type-Options: nosniff` unless the route's header rules set it already: a browser takes the file for what
+ * `X-Content-Type-Options: nosniff` unless the domain's header rules set it already: a browser takes the file for what
  * its type says and never guesses HTML or a script from the content.
  */
 private fun ApplicationCall.noSniff() {

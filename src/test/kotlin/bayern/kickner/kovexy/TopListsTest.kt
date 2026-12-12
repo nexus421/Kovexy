@@ -51,7 +51,7 @@ class TopListsTest {
         val log = AccessLog(storage)
         val now = System.currentTimeMillis()
         log.record(AccessRecord(time = now, clientIp = "10.0.0.1", method = "M".repeat(512), host = "a.test", path = "/", status = 405, bytesIn = 0,
-            bytesOut = 0, durationMs = 1, domain = "a.test", route = "/", backend = "", userAgent = "UA", reason = ""))
+            bytesOut = 0, durationMs = 1, domain = "a.test", backend = "", userAgent = "UA", reason = ""))
         runBlocking { log.flush() }
         assertEquals("M".repeat(16), storage.topLists(0, null).getValue(TopKind.METHOD).single().first, "like the access log")
     }

@@ -9,11 +9,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Backends with their health checks, static files and the fallback. */
+/** Backends with their health checks, static files, redirects and the fallback. */
 class TargetsTest {
 
     private fun domain(target: String, domain: String = "a.test") =
-        """{ "name": "$domain", "routes": [ { "path": "/", "target": $target } ] }"""
+        """{ "name": "$domain", "target": $target }"""
 
     @Test
     fun singleServerIsUsedEvenWhenDownAndAnswers502(): Unit = runBlocking {
@@ -124,14 +124,63 @@ class TargetsTest {
 
     @Test
     fun acmeChallengeIsAnsweredFirst(): Unit = runBlocking {
-        Harness("""{ "admin": { "port": ADMIN_PORT }, "domains": [ ${domain("""{ "type": "deny", "status": 403 }""")} ] }""").use { h ->
+        Harness("""{ "admin": { "port": ADMIN_PORT }, "domains": [ { "name": "a.test" } ] }""").use { h ->
             h.kovexy.challenges.put("token123", "token123.key")
             val answer = rawRequest(h.ports.http, "a.test", "/.well-known/acme-challenge/token123")
             assertEquals(200, answer.status)
             assertEquals("token123.key", answer.text)
             assertEquals(404, rawRequest(h.ports.http, "a.test", "/.well-known/acme-challenge/other").status)
             assertEquals(308, rawRequest(h.ports.http, "a.test", "/").status, "Everything but ACME is redirected on port 80")
-            assertEquals(403, h.https("a.test", "/").status)
+            assertEquals(404, h.https("a.test", "/").status)
+        }
+    }
+
+    /** A domain without a target answers every path with 404 and never reaches the fallback or a backend. */
+    @Test
+    fun aDomainWithoutTargetAnswers404(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
+                "fallback": { "type": "backend", "backend": "app" }, "domains": [ { "name": "a.test" } ] }""").use { h ->
+                listOf("/", "/x", "/a/b?c=1").forEach { path ->
+                    val answer = h.https("a.test", path)
+                    assertEquals(404, answer.status, path)
+                    assertTrue("uri=" !in answer.text, "$path reached the backend")
+                }
+            }
+        }
+    }
+
+    /** A redirect domain appends the whole path and the query, or neither, and adds its response headers. */
+    @Test
+    fun aRedirectDomainKeepsPathAndQuery(): Unit = runBlocking {
+        val config = """{ "admin": { "port": ADMIN_PORT }, "domains": [
+            { "name": "a.test", "target": { "type": "redirect", "url": "https://b.test/", "status": 301 }, "responseHeaders": [ { "action": "set", "name": "X-Moved", "value": "yes" } ] },
+            ${domain("""{ "type": "redirect", "url": "https://b.test/start", "keepPath": false }""", "fixed.test")} ] }"""
+        Harness(config).use { h ->
+            val root = h.https("a.test", "/")
+            assertEquals(301, root.status)
+            assertEquals("https://b.test/", root.header("Location"), "The root keeps the URL as written")
+            assertEquals("yes", root.header("X-Moved"))
+            assertEquals("https://b.test/a/b%20c?x=1&y", h.https("a.test", "/a/b%20c?x=1&y").header("Location"))
+            assertEquals("https://b.test/start", h.https("fixed.test", "/a?x=1").header("Location"), "Without keepPath neither path nor query")
+            assertEquals(307, h.https("fixed.test", "/").status)
+        }
+    }
+
+    /** The header rules of a domain reach the backend and the visitor. */
+    @Test
+    fun theHeaderRulesOfADomainApply(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
+                "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" },
+                  "requestHeaders": [ { "action": "set", "name": "X-From-Kovexy", "value": "1" }, { "action": "remove", "name": "X-Drop" } ],
+                  "responseHeaders": [ { "action": "set", "name": "X-To-Visitor", "value": "2" } ] } ] }""").use { h ->
+                val answer = h.https("a.test", "/echo", headers = listOf("X-Drop" to "secret"))
+                assertTrue("x-from-kovexy=1" in answer.text, answer.text)
+                assertTrue("x-drop=" !in answer.text, "Removed before the backend")
+                assertEquals("2", answer.header("X-To-Visitor"))
+                assertTrue("uri=/echo\n" in answer.text, "The path reaches the backend unchanged")
+            }
         }
     }
 }

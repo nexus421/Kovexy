@@ -148,7 +148,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
     val geo = kovexy.geo.status()
     val version = posted ?: kovexy.configStore.current.version
     page("Access", session, Nav.ACCESS, status = if (problems.isEmpty()) HttpStatusCode.OK else HttpStatusCode.BadRequest) {
-        pageHeader("Access profiles", "IP and country rules, exploit filter, trap paths, rate limit, methods and Basic Auth. A domain or route uses a profile by name.") {
+        pageHeader("Access profiles", "IP and country rules, exploit filter, trap paths, rate limit, methods and Basic Auth. A domain uses a profile by name.") {
             linkButton("/access/new", "Add profile", "primary", icon = Icon.ADD)
         }
         if (problems.isNotEmpty()) problems("Not saved:", problems)
@@ -225,21 +225,15 @@ private fun profileSummary(p: AccessProfile): String = buildList {
     if (p.basicAuth != null) add("Basic Auth")
 }.ifEmpty { listOf(t("no rules")) }.joinToString(", ")
 
-/** Domains, routes and DynDNS clients that use the profile [name]. */
-private fun usedBy(config: KovexyConfig, name: String): List<String> = config.domains.flatMap { domain ->
-    val label = domain.name
-    listOfNotNull(label.takeIf { domain.access == name }) + domain.routes.filter { it.access == name }.map { "$label${it.path}" }
-} + config.dyndnsClients.filter { name in it.profiles }.map { t("DynDNS client {0}", it.name) }
+/** Domains and DynDNS clients that use the profile [name]. */
+private fun usedBy(config: KovexyConfig, name: String): List<String> = config.domains.filter { it.access == name }.map { it.name } + config.dyndnsClients.filter { name in it.profiles }.map { t("DynDNS client {0}", it.name) }
 
-/** Points every domain, route and DynDNS client that uses [old] to [new], so renaming a profile keeps them working. */
+/** Points every domain and DynDNS client that uses [old] to [new], so renaming a profile keeps them working. */
 private fun KovexyConfig.renameProfile(old: String, new: String): KovexyConfig {
     if (old == new) return this
     return copy(
         domains = domains.map { domain ->
-            domain.copy(
-                access = if (domain.access == old) new else domain.access,
-                routes = domain.routes.map { if (it.access == old) it.copy(access = new) else it },
-            )
+            if (domain.access == old) domain.copy(access = new) else domain
         },
         dyndnsClients = dyndnsClients.map { client -> client.copy(profiles = client.profiles.map { if (it == old) new else it }) },
     )
@@ -344,7 +338,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
         card {
             form(action = action, method = FormMethod.post, classes = "form") {
                 versionField(version)
-                textField("Name", "name", profile.name, help = "profile.name", hint = t("Domains and routes refer to the profile by this name. Renaming updates them."))
+                textField("Name", "name", profile.name, help = "profile.name", hint = t("Domains and DynDNS clients refer to the profile by this name. Renaming updates them."))
                 p("muted small") {
                     +t("Order: first the block list, a blocked IP or country is always refused, even when it is on the allow list too. Then the allow list. So you can allow a country and still block single IPs from it.")
                 }
@@ -369,7 +363,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                 fold("Trap paths", if (profile.trapPaths.enabled) "on" else "off", open = problems.isNotEmpty()) {
                     checkField("Ban whoever calls a trap path", "trapsEnabled", profile.trapPaths.enabled, "the ban counts for all domains")
                     textAreaField("Paths", "trapPaths", profile.trapPaths.paths.joinToString("\n"), rows = 5,
-                        hint = t("Path prefixes, one per line. A route with match exact for exactly that path still works. Default: {0} typical scanner targets.", DEFAULT_TRAP_PATHS.size), editor = ListEditor.ENTRIES)
+                        hint = t("Path prefixes, one per line. Default: {0} typical scanner targets.", DEFAULT_TRAP_PATHS.size), editor = ListEditor.ENTRIES)
                     textField("Ban duration", "banDuration", profile.trapPaths.banDuration.toString())
                 }
                 fold("Rate limit", profile.rateLimit?.let { t("{0} per second", it.requestsPerSecond) } ?: "off", open = problems.isNotEmpty()) {
@@ -423,7 +417,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
             }
         }
         if (name != null) card("Delete profile", "danger gap-top") {
-            p("muted") { +t("Only possible while no domain and no route use it.") }
+            p("muted") { +t("Only possible while no domain and no DynDNS client use it.") }
             postButton("$action/delete", "Delete profile", "danger", confirm = t("Delete this access profile?"), hidden = mapOf("version" to version), icon = Icon.DELETE)
         }
     }

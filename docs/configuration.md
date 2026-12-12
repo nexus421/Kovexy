@@ -53,7 +53,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `dyndnsClients` | `[]` | DynDNS clients, see below |
 | `aiCrawlers` | no changes | Changes to the shipped AI crawler list, see below |
 | `backends` | `[]` | Backends, one server each |
-| `domains` | `[]` | Domains with their name and routes |
+| `domains` | `[]` | Domains with their name and target |
 | `webhooks` | `[]` | Webhook targets |
 | `limits` | see below | Timeouts and sizes |
 | `retention` | see below | How long data is kept |
@@ -110,27 +110,22 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 - Without `skipCertVerify` the certificate must come from a trusted CA and name the address: an IP as IP entry, a name
   as DNS entry. A backend set up by IP with a certificate for its name needs the name as address.
 
-### `domains[]` and `routes[]`
+### `domains[]`
 
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | required | Exact lower case name, no wildcards. One name per domain, several names on the same backend are several domains |
+| `target` | empty | What answers every path of the domain, see below. Empty answers every request with 404 |
 | `access` | empty | Access profile for the whole domain |
+| `requestHeaders` | `[]` | `{ "action": "set" \| "add" \| "remove", "name": "...", "value": "..." }` |
+| `responseHeaders` | `[]` | Same format |
 | `enabled` | `true` | |
 | `accessLog` | `true` | Requests go to the access log. Statistics count them anyway |
-| `dyndns` | `false` | Answers only `GET /nic/update` (dyndns2), everything else 404. No routes allowed |
-| `routes[].path` | required | Starts with `/`. A prefix path has no trailing slash |
-| `routes[].match` | `"prefix"` | `"prefix"` or `"exact"`. Exact matches that path only, `/status/` is another path. Use a prefix to cover both |
-| `routes[].stripPrefix` | `false` | Only for backend targets, see below |
-| `routes[].target` | required | See below |
-| `routes[].requestHeaders` | `[]` | `{ "action": "set" \| "add" \| "remove", "name": "...", "value": "..." }` |
-| `routes[].responseHeaders` | `[]` | Same format |
-| `routes[].access` | empty | Access profile that replaces the one of the domain completely |
-| `routes[].enabled` | `true` | |
+| `dyndns` | `false` | Answers only `GET /nic/update` (dyndns2), everything else 404. No target allowed |
 
+- One domain has one target. The path reaches it unchanged, there are no rules per path.
 - Domains are reachable over HTTPS only. Port 80 answers everything except ACME challenges with `308` to HTTPS.
-- `stripPrefix`: the backend gets the raw path below the prefix. A path with `.` segments is normalized first. A
-  path with `..` gets 400 on every route (docs/security.md "Paths").
+- A path with `..` gets 400 (docs/security.md "Paths").
 
 `target` is one of:
 
@@ -138,8 +133,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 |---|---|
 | `"backend"` | `backend` |
 | `"static"` | `root` (absolute or relative to the data directory), `directoryListing` (default `false`). Hidden files are never served, except `.well-known` |
-| `"redirect"` | `url`, `status` (`307` default or `301`), `keepPath` (default `true`) |
-| `"deny"` | `status` (default `404`), `html` (optional own page) |
+| `"redirect"` | `url`, `status` (`307` default or `301`), `keepPath` (default `true`, appends the requested path and query) |
 
 ### `dyndnsClients[]`
 
@@ -229,7 +223,7 @@ Fixed limits against visitors who do not read their answers, not configurable:
 
 ### `accessProfiles[]`
 
-A domain or route uses a profile by name. A route with its own profile replaces the one of the domain completely.
+A domain uses a profile by name. Several domains can share one profile.
 
 Checks in this order: block lists, allow lists, exploit filter and trap paths, rate limit, allowed methods, Basic
 Auth. A refused visitor sees a neutral page, the reason goes to the access log and the security events.
@@ -257,10 +251,11 @@ Auth. A refused visitor sees a neutral page, the reason goes to the access log a
 
 Good to know:
 
-- An address in `allowIps` is also not stopped by an existing ban on a domain and route with this profile.
+- An address in `allowIps` is also not stopped by an existing ban on a domain with this profile.
 - An IP of unknown country (no country data, private addresses) only gets in through `allowIps` or `allowLocal`.
-- A trap path request that a browser sends for another site is only refused, not banned. A route with
-  `match: "exact"` for exactly that path disarms the trap.
+- A trap path request that a browser sends for another site is only refused, not banned.
+- A path one of your apps serves must not be a trap path. Remove it from `trapPaths.paths`.
+- `basicAuth.exceptions` with `pathPrefix` leave single paths of a domain open, for example `/public`.
 - After a successful Basic Auth login the `Authorization` header is removed, the password never reaches the backend.
   Any password length works, below 12 characters the admin UI shows a hint.
 

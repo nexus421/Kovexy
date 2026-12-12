@@ -19,7 +19,7 @@ features mean less to maintain and less that can break.
 
 A few things work differently from what I knew:
 
-- Backends are defined once, domains and routes only point to them.
+- Backends are defined once, domains only point to them.
 - When you add a backend, Kovexy lists the services already listening on the host.
 - A protection covers everything below it. You name what stays open, not what to protect, so a forgotten path is
   protected rather than open.

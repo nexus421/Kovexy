@@ -32,12 +32,31 @@ import kotlin.test.assertTrue
 class AccessLogDropTest {
     private fun record(path: String) = AccessRecord(
         time = System.currentTimeMillis(), clientIp = "203.0.113.1", method = "GET", host = "a.test", path = path, status = 200,
-        bytesIn = 0, bytesOut = 0, durationMs = 1, domain = "a.test", route = "/", backend = "127.0.0.1:1", userAgent = "UA", reason = "",
+        bytesIn = 0, bytesOut = 0, durationMs = 1, domain = "a.test", backend = "127.0.0.1:1", userAgent = "UA", reason = "",
     )
 
     private fun newStorage() = Storage(File(Files.createTempDirectory("kovexy-drop").toFile(), "kovexy.db"))
 
     private fun Storage.rows(): Int = tx { exec("SELECT COUNT(*) FROM access_log") { rs -> rs.next(); rs.getInt(1) } }!!
+
+    /** Routes are gone, so a new database has no column for them. The access log writes into it. */
+    @Test
+    fun aNewDatabaseHasNoRouteColumn(): Unit = runBlocking {
+        val storage = newStorage()
+        val columns = storage.tx { exec("PRAGMA table_info(access_log)") { rs -> buildList { while (rs.next()) add(rs.getString("name")) } } }!!
+        assertTrue("location" !in columns && "route" !in columns, columns.toString())
+        val log = AccessLog(storage)
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            log.start(scope)
+            log.record(record("/x"))
+            log.flush()
+            withTimeout(5000) { while (storage.rows() < 1) delay(20) }
+            assertEquals("/x", log.latest().single().path)
+        } finally {
+            scope.cancel()
+        }
+    }
 
     /**
      * Claim A: with the old `Channel(20_000, DROP_LATEST)` a full channel dropped the record while `trySend` still

@@ -207,11 +207,9 @@ class Phase2IntegrationTest {
           "accessProfiles": [ $profiles ],
           "backends": [ { "name": "app", "address": "127.0.0.1:$backend" } ],
           "domains": [
-            { "name": "a.test", $domainAccess "routes": [
-              { "path": "/", "target": { "type": "backend", "backend": "app" } },
-              { "path": "/open", "access": "open", "target": { "type": "backend", "backend": "app" } },
-              { "path": "/.env", "match": "exact", "target": { "type": "backend", "backend": "app" } } ] },
-            { "name": "b.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
+            { "name": "a.test", $domainAccess "target": { "type": "backend", "backend": "app" } },
+            { "name": "open.test", "access": "open", "target": { "type": "backend", "backend": "app" } },
+            { "name": "b.test", "target": { "type": "backend", "backend": "app" } }
           ] }
     """.trimIndent()
 
@@ -219,12 +217,12 @@ class Phase2IntegrationTest {
         h.https(host, path, method = method, headers = headers, body = if (method == "POST") ByteArray(1) else null)
 
     @Test
-    fun ipListsAndRouteProfileReplacesDomainProfile(): Unit = runBlocking {
+    fun ipListsPerDomainProfile(): Unit = runBlocking {
         TestBackend().use { backend ->
             val profiles = """{ "name": "p", "denyIps": ["127.0.0.1"] }, { "name": "open" }"""
             Harness(config(backend.port, profiles)).use { h ->
                 assertEquals(403, get(h, "a.test", "/x").status)
-                assertEquals(200, get(h, "a.test", "/open/x").status, "The route profile replaces the domain profile completely")
+                assertEquals(200, get(h, "open.test", "/x").status, "Every domain has its own profile")
                 assertEquals(200, get(h, "b.test", "/x").status)
                 h.writeConfigByHand(config(backend.port, """{ "name": "p", "allowIps": ["10.0.0.0/8"] }, { "name": "open" }"""))
                 assertEquals(403, get(h, "a.test", "/x").status)
@@ -293,13 +291,13 @@ class Phase2IntegrationTest {
                 assertEquals(0, h.kovexy.bans.list().size, "An address on the allow list is not banned")
                 assertEquals(200, get(h, "a.test", "/x").status)
             }
-            // A ban from another profile holds everywhere, except where the profile of the domain and route names the address
+            // A ban from another profile holds everywhere, except where the profile of the domain names the address
             Harness(config(backend.port, """{ "name": "p", "trapPaths": { "enabled": true } }, { "name": "open", "allowIps": ["127.0.0.1"] }""")).use { h ->
                 assertEquals(403, get(h, "a.test", "/wp-login.php").status)
                 assertEquals(1, h.kovexy.bans.list().size, "A profile without the address bans it")
                 assertEquals(403, get(h, "a.test", "/x").status, "Still banned where the profile does not name it")
                 assertEquals(403, get(h, "b.test", "/x").status, "Still banned on a domain without a profile")
-                assertEquals(200, get(h, "a.test", "/open/x").status, "The profile of this route names the address")
+                assertEquals(200, get(h, "open.test", "/x").status, "The profile of this domain names the address")
             }
         }
     }
@@ -336,7 +334,6 @@ class Phase2IntegrationTest {
         var now = System.currentTimeMillis()
         TestBackend().use { backend ->
             Harness(config(backend.port, """{ "name": "p", "trapPaths": { "enabled": true, "banDuration": "1h" } }, { "name": "open" }"""), clock = { now }).use { h ->
-                assertEquals(200, get(h, "a.test", "/.env").status, "An exact route for the path disarms the trap")
                 // A browser sent there by another site (an image or a link on a foreign page) is refused, not banned
                 assertEquals(403, get(h, "a.test", "/wp-login.php", listOf("Sec-Fetch-Site" to "cross-site", "Sec-Fetch-Mode" to "no-cors")).status)
                 assertEquals(403, get(h, "a.test", "/wp-admin/", listOf("Referer" to "https://evil.example/page")).status)
@@ -367,7 +364,7 @@ class Phase2IntegrationTest {
                       "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" },
                                      { "name": "fallback", "address": "127.0.0.1:${fallback.port}" } ],
                       "fallback": { "type": "backend", "backend": "fallback" },
-                      "domains": [ { "name": "tls.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }
+                      "domains": [ { "name": "tls.test", "target": { "type": "backend", "backend": "app" } } ] }
                 """.trimIndent()
                 Harness(config).use { h ->
                     val domain = get(h, "tls.test", "/x")

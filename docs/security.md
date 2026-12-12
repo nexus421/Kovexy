@@ -46,8 +46,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   - every session after such a change in `kovexy.json` (also `reset-password` and `login-mode=password`),
   - sessions of subjects removed from `allowedSubjects` at once,
   - the live status stream when its session ends.
-- **Admin UI behind a domain:** that domain must not lead to another backend or serve static files. An app on the same
-  origin could call the admin UI with the admin's cookie. The configuration check refuses it.
+- **Admin UI behind a domain:** a domain has exactly one target, so no app or static page shares the admin UI's origin
+  and calls it with the admin's cookie.
   - The admin UI listens on `127.0.0.1` only, it is never reachable from the network directly.
   - Its backend is exactly `127.0.0.1:<admin port>`. Another local spelling of that port (`localhost`, `::1`,
     `127.0.0.2`) is refused, it would reach nothing or another service.
@@ -102,7 +102,7 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   `-Groups`, `Remote-User`, `-Email`, `-Groups`, `-Name`, `X-Remote-User`, `X-WEBAUTH-USER`, `X-Auth-Request-User`,
   `-Email`, `-Groups`, `-Preferred-Username`. Kovexy has no login in front of apps, so an app that trusts them is not
   fooled by a visitor.
-- A route header rule cannot touch `X-Kovexy-Client`, the visitor address Kovexy hands to its admin UI.
+- A header rule of a domain cannot touch `X-Kovexy-Client`, the visitor address Kovexy hands to its admin UI.
 - The admin cookies (`__Host-kovexy-session`, `-login`, `-pending`) reach only Kovexy's open admin listener. A process
   that holds the admin port while Kovexy does not, or the old port after the admin UI moved, does not get them. One
   exception is decided: a kept connection to the process that held the admin port before Kovexy took it over.
@@ -117,11 +117,11 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 
 ### Paths
 
-- Rules match the decoded and cleaned path. Encodings, dot segments and path parameters (`/admin;x`) cannot slip past
-  a block.
-- Routes match without regard to case, so `/ADMIN` cannot slip past a rule for `/admin` on a backend
-  that ignores case (Windows, macOS shares, some PHP apps). Routes that differ only in case are refused.
-- Exceptions of Basic Auth still match exactly. A different spelling then needs the login, the stricter
+- A domain has no rules per path, every path goes to its one target unchanged. Only Basic Auth exceptions
+  (`pathPrefix`), trap paths and `/.kovexy/` look at the path.
+- These rules match the decoded and cleaned path. Encodings, dot segments and path parameters (`/public;x`) cannot
+  widen an exception.
+- Exceptions of Basic Auth match exactly, also in case. A different spelling then needs the login, the stricter
   side.
 - Invalid encoding, NUL or a target that is no path (`OPTIONS *`) gets 400. Jetty refuses ambiguous paths such as
   `//admin` with 400.
@@ -130,7 +130,6 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   inside a name and single `.` segments stay allowed.
 - An encoded `;`, `/` or `\` (`%3B`, `%2F`, `%5C`) gets 400. Backends read them in different ways (part of the name
   or a separator), so a rule could be skipped whichever way Kovexy read them.
-- With `stripPrefix` the backend never gets a path above its root and never decodes twice.
 - Paths under `/.kovexy/` are recognized on the cleaned path, `/%2Ekovexy/` never reaches a backend either.
 
 ### Slow and broken requests
@@ -206,8 +205,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   An access profile in front of the app keeps strangers away from it.
 - Each WebSocket frame must reach the visitor within 30 seconds. A visitor who reads steadily but slower than about
   4.5 Mbit/s loses the WebSocket at a frame of 16 MiB.
-- A config change that withdraws access (an address removed from `allowIps`, a new Basic Auth password, a route set
-  to deny) refuses new requests at once. Responses that already run, a download, server-sent events or a camera
+- A config change that withdraws access (an address removed from `allowIps`, a new Basic Auth password, a domain
+  disabled) refuses new requests at once. Responses that already run, a download, server-sent events or a camera
   stream, go on until the visitor ends them. WebSockets are closed. To cut everything at once, restart Kovexy
   (`systemctl restart kovexy`).
 - A DynDNS report counts only while the client has the password it was made with, a new password drops an address a
@@ -326,8 +325,8 @@ can do one thing: add reported addresses to the allow lists of the profiles of t
   - every config change, from the admin UI with the admin's name, from the file on disk as "File on disk",
   - certificates issued and expired ones removed,
   - backup downloads and restores, password changes, lifted bans.
-- Config changes come with a line diff. Secrets show as `***`, a changed secret is only named. Values of route
-  request headers count as secrets, they often carry a token.
+- Config changes come with a line diff. Secrets show as `***`, a changed secret is only named. Values of request
+  header rules count as secrets, they often carry a token.
 - Security events record bans, blocked requests by kind, failed Basic Auth and admin logins. Rate limit events at most
   once per address, domain and minute.
 - Both live in SQLite and are kept 60 days by default.

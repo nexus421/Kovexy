@@ -24,11 +24,10 @@ class TranslationsTest {
           "accessProfiles": [ { "name": "p", "denyIps": ["10.0.0.0/8"], "allowIps": ["127.0.0.1"], "exploitFilter": { "commonExploits": true, "aiBots": true },
                                 "trapPaths": { "enabled": true }, "rateLimit": { "requestsPerSecond": 5 }, "allowedMethods": ["GET"] } ],
           "backends": [ { "name": "app", "address": "127.0.0.1:9", "healthCheck": { "path": "/health" } } ],
-          "domains": [ { "name": "a.test", "access": "p", "routes": [
-              { "path": "/", "target": { "type": "backend", "backend": "app" } },
-              { "path": "/files", "target": { "type": "static", "root": "/tmp" } },
-              { "path": "/go", "target": { "type": "redirect", "url": "https://x.test" } },
-              { "path": "/no", "target": { "type": "deny" } } ] },
+          "domains": [ { "name": "a.test", "access": "p", "target": { "type": "backend", "backend": "app" },
+                         "responseHeaders": [ { "action": "set", "name": "X-Frame-Options", "value": "DENY" } ] },
+            { "name": "files.test", "target": { "type": "static", "root": "/tmp" } },
+            { "name": "go.test", "target": { "type": "redirect", "url": "https://x.test" } },
             { "name": "quiet.test", "accessLog": false }, { "name": "dyn.test", "dyndns": true } ],
           "dyndnsClients": [ { "name": "c", "passwordHash": "${"0".repeat(64)}", "profiles": ["p"] } ],
           "webhooks": [ { "name": "w", "url": "https://hook.test/x" } ] }
@@ -42,10 +41,10 @@ class TranslationsTest {
         val missing = sortedSetOf<String>()
         val bodies = mutableListOf<Pair<String, String>>()
         Harness(config).use { harness ->
-            // Traffic for the statistics and the access log: an unreachable backend, a deny route, a trap path, no user
-            // agent and an address without country, so top lists, charts and reasons have values to show
+            // Traffic for the statistics and the access log: an unreachable backend, a domain without target, a trap
+            // path, no user agent and an address without country, so top lists, charts and reasons have values to show
             repeat(100) { if (harness.kovexy.keyManager.certificateOf("a.test") == null) Thread.sleep(50) }
-            listOf("/", "/no", "/wp-login.php").forEach { path -> runCatching { harness.https("a.test", path) } }
+            listOf("a.test" to "/", "quiet.test" to "/no", "a.test" to "/wp-login.php").forEach { (host, path) -> runCatching { harness.https(host, path) } }
             // The writer holds a batch for up to a second
             repeat(50) { if (harness.kovexy.accessLog.latest().size < 3) Thread.sleep(100) }
             val origin = "http://127.0.0.1:${harness.adminPort}"
@@ -65,7 +64,7 @@ class TranslationsTest {
             try {
                 val pages = listOf(
                     "/login", "/", "/statistics", "/statistics?range=7d", "/statistics?range=365d&domain=a.test", "/access-log", "/access-log?status=blocked", "/access-log?status=redirects",
-                    "/domains", "/domains/new", "/domains/0", "/domains/0/routes/new", "/domains/0/routes/0", "/domains/0/routes/1", "/domains/0/routes/2", "/domains/0/routes/3",
+                    "/domains", "/domains/new", "/domains/0", "/domains/1", "/domains/2", "/domains/3", "/domains/4",
                     "/backends", "/backends/new", "/backends/app", "/certificates", "/fallback", "/access", "/access/new", "/access/p",
                     "/security", "/audit", "/webhooks", "/webhooks/new", "/webhooks/w", "/dyndns", "/dyndns/new", "/dyndns/c", "/dyndns/none", "/settings", "/domains/99", "/backends/none", "/access/none", "/webhooks/none",
                 ) + flashMessages.keys.map { "/?done=$it" }
@@ -78,6 +77,8 @@ class TranslationsTest {
                 rawRequest(harness.adminPort, host, "/nothing-here")
                 // Refused forms show their problems and keep the fields
                 post("/domains/new", form("name" to "*.test"), cookie)
+                post("/domains/new", form("version" to harness.store.current.version, "name" to "d.test", "dyndns" to "on", "targetType" to "backend", "backend" to "app"), cookie)
+                post("/domains/0", form("version" to harness.store.current.version, "name" to "a.test", "targetType" to "backend", "backend" to "app", "action" to "security-headers"), cookie)
                 post("/access/new", form("name" to ""), cookie)
                 post("/backends/new", form("name" to ""), cookie)
                 post("/webhooks/new", form("name" to ""), cookie)

@@ -88,7 +88,7 @@ class HeaderList(entries: List<Pair<String, String>> = emptyList()) {
         }
     }
 
-    /** Applies the rules of a route in order. */
+    /** Applies the header rules of a domain in order. */
     fun apply(rules: List<HeaderRule>) {
         rules.forEach { rule ->
             when (rule.action) {

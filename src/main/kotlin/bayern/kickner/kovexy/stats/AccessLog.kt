@@ -33,7 +33,7 @@ private const val QUEUE_CAPACITY = 20_000
 
 /** The insert of [AccessLog.write], column names from [AccessLogTable] so a rename cannot drift apart. */
 private val INSERT_ACCESS_LOG: String = with(AccessLogTable) {
-    val columns = listOf(time, clientIp, method, host, path, status, bytesIn, bytesOut, durationMs, domain, route, backend, userAgent, reason, block)
+    val columns = listOf(time, clientIp, method, host, path, status, bytesIn, bytesOut, durationMs, domain, backend, userAgent, reason, block)
     "INSERT INTO ${tableName} (${columns.joinToString(", ") { it.name }}) VALUES (${columns.joinToString(", ") { "?" }})"
 }
 
@@ -59,7 +59,6 @@ const val FALLBACK_KEY = ""
  * @property bytesOut Bytes of the response body.
  * @property durationMs Time until the response was complete.
  * @property domain First domain of the domain, [FALLBACK_KEY] for the fallback.
- * @property route Path of the route, empty if none.
  * @property backend Name of the backend that answered, empty if none.
  * @property userAgent The visitor's `User-Agent`.
  * @property reason Why the request was refused or failed, empty otherwise.
@@ -79,7 +78,6 @@ data class AccessRecord(
     val bytesOut: Long,
     val durationMs: Long,
     val domain: String,
-    val route: String,
     val backend: String,
     val userAgent: String,
     val reason: String,
@@ -233,11 +231,10 @@ class AccessLog(private val storage: Storage, private val zone: ZoneId = ZoneId.
                         st.setLong(8, r.bytesOut)
                         st.setLong(9, r.durationMs)
                         st.setString(10, r.domain.take(253))
-                        st.setString(11, r.route.take(512))
-                        st.setString(12, r.backend.take(300))
-                        st.setString(13, r.userAgent.take(512))
-                        st.setString(14, r.reason.take(200))
-                        st.setString(15, r.block.take(20))
+                        st.setString(11, r.backend.take(300))
+                        st.setString(12, r.userAgent.take(512))
+                        st.setString(13, r.reason.take(200))
+                        st.setString(14, r.block.take(20))
                         st.addBatch()
                     }
                     st.executeBatch()
@@ -375,7 +372,7 @@ class AccessLog(private val storage: Storage, private val zone: ZoneId = ZoneId.
                 time = row[AccessLogTable.time], clientIp = row[AccessLogTable.clientIp], method = row[AccessLogTable.method],
                 host = row[AccessLogTable.host], path = row[AccessLogTable.path], status = row[AccessLogTable.status],
                 bytesIn = row[AccessLogTable.bytesIn], bytesOut = row[AccessLogTable.bytesOut], durationMs = row[AccessLogTable.durationMs],
-                domain = row[AccessLogTable.domain], route = row[AccessLogTable.route], backend = row[AccessLogTable.backend],
+                domain = row[AccessLogTable.domain], backend = row[AccessLogTable.backend],
                 userAgent = row[AccessLogTable.userAgent], reason = row[AccessLogTable.reason], block = row[AccessLogTable.block],
             )
         }

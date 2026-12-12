@@ -35,7 +35,6 @@ const val BASIC_AUTH_CACHE_MILLIS = 10L * 60 * 1000
  * @property method HTTP method.
  * @property userAgent The `User-Agent`.
  * @property authorization The `Authorization` header.
- * @property exactRoute Whether a route with `match: "exact"` serves exactly this path, then traps do not fire.
  * @property isWebSocket Whether the request is a WebSocket upgrade, which cannot follow a redirect.
  * @property foreignInitiated Whether a browser sent the request on behalf of another site (see [isForeignInitiated]).
  *   Such a request never bans the address, any web page could otherwise get its visitors banned.
@@ -48,7 +47,6 @@ data class AccessRequest(
     val method: String,
     val userAgent: String,
     val authorization: String?,
-    val exactRoute: Boolean,
     val isWebSocket: Boolean = false,
     val foreignInitiated: Boolean = false,
 )
@@ -285,7 +283,7 @@ class AccessChecker(
             return AccessResult.Deny(filter.response.status, "AI crawler: $bot", BlockKind.AI_CRAWLER)
         }
         val traps = profile.trapPaths
-        if (traps.enabled && request.exactRoute.not()) traps.paths.firstOrNull { request.path.startsWith(it) }?.let { trap ->
+        if (traps.enabled) traps.paths.firstOrNull { request.path.startsWith(it) }?.let { trap ->
             // A foreign page could make every visitor's browser load a trap path, that only gets refused
             if (request.foreignInitiated) return deny(403, BlockKind.TRAP, "trap path $trap, not banned (sent for another site)", SecurityEventType.ACCESS_DENIED, request)
             // An address on the allow list of the profile is never banned (decided on 20.11.2026), the request is still refused

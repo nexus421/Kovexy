@@ -19,7 +19,9 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **Limits count IPv6 per /56:** a holder of a /48 can still fill the global connection limit.
 - **WebSocket `Origin`** is compared by host only, not scheme and port. Domains are HTTPS on 443 only.
 - **Exploit filter runs before the rate limit:** a few milliseconds of CPU per request above the limit, no real gain.
-- **Trap paths and `/.kovexy/` are case sensitive:** traps only detect, deny routes (without case) protect.
+- **One target per domain, no rules per path:** one app per name is the home server case. A path of an app that needs
+  other protection gets a domain of its own, single open paths a Basic Auth exception.
+- **Trap paths and `/.kovexy/` are case sensitive:** traps only detect, they protect nothing.
 - **The fallback may lead to the admin UI:** unknown hosts share no origin with another service.
 - **Static files:** no `Range` requests, always the whole file with 200.
 - **No retry** when a backend closes a kept connection without saying so (502). Common servers announce it.

@@ -56,11 +56,8 @@ fun main() {
                 { "name": "demo-two", "address": "127.0.0.1:${second.port}" }
               ],
               "domains": [
-                { "name": "app.localhost", "access": "demo-protection", "routes": [
-                  { "path": "/", "target": { "type": "backend", "backend": "demo" } },
-                  { "path": "/two", "target": { "type": "backend", "backend": "demo-two" } },
-                  { "path": "/.git", "target": { "type": "deny", "status": 404 } }
-                ] }
+                { "name": "app.localhost", "access": "demo-protection", "target": { "type": "backend", "backend": "demo" } },
+                { "name": "two.localhost", "access": "demo-protection", "target": { "type": "backend", "backend": "demo-two" } }
               ]
             }
             """.trimIndent()

@@ -42,7 +42,7 @@ class PebbleAcmeTest {
 
         val harness = Harness(
             """{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-                "domains": [ { "name": "$domain", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }"""
+                "domains": [ { "name": "$domain", "target": { "type": "backend", "backend": "app" } } ] }"""
         )
         val acmePort = freePort()
         File(work, "pebble.json").writeText(

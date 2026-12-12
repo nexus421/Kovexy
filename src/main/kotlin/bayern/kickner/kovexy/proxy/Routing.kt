@@ -3,54 +3,9 @@ package bayern.kickner.kovexy.proxy
 import bayern.kickner.kovexy.config.AccessProfile
 import bayern.kickner.kovexy.config.Cidr
 import bayern.kickner.kovexy.config.KovexyConfig
-import bayern.kickner.kovexy.config.RouteConfig
-import bayern.kickner.kovexy.config.MatchType
 import bayern.kickner.kovexy.config.DomainConfig
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
-
-/**
- * A domain ready for matching.
- *
- * @property config The domain from the config.
- * @property name The domain name.
- * @property routes Enabled routes, most specific first.
- */
-class CompiledDomain(val config: DomainConfig) {
-    val name: String = config.name
-
-    val routes: List<RouteConfig> = config.routes
-        .filter { it.enabled }
-        .sortedWith(compareByDescending<RouteConfig> { it.path.length }.thenBy { if (it.match == MatchType.EXACT) 0 else 1 })
-
-    /**
-     * The most specific route for [path], like Caddy: longer paths before shorter ones, at equal length exact
-     * before prefix. The order in the config does not matter.
-     *
-     * @param path The normalized request path, see [normalizePath].
-     */
-    fun routeFor(path: String): RouteConfig? = routes.firstOrNull { matches(it, path) }
-}
-
-/**
- * Whether [route] matches [path]. A prefix matches only at path boundaries: `/api` matches `/api` and
- * `/api/users`, never `/apix`. A deliberate deviation from Zoraxy and Caddy, a rule for `/admin` must not hit
- * `/administrator`. Upper and lower case do not count, like in Caddy, see [pathUnder].
- */
-fun matches(route: RouteConfig, path: String): Boolean = when (route.match) {
-    MatchType.EXACT -> path.equals(route.path, ignoreCase = true)
-    MatchType.PREFIX -> pathUnder(path, route.path)
-}
-
-/**
- * Whether [path] is [prefix] or lies below it at a path boundary, without regard to upper and lower case. A rule for
- * `/secret` must also cover `/SECRET`, which a backend on Windows or macOS may serve as the same thing. The standard says paths differ by case, nginx follows it, Caddy matches without case for this
- * reason. The path itself reaches the backend unchanged.
- */
-fun pathUnder(path: String, prefix: String): Boolean {
-    val p = prefix.trimEnd('/')
-    return p.isEmpty() || path.equals(p, ignoreCase = true) || path.startsWith("$p/", ignoreCase = true)
-}
 
 /**
  * Everything the proxy needs from one config version, built once per change and swapped in one step. Requests that
@@ -61,8 +16,7 @@ fun pathUnder(path: String, prefix: String): Boolean {
  */
 class RoutingTable(val config: KovexyConfig) {
     /** Domain name to domain, only enabled domains. */
-    private val byDomain: Map<String, CompiledDomain> =
-        config.domains.filter { it.enabled }.associate { it.name to CompiledDomain(it) }
+    private val byDomain: Map<String, DomainConfig> = config.domains.filter { it.enabled }.associateBy { it.name }
 
     val trustedProxies: List<Cidr> = config.trustedProxies.mapNotNull(Cidr::parse)
 
@@ -72,13 +26,10 @@ class RoutingTable(val config: KovexyConfig) {
     fun profile(name: String): AccessProfile? = profiles[name]
 
     /** The domain for [domain], `null` if none serves it. */
-    fun domain(domain: String): CompiledDomain? = byDomain[domain]
+    fun domain(domain: String): DomainConfig? = byDomain[domain]
 
-    /** The access profile that applies to [path] on [domain], `null` without a domain or a profile. [path] is already normalized. */
-    fun profileFor(domain: String, path: String): AccessProfile? {
-        val domain = byDomain[domain] ?: return null
-        return (domain.routeFor(path)?.access ?: domain.config.access)?.let { profiles[it] }
-    }
+    /** The access profile of [domain], `null` without a domain or a profile. */
+    fun profileFor(domain: String): AccessProfile? = byDomain[domain]?.access?.let { profiles[it] }
 
     /** Every domain that needs a certificate: domains of enabled domains. */
     fun tlsDomains(): Set<String> = byDomain.keys
@@ -131,48 +82,6 @@ fun normalizePath(rawPath: String): String {
     }
     val trailing = decoded.length > 1 && decoded.endsWith("/") && out.isNotEmpty()
     return "/" + out.joinToString("/") + if (trailing) "/" else ""
-}
-
-/**
- * The part of [path] below [route], always starting with `/`: for `/api` and `/api/users` it is `/users`, for
- * `/api` itself `/`. For the root route it is the whole path.
- */
-fun pathBelow(route: RouteConfig, path: String): String {
-    if (route.match == MatchType.EXACT || route.path == "/") return if (route.match == MatchType.EXACT) "/" else path
-    // The route matched in any case, so the prefix is cut by its length
-    val rest = if (pathUnder(path, route.path)) path.substring(route.path.length) else path
-    return if (rest.isEmpty()) "/" else rest
-}
-
-/**
- * The raw path for the backend with the route prefix removed. Uses the raw path when it starts with the prefix
- * literally and has no dot segment, so encoded characters further down stay untouched. Otherwise the normalized path,
- * encoded again, so the backend never decodes a second time what Kovexy already decoded (`%2561dmin` must not become
- * `/admin`). A raw path with `.` or `..` would lead the backend above its root once the prefix is cut, `/api/../api/x`
- * would become `/../api/x`. Browsers resolve dot segments themselves, only crafted requests carry them. [isValidPath]
- * refuses `..` before this point, the check stays as a second line and for single `.` segments.
- */
-fun stripPrefix(route: RouteConfig, rawPath: String, normalizedPath: String): String {
-    if (route.path == "/") return rawPath
-    val prefix = route.path
-    // The route matched in any case, so the prefix is cut by its length
-    val raw = pathUnder(rawPath, prefix) && hasDotSegment(rawPath).not()
-    // Cut on the decoded path, then encode: an encoded /ÜBER would not match an encoded /über
-    val rest = when {
-        raw -> rawPath.substring(prefix.length)
-        pathUnder(normalizedPath, prefix) -> encodePath(normalizedPath.substring(prefix.length))
-        else -> encodePath(normalizedPath)
-    }
-    return if (rest.isEmpty()) "/" else rest
-}
-
-/**
- * Whether [rawPath] has a `.` or `..` segment once decoded, with `;` parameters left out like in [normalizePath], so
- * `%2e%2e` and `..;x` count too.
- */
-private fun hasDotSegment(rawPath: String): Boolean {
-    val decoded = runCatching { decodePath(rawPath) }.getOrDefault(rawPath)
-    return decoded.split('/').any { segment -> segment.substringBefore(';').let { it == "." || it == ".." } }
 }
 
 /** Characters a path segment may carry unencoded (RFC 3986 unreserved, sub-delims, `:` and `@`). */

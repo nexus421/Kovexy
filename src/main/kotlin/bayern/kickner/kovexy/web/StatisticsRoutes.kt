@@ -226,6 +226,6 @@ private fun topKeyLabel(kind: TopKind, key: String): String = when {
 /** One line above the top lists that overlap, so it is clear what each one counts. */
 private fun topKindNote(kind: TopKind): String? = when (kind) {
     TopKind.BLOCK_KIND -> "Which protection rule stopped the request."
-    TopKind.BLOCK_REASON -> "Requests Kovexy refused or could not forward (4xx or 5xx), with the reason, for example no route or backend unreachable. Blocked requests count here too, errors a backend answers itself do not."
+    TopKind.BLOCK_REASON -> "Requests Kovexy refused or could not forward (4xx or 5xx), with the reason, for example no target or backend unreachable. Blocked requests count here too, errors a backend answers itself do not."
     else -> null
 }

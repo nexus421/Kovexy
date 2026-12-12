@@ -29,7 +29,7 @@ class BadRequestBodyTest {
             {
               "admin": { "port": ADMIN_PORT },
               "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-              "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ]
+              "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ]
             }
             """.trimIndent(),
         )

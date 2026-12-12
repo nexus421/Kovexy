@@ -40,8 +40,8 @@ class LiveChangeTest {
           $extra
           "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
           "domains": [
-            { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }${if (withB) "," else ""}
-            ${if (withB) """{ "name": "b.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }""" else ""}
+            { "name": "a.test", "target": { "type": "backend", "backend": "app" } }${if (withB) "," else ""}
+            ${if (withB) """{ "name": "b.test", "target": { "type": "backend", "backend": "app" } }""" else ""}
           ]
         }
     """.trimIndent()

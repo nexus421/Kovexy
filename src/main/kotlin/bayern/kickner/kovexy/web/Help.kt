@@ -17,7 +17,7 @@ class HelpText(val what: String, val effect: String? = null, val recommended: St
 
 /**
  * Help texts by field. The key is the name of the form field, a few fields that share a name with another page have
- * their own key (for example `route.path`, `webhook.url`) which the page passes explicitly.
+ * their own key (for example `domain.name`, `webhook.url`) which the page passes explicitly.
  */
 private val HELP: Map<String, HelpText> = mapOf(
     // Settings: login
@@ -135,14 +135,14 @@ private val HELP: Map<String, HelpText> = mapOf(
         "The backup gets larger and holds the IP addresses of your visitors.",
         "Off for a routine backup of the configuration and certificates.",
     ),
-    // Domains and routes
+    // Domains
     "domain.name" to HelpText(
         "The exact name this domain serves, for example example.com or app.example.com. No wildcards.",
         "It gets its own certificate from Let's Encrypt. The name must point to this server and port 80 must be reachable from the internet. For several names on the same backend add one domain per name.",
     ),
     "domain.dyndns" to HelpText(
         "Makes this domain the address your routers report their IP to.",
-        "The domain then answers only /nic/update and everything else with a 404. It must have no routes. Its access profile still applies, so a profile with an allow list locks the routers out.",
+        "The domain then answers only /nic/update and everything else with a 404. It must have no target. Its access profile still applies, so a profile with an allow list locks the routers out.",
         "Use a name of its own, for example dyndns.example.com, without an access profile or with one that only limits the request rate.",
     ),
     "dyndns.client" to HelpText(
@@ -161,30 +161,15 @@ private val HELP: Map<String, HelpText> = mapOf(
         "On.",
     ),
     "access" to HelpText(
-        "The access profile that protects this domain or route.",
-        "A route with its own profile replaces the profile of the domain completely, it does not add to it.",
+        "The access profile that protects this domain.",
+        "Basic Auth exceptions in the profile can leave single paths open, for example path /public.",
         "Give every domain that is not meant for the whole internet a profile.",
     ),
-    "rootBackend" to HelpText("Creates the route / and sends it to this backend. You can add more routes later."),
-    "route.path" to HelpText(
-        "The path this route handles, starting with /.",
-        "With the match Prefix it also covers everything below, so /api covers /api/users but not /apix. The most specific route wins, the order does not matter.",
-    ),
-    "match" to HelpText(
-        "Prefix covers the path and everything below it. Exact covers only this one path.",
-        recommended = "Prefix for apps, exact for single files like /robots.txt.",
-    ),
-    "route.enabled" to HelpText("Turns the route on or off.", "A disabled route is ignored, requests fall to the next most specific route."),
     "targetType" to HelpText(
-        "What answers the request: a backend, static files, a redirect or a block page.",
-        "Only the settings of the chosen kind are used.",
+        "What answers every request of this domain: a backend, static files or a redirect.",
+        "The path reaches the target unchanged. Nothing yet answers every request with a 404, for example while the backend is not set up. Only the settings of the chosen kind are used.",
     ),
-    "backend" to HelpText("The backend that receives the request. Create backends on the page Backends."),
-    "stripPrefix" to HelpText(
-        "Removes the path of the route before the request goes to the backend.",
-        "/api/users then reaches the backend as /users. Needed when the app does not know it lives under /api.",
-        "Off, unless the app expects to be at the root.",
-    ),
+    "backend" to HelpText("The backend that receives the requests. Create backends on the page Backends."),
     "root" to HelpText(
         "The directory with the files to serve, absolute or relative to the data directory.",
         "Files whose name starts with a dot are never served, except .well-known.",
@@ -205,13 +190,8 @@ private val HELP: Map<String, HelpText> = mapOf(
     ),
     "keepPath" to HelpText(
         "Adds the path and query of the request to the target address.",
-        "/old/page?x=1 then goes to <address>/page?x=1.",
+        "/page?x=1 then goes to <address>/page?x=1.",
     ),
-    "denyStatus" to HelpText(
-        "The HTTP status code of the block answer.",
-        recommended = "404 hides that something is here, 403 says that it is forbidden.",
-    ),
-    "html" to HelpText("Your own HTML page for the block answer. Empty gives a neutral page."),
     "requestHeaders" to HelpText(
         "Changes to the headers Kovexy sends to the backend, one per line: set Name: value, add Name: value or remove Name.",
         "Set replaces a header, add adds another one, remove deletes it.",
@@ -221,7 +201,7 @@ private val HELP: Map<String, HelpText> = mapOf(
         recommended = "The button Add security headers adds HSTS, nosniff and a referrer policy.",
     ),
     // Backends
-    "backend.name" to HelpText("The name routes and the fallback use for this backend.", "Renaming updates every place that uses it."),
+    "backend.name" to HelpText("The name domains and the fallback use for this backend.", "Renaming updates every place that uses it."),
     "backend.address" to HelpText(
         "Where the backend listens, as host:port, an IPv6 address in brackets.",
         "When you add a backend, Kovexy lists the ports in use on this machine below the form, Take fills one in.",
@@ -246,7 +226,7 @@ private val HELP: Map<String, HelpText> = mapOf(
         "The neutral page or a 404 page. Do not send unknown names to a real app.",
     ),
     // Access profiles
-    "profile.name" to HelpText("The name domains and routes use for this profile.", "Renaming updates every place that uses it."),
+    "profile.name" to HelpText("The name domains and DynDNS clients use for this profile.", "Renaming updates every place that uses it."),
     "denyIps" to HelpText(
         "IP addresses or ranges that always get 403, one per line, for example 203.0.113.7 or 198.51.100.0/24.",
     ),
@@ -289,8 +269,7 @@ private val HELP: Map<String, HelpText> = mapOf(
     ),
     "trapPaths" to HelpText(
         "The path prefixes that act as traps, one per line.",
-        "A route with the match Exact for exactly that path disarms the trap.",
-        "Keep the defaults. Never list a path one of your apps serves.",
+        recommended = "Keep the defaults. Never list a path one of your apps serves.",
     ),
     "banDuration" to HelpText("How long a banned address stays banned. IPv6 addresses are banned per /64.", recommended = "1h."),
     "rateEnabled" to HelpText("Limits how many requests one address may send.", "Requests above the limit get 429."),

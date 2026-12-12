@@ -11,8 +11,6 @@ import bayern.kickner.kovexy.config.HostPort
 import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.config.LETS_ENCRYPT_PRODUCTION
 import bayern.kickner.kovexy.config.LETS_ENCRYPT_STAGING
-import bayern.kickner.kovexy.config.RouteConfig
-import bayern.kickner.kovexy.config.MatchType
 import bayern.kickner.kovexy.config.SaveError
 import bayern.kickner.kovexy.config.DomainConfig
 import bayern.kickner.kovexy.config.Target
@@ -24,19 +22,19 @@ import bayern.kickner.kovexy.config.validateConfig
 import bayern.kickner.kovexy.notify.Event
 import bayern.kickner.kovexy.notify.Webhooks
 import bayern.kickner.kovexy.notify.fillTemplate
-import bayern.kickner.kovexy.proxy.CompiledDomain
 import bayern.kickner.kovexy.proxy.HeaderList
 import bayern.kickner.kovexy.proxy.isValidPath
 import bayern.kickner.kovexy.access.matchCommonExploit
 import bayern.kickner.kovexy.proxy.normalizePath
 import bayern.kickner.kovexy.config.plainAddress
-import bayern.kickner.kovexy.proxy.stripPrefix
 import bayern.kickner.kovexy.proxy.visitorIp
 import bayern.kickner.kovexy.tls.CertStore
 import bayern.kickner.kovexy.tls.CertificateManager
 import bayern.kickner.kovexy.tls.DynamicKeyManager
 import bayern.kickner.kovexy.tls.RETRY_INTERVALS
 import bayern.kickner.kovexy.web.parseHeaderRules
+import bayern.kickner.kovexy.config.HeaderAction
+import bayern.kickner.kovexy.config.HeaderRule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,36 +63,36 @@ class ConfigTest {
         assertIs<ResultOf2.Success<KovexyConfig>>(parsed)
         assertEquals(KovexyConfig(), parsed.value)
         assertEquals("{}\n", encodeConfig(KovexyConfig()))
-        val withDomain = KovexyConfig(domains = listOf(DomainConfig("a.test", routes = listOf(RouteConfig("/", target = Target.Deny())))))
+        val withDomain = KovexyConfig(domains = listOf(DomainConfig("a.test", target = Target.Redirect("https://b.test"))))
         val text = encodeConfig(withDomain)
-        assertTrue(text.contains("\"type\": \"deny\""), text)
+        assertTrue(text.contains("\"type\": \"redirect\""), text)
         assertEquals(withDomain, (parseConfig(text) as ResultOf2.Success).value)
     }
 
-    /**
-     * A domain that leads to the admin UI is the admin UI's alone: an app on the same origin could call it with the
-     * admin's cookie and a matching Origin. Static files count like an app,
-     * their HTML and scripts run on the admin origin too. Redirects and deny stay allowed.
-     */
+    /** Routes are gone: a config that still has them is refused as a whole, nothing is silently dropped. */
     @Test
-    fun adminDomainHasNoAppRoutes(): Unit {
-        fun backend(name: String, address: String) = bayern.kickner.kovexy.config.BackendConfig(name, address)
-        fun config(vararg routes: RouteConfig) = KovexyConfig(
-            backends = listOf(backend("admin", "127.0.0.1:8000"), backend("app", "127.0.0.1:3000"), backend("remote", "192.168.1.20:8000")),
-            domains = listOf(DomainConfig("kovexy.test", routes = routes.toList())),
-        )
-        val mixed = validateConfig(config(RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/app", target = Target.Backend("app"))))
-        assertTrue(mixed.any { "admin UI" in it && "app" in it }, mixed.toString())
-        val clean = config(
-            RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/old", target = Target.Redirect("https://kovexy.test/")),
-            RouteConfig("/no", target = Target.Deny()),
-        )
-        assertEquals(emptyList(), validateConfig(clean))
-        val files = validateConfig(config(RouteConfig("/", target = Target.Backend("admin")), RouteConfig("/files", target = Target.Static("/tmp"))))
-        assertTrue(files.any { "admin UI" in it && "static" in it }, "Static files on the admin origin: $files")
-        assertEquals(emptyList(), validateConfig(config(RouteConfig("/", target = Target.Backend("remote")), RouteConfig("/app", target = Target.Backend("app")))), "Port 8000 on another host is no admin UI")
-        val moved = validateConfig(config(RouteConfig("/", target = Target.Backend("app")), RouteConfig("/a", target = Target.Backend("remote"))).let { it.copy(admin = it.admin.copy(port = 3000)) })
-        assertTrue(moved.any { "admin UI" in it }, "After a port change the app port is the admin UI: $moved")
+    fun routesAreRefused(): Unit = run {
+        val old = parseConfig("""{ "domains": [ { "name": "a.test", "routes": [ { "path": "/", "target": { "type": "redirect", "url": "https://b.test" } } ] } ] }""")
+        assertIs<ResultOf2.Failure<List<String>>>(old)
+        assertTrue(old.value.single().contains("routes"), old.value.toString())
+        val deny = parseConfig("""{ "domains": [ { "name": "a.test", "target": { "type": "deny" } } ] }""")
+        assertIs<ResultOf2.Failure<List<String>>>(deny, "The block target is gone too")
+    }
+
+    @Test
+    fun theTargetOfADomainIsChecked(): Unit {
+        val backends = listOf(bayern.kickner.kovexy.config.BackendConfig("app", "127.0.0.1:3000"))
+        fun problems(domain: DomainConfig) = validateConfig(KovexyConfig(backends = backends, domains = listOf(domain)))
+        assertEquals(emptyList(), problems(DomainConfig("a.test")), "No target yet is fine")
+        assertEquals(emptyList(), problems(DomainConfig("a.test", target = Target.Backend("app"))))
+        assertTrue(problems(DomainConfig("a.test", target = Target.Backend("gone"))).any { "domains[0].target.backend \"gone\" does not exist" in it })
+        assertTrue(problems(DomainConfig("a.test", target = Target.Static(" "))).any { "target.root must not be blank" in it })
+        val redirect = problems(DomainConfig("a.test", target = Target.Redirect("ftp://x", status = 302)))
+        assertTrue(redirect.any { "target.url" in it } && redirect.any { "301 or 307" in it }, redirect.toString())
+        assertTrue(problems(DomainConfig("a.test", dyndns = true, target = Target.Backend("app"))).any { "remove the target" in it })
+        val headers = problems(DomainConfig("a.test", target = Target.Backend("app"), requestHeaders = listOf(HeaderRule(HeaderAction.SET, "Bad Name", "x")),
+            responseHeaders = listOf(HeaderRule(HeaderAction.SET, "X-Ok", "a\nb"))))
+        assertTrue(headers.any { "requestHeaders[0].name" in it } && headers.any { "responseHeaders[0].value" in it }, headers.toString())
     }
 
     @Test
@@ -107,9 +105,8 @@ class ConfigTest {
             { "admin": { "port": 443, "loginMode": "oidc", "session": { "idleTimeout": "30s" } },
               "listeners": [ { "name": "http", "port": 8080, "tls": false } ],
               "trustedProxies": ["nope"],
-              "domains": [ { "name": "*.a.test", "access": "x", "routes": [
-                { "path": "api/", "target": { "type": "backend", "backend": "missing" } },
-                { "path": "/x/", "target": { "type": "redirect", "url": "ftp://x", "status": 302 } } ] },
+              "domains": [ { "name": "*.a.test", "access": "x", "target": { "type": "backend", "backend": "missing" } },
+                { "name": "b.test", "target": { "type": "redirect", "url": "ftp://x", "status": 302 } },
                 { "name": "a.test" }, { "name": "a.test" } ] }
             """
         )
@@ -117,8 +114,7 @@ class ConfigTest {
         val all = broken.value.joinToString("\n")
         listOf(
             "admin.port must not be a proxy port", "needs admin.oidc", "needs admin.publicUrl", "idleTimeout", "listeners cannot be changed", "trustedProxies[0]",
-            "without wildcard", "is no access profile", "must start with /", "does not exist", "must not end with a slash",
-            "absolute https URL", "301 or 307", "belongs to more than one domain",
+            "without wildcard", "is no access profile", "does not exist", "absolute https URL", "301 or 307", "belongs to more than one domain",
         ).forEach { assertTrue(all.contains(it), "Missing \"$it\" in:\n$all") }
     }
 
@@ -158,8 +154,6 @@ class ConfigTest {
 }
 
 class RoutingTest {
-    private fun loc(path: String, match: MatchType = MatchType.PREFIX) = RouteConfig(path, match, target = Target.Deny())
-
     @Test
     fun normalizesPaths() {
         assertEquals("/admin", normalizePath("/a/../admin"))
@@ -175,42 +169,6 @@ class RoutingTest {
         assertTrue(isValidPath("/a%20b"))
         assertEquals("fe80::1", plainAddress("fe80::1%eth0"))
         assertEquals("::1", plainAddress("[::1]"))
-    }
-
-    @Test
-    fun mostSpecificRouteWinsAtPathBoundaries() {
-        val domain = CompiledDomain(DomainConfig("a.test", routes = listOf(loc("/"), loc("/api"), loc("/api", MatchType.EXACT), loc("/api/v2"))))
-        assertEquals("/", domain.routeFor("/apix")?.path)
-        assertEquals(MatchType.EXACT, domain.routeFor("/api")?.match)
-        assertEquals(MatchType.PREFIX, domain.routeFor("/api/users")?.match)
-        assertEquals("/api/v2", domain.routeFor("/api/v2/x")?.path)
-        assertEquals("/api", domain.routeFor("/api/v22")?.path)
-        assertNull(CompiledDomain(DomainConfig("a.test", routes = listOf(loc("/x")))).routeFor("/y"))
-    }
-
-    @Test
-    fun stripsPrefixes() {
-        assertEquals("/users", stripPrefix(loc("/api"), "/api/users", "/api/users"))
-        assertEquals("/", stripPrefix(loc("/api"), "/api", "/api"))
-        assertEquals("/%2561dmin", stripPrefix(loc("/api"), "/%61pi/%2561dmin", normalizePath("/%61pi/%2561dmin")), "Never decoded twice")
-        assertEquals("/a%3Fb", stripPrefix(loc("/api"), "/%61pi/a%3Fb", normalizePath("/%61pi/a%3Fb")), "An encoded ? stays encoded")
-        assertEquals("/a%20b", stripPrefix(loc("/api"), "/api/a%20b", "/api/a b"))
-        assertEquals("/x", stripPrefix(loc("/"), "/x", "/x"))
-    }
-
-    /** Dot segments in the raw path must not reach the backend after the prefix is cut, above its root. */
-    @Test
-    fun strippingNeverLeavesDotSegmentsForTheBackend() {
-        fun strip(prefix: String, raw: String) = stripPrefix(loc(prefix), raw, normalizePath(raw))
-        assertEquals("/x", strip("/strip", "/strip/../strip/x"))
-        assertEquals("/x", strip("/strip", "/strip/a/../../strip/x"))
-        assertEquals("/x", strip("/strip", "/strip/./x"))
-        assertEquals("/etc/passwd", strip("/a/b", "/a/b/../../a/b/etc/passwd"))
-        assertEquals("/z", strip("/strip", "/strip/x;y/../../strip/z"), "A segment with ;parameters counts by its name")
-        assertEquals("/x", strip("/strip", "/strip/%2e%2e/strip/x"), "Encoded dots count too")
-        assertEquals("/x", strip("/strip", "/strip/%2E/x"))
-        assertEquals("/a..b/c.d", strip("/strip", "/strip/a..b/c.d"), "Dots inside a name are no dot segment, the raw path stays")
-        assertEquals("/a%20b/x", strip("/strip", "/strip/./a%20b/x"), "The normalized path is encoded again")
     }
 
     @Test

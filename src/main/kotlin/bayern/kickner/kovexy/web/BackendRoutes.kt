@@ -158,10 +158,8 @@ private fun KovexyConfig.renameBackend(old: String, new: String): KovexyConfig {
     if (old == new) return this
     return copy(
         domains = domains.map { domain ->
-            domain.copy(routes = domain.routes.map { route ->
-                val target = route.target
-                if (target is Target.Backend && target.backend == old) route.copy(target = Target.Backend(new)) else route
-            })
+            val target = domain.target
+            if (target is Target.Backend && target.backend == old) domain.copy(target = Target.Backend(new)) else domain
         },
         fallback = (fallback as? Fallback.Backend)?.takeIf { it.backend == old }?.let { Fallback.Backend(new) } ?: fallback,
     )
@@ -217,7 +215,7 @@ private suspend fun ApplicationCall.backendForm(
         card {
             form(action = action, method = FormMethod.post, classes = "form") {
                 versionField(version)
-                textField("Name", "name", backend.name, help = "backend.name", hint = t("Routes refer to the backend by this name. Renaming updates them."))
+                textField("Name", "name", backend.name, help = "backend.name", hint = t("Domains and the fallback refer to the backend by this name. Renaming updates them."))
                 probe?.let { (target, result) -> probeResult(target, result) }
                 textField("Address", "address", backend.address, placeholder = "127.0.0.1:8080", help = "backend.address", hint = t("host:port, IPv6 as [address]:port."))
                 checkField("HTTPS", "tls", backend.tls, "Kovexy speaks TLS to the backend", help = "backend.tls")

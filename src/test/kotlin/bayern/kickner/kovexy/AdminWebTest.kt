@@ -150,10 +150,34 @@ class AdminWebTest {
         assertEquals(400, invalid.status)
         assertTrue(invalid.text.contains("without wildcard"))
 
-        val domain = post("/domains/new", form("version" to harness.store.current.version, "name" to " A.test ", "enabled" to "on", "rootBackend" to "app"), cookie)
+        val domain = post("/domains/new", form("version" to harness.store.current.version, "name" to " A.test ", "enabled" to "on", "targetType" to "backend", "backend" to "app"), cookie)
         assertEquals(302, domain.status)
         assertEquals("a.test", harness.kovexy.config.domains.single().name, "Trimmed and lower case")
         assertEquals(502, harness.https("a.test").status, "The new domain works at once (its backend is down)")
+
+        // The same form changes the target and the header rules, the fields of other target kinds are ignored
+        val withHeaders = post("/domains/0", form(
+            "version" to harness.store.current.version, "name" to "a.test", "enabled" to "on", "targetType" to "backend", "backend" to "app",
+            "responseHeaders" to "set X-Frame-Options: DENY", "action" to "security-headers",
+        ), cookie)
+        assertEquals(200, withHeaders.status, "The template only fills the form")
+        assertTrue("Strict-Transport-Security" in withHeaders.text && "X-Frame-Options: DENY" in withHeaders.text)
+        assertTrue(harness.kovexy.config.domains.single().responseHeaders.isEmpty(), "Nothing saved yet")
+        val redirect = post("/domains/0", form(
+            "version" to harness.store.current.version, "name" to "a.test", "enabled" to "on", "targetType" to "redirect", "url" to "https://b.test",
+            "redirectStatus" to "301", "backend" to "app", "root" to "/tmp", "responseHeaders" to "set X-Frame-Options: DENY", "action" to "save",
+        ), cookie)
+        assertEquals(302, redirect.status, redirect.text)
+        val saved = harness.kovexy.config.domains.single()
+        assertEquals(bayern.kickner.kovexy.config.Target.Redirect("https://b.test", 301, keepPath = false), saved.target, "An unticked box is off")
+        assertEquals("X-Frame-Options", saved.responseHeaders.single().name)
+        val broken = post("/domains/0", form("version" to harness.store.current.version, "name" to "a.test", "targetType" to "none", "requestHeaders" to "bogus"), cookie)
+        assertEquals(400, broken.status)
+        assertTrue("must start with set, add or remove" in broken.text && "bogus" in broken.text, "The typed text stays")
+        val none = post("/domains/0", form("version" to harness.store.current.version, "name" to "a.test", "enabled" to "on", "targetType" to "none"), cookie)
+        assertEquals(302, none.status)
+        assertEquals(null, harness.kovexy.config.domains.single().target)
+        assertEquals(404, harness.https("a.test").status, "Nothing yet answers 404")
         assertTrue(harness.store.backupDir.listFiles()!!.isNotEmpty(), "Every save keeps a copy of the previous file")
     }
 

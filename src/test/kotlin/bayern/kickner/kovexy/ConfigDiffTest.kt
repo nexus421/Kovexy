@@ -5,8 +5,6 @@ import bayern.kickner.kovexy.config.DomainConfig
 import bayern.kickner.kovexy.config.HeaderAction
 import bayern.kickner.kovexy.config.HeaderRule
 import bayern.kickner.kovexy.config.KovexyConfig
-import bayern.kickner.kovexy.config.RouteConfig
-import bayern.kickner.kovexy.config.Target
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -16,12 +14,10 @@ class ConfigDiffTest {
     /** Values of request header rules are secrets in the audit log, like webhook headers. */
     @Test
     fun requestHeaderValuesNeverReachTheAuditLog(): Unit {
-        fun config(token: String) = KovexyConfig(domains = listOf(DomainConfig("a.test", routes = listOf(
-            RouteConfig("/api", target = Target.Deny(), requestHeaders = listOf(HeaderRule(HeaderAction.SET, "Authorization", "Bearer $token"))),
-        ))))
+        fun config(token: String) = KovexyConfig(domains = listOf(DomainConfig("a.test", requestHeaders = listOf(HeaderRule(HeaderAction.SET, "Authorization", "Bearer $token")))))
         val diff = configDiff(config("old-token"), config("new-token"))
         assertFalse("old-token" in diff || "new-token" in diff, diff)
-        assertTrue("* changed: request header Authorization of route /api on a.test" in diff, diff)
+        assertTrue("* changed: request header Authorization on a.test" in diff, diff)
     }
 
     @Test

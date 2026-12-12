@@ -27,9 +27,9 @@ class WebSocketOriginTest {
                     { "name": "open", "rateLimit": { "requestsPerSecond": 100 } } ],
                   "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
                   "domains": [
-                    { "name": "a.test", "access": "home", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
-                    { "name": "b.test", "access": "login", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] },
-                    { "name": "c.test", "access": "open", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] } ] }""",
+                    { "name": "a.test", "access": "home", "target": { "type": "backend", "backend": "app" } },
+                    { "name": "b.test", "access": "login", "target": { "type": "backend", "backend": "app" } },
+                    { "name": "c.test", "access": "open", "target": { "type": "backend", "backend": "app" } } ] }""",
             ).use { h ->
                 listOf("a.test", "b.test", "c.test").forEach { host -> repeat(100) { if (h.kovexy.keyManager.certificateOf(host) == null) delay(50) } }
                 // The backend answers this handshake with 200, so 200 means it was forwarded and 403 that Kovexy refused it

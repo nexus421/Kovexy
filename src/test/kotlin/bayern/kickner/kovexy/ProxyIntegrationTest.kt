@@ -24,17 +24,13 @@ class ProxyIntegrationTest {
           "domains": [
             {
               "name": "a.test",
-              "routes": [
-                { "path": "/", "target": { "type": "backend", "backend": "app" } },
-                { "path": "/api", "stripPrefix": true, "target": { "type": "backend", "backend": "app" },
-                  "requestHeaders": [ { "action": "set", "name": "X-Extra", "value": "1" } ],
-                  "responseHeaders": [ { "action": "set", "name": "X-Frame-Options", "value": "DENY" } ] },
-                { "path": "/admin", "target": { "type": "deny", "status": 403 } },
-                { "path": "/old", "target": { "type": "redirect", "url": "https://new.test/base", "status": 301 } },
-                { "path": "/exact", "match": "exact", "target": { "type": "deny", "status": 410 } }
-              ]
+              "target": { "type": "backend", "backend": "app" },
+              "requestHeaders": [ { "action": "set", "name": "X-Extra", "value": "1" } ],
+              "responseHeaders": [ { "action": "set", "name": "X-Frame-Options", "value": "DENY" } ]
             },
-            { "name": "www.a.test", "routes": [ { "path": "/", "target": { "type": "backend", "backend": "app" } } ] }
+            { "name": "www.a.test", "target": { "type": "backend", "backend": "app" } },
+            { "name": "old.test", "target": { "type": "redirect", "url": "https://new.test/base", "status": 301 } },
+            { "name": "empty.test" }
           ],
           "fallback": { "type": "notFound" }
         }
@@ -44,7 +40,7 @@ class ProxyIntegrationTest {
     fun setUp() {
         backend = TestBackend()
         harness = Harness(config(backend.port))
-        runBlocking { waitForCert("a.test") }
+        runBlocking { listOf("a.test", "old.test", "empty.test").forEach { waitForCert(it) } }
     }
 
     @AfterTest
@@ -107,42 +103,24 @@ class ProxyIntegrationTest {
     }
 
     @Test
-    fun stripsPrefixAndAppliesHeaderRules(): Unit = run {
+    fun appliesHeaderRulesAndKeepsThePath(): Unit = run {
         val response = https("a.test", "/api/users?id=3")
         val seen = echo(response)
-        assertEquals(listOf("/users?id=3"), seen["uri"])
+        assertEquals(listOf("/api/users?id=3"), seen["uri"], "The path reaches the backend unchanged")
         assertEquals(listOf("1"), seen["x-extra"])
         assertEquals("DENY", response.header("X-Frame-Options"))
-        // Path boundary: /apix is not below /api and goes to the root route unchanged
-        assertEquals(listOf("/apix"), echo(https("a.test", "/apix"))["uri"])
-    }
-
-    /**
-     * The backend never gets a path above its root: a `.` segment is normalized before the prefix is cut, a `..`
-     * segment gets 400.
-     */
-    @Test
-    fun aStrippedPathWithDotSegmentsStaysBelowTheBackendRoot(): Unit = run {
-        assertEquals(400, https("a.test", "/api/../api/users").status)
-        assertEquals(400, https("a.test", "/api/x/../../api/users").status)
-        assertEquals(listOf("/users"), echo(https("a.test", "/api/./users"))["uri"])
     }
 
     @Test
-    fun denyRedirectExactAndNormalizedPaths(): Unit = run {
-        assertEquals(403, https("a.test", "/admin").status)
-        assertEquals(403, https("a.test", "/admin/x").status)
-        assertEquals(403, https("a.test", "/%61dmin").status, "Encoded paths hit the same rule")
+    fun redirectAndOddPaths(): Unit = run {
+        assertEquals(listOf("/%61dmin"), echo(https("a.test", "/%61dmin"))["uri"], "The raw path is forwarded as sent")
         // Jetty refuses empty path segments as ambiguous (URI compliance), so they never reach a rule
         assertEquals(400, https("a.test", "//admin").status)
-        assertEquals(403, https("a.test", "/./admin").status, "A . segment hits the same rule")
         assertEquals(400, https("a.test", "/x/../admin").status, "A .. segment is refused")
-        assertEquals(200, https("a.test", "/administrator").status, "A prefix only matches at path boundaries")
-        assertEquals(410, https("a.test", "/exact").status)
-        assertEquals(200, https("a.test", "/exact/more").status)
-        val redirect = https("a.test", "/old/page?x=1")
+        val redirect = https("old.test", "/page?x=1")
         assertEquals(301, redirect.status)
         assertEquals("https://new.test/base/page?x=1", redirect.header("Location"))
+        assertEquals(404, https("empty.test", "/x").status, "A domain without target")
     }
 
     @Test
@@ -194,36 +172,38 @@ class ProxyIntegrationTest {
     @Test
     fun accessLogAndStatistics(): Unit = runBlocking {
         https("a.test", "/x?token=secret")
-        https("a.test", "/admin")
+        https("empty.test", "/admin")
         var entries = emptyList<bayern.kickner.kovexy.stats.AccessRecord>()
         repeat(50) {
-            entries = harness.kovexy.accessLog.latest(domain = "a.test")
+            entries = harness.kovexy.accessLog.latest()
             if (entries.size >= 2) return@repeat
             delay(100)
         }
-        assertTrue(entries.any { it.path == "/x" && it.status == 200 }, "Query must not be stored: $entries")
-        assertTrue(entries.any { it.path == "/admin" && it.status == 403 && it.reason == "denied" })
-        val stats = harness.kovexy.storage.statistics(hourly = true, from = 0, domains = listOf("a.test"))
+        assertTrue(entries.any { it.domain == "a.test" && it.path == "/x" && it.status == 200 }, "Query must not be stored: $entries")
+        assertTrue(entries.any { it.domain == "empty.test" && it.path == "/admin" && it.status == 404 && it.reason == "no target" }, entries.toString())
+        val stats = harness.kovexy.storage.statistics(hourly = true, from = 0, domains = listOf("a.test", "empty.test"))
         assertTrue(stats.sumOf { it.requests } >= 2)
     }
 
-    /** Forwarded counts only what reached a backend: no deny, no redirect route, no redirect to HTTPS. */
+    /** Forwarded counts only what reached a backend: no redirect domain, no domain without target, no redirect to HTTPS. */
     @Test
     fun forwardedCountsOnlyRequestsThatReachedABackend(): Unit = runBlocking {
         assertEquals(200, https("a.test", "/").status)
         assertEquals(200, https("a.test", "/api/x").status)
-        assertEquals(403, https("a.test", "/admin").status)
-        assertEquals(301, https("a.test", "/old").status)
         assertEquals(308, http("a.test", "/").status)
+        assertEquals(301, https("old.test", "/").status)
+        assertEquals(404, https("empty.test", "/").status)
         // The record is queued after the answer went out, wait until all five are written
-        var traffic: DomainTraffic? = null
+        var traffic = emptyMap<String, DomainTraffic>()
         repeat(50) {
             harness.kovexy.accessLog.flush()
-            traffic = harness.kovexy.storage.trafficSince(0)["a.test"]
-            if (traffic?.requests == 5L) return@repeat
+            traffic = harness.kovexy.storage.trafficSince(0)
+            if (traffic.values.sumOf { it.requests } == 5L) return@repeat
             delay(100)
         }
-        assertEquals(DomainTraffic(requests = 5, forwarded = 2), traffic)
+        assertEquals(DomainTraffic(requests = 3, forwarded = 2), traffic["a.test"])
+        assertEquals(DomainTraffic(requests = 1, forwarded = 0), traffic["old.test"])
+        assertEquals(DomainTraffic(requests = 1, forwarded = 0), traffic["empty.test"])
         val daily = harness.kovexy.storage.statistics(hourly = false, from = 0, domains = listOf("a.test")).single()
         assertEquals(2, daily.forwarded, "the daily statistics count it too")
     }

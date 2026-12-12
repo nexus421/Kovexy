@@ -46,27 +46,25 @@ class BlackBoxTest {
             {
               "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(adminPassword)}" },
               "accessProfiles": [
-                { "name": "auth", "basicAuth": { "users": [ { "name": "kovexy", "hash": "${hashBcrypt("kovexy-test-pw")}" } ] } },
-                { "name": "blocked", "denyIps": ["0.0.0.0/0", "::/0"] }
+                { "name": "auth", "basicAuth": { "users": [ { "name": "kovexy", "hash": "${hashBcrypt("kovexy-test-pw")}" } ],
+                  "exceptions": [ { "pathPrefix": "/public" } ] } }
               ],
               "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
-              "domains": [ { "name": "a.test", "routes": [
-                { "path": "/", "target": { "type": "backend", "backend": "app" } },
-                { "path": "/admin", "access": "auth", "target": { "type": "backend", "backend": "app" } },
-                { "path": "/internal", "access": "blocked", "target": { "type": "backend", "backend": "app" } },
-                { "path": "/secret", "target": { "type": "deny", "status": 403 } },
-                { "path": "/go", "target": { "type": "redirect", "url": "https://target.test", "keepPath": true } },
-                { "path": "/files", "target": { "type": "static", "root": "${root.absolutePath}", "directoryListing": true } }
-              ] } ]
+              "domains": [
+                { "name": "a.test", "target": { "type": "backend", "backend": "app" } },
+                { "name": "auth.test", "access": "auth", "target": { "type": "backend", "backend": "app" } },
+                { "name": "go.test", "target": { "type": "redirect", "url": "https://target.test", "keepPath": true } },
+                { "name": "files.test", "target": { "type": "static", "root": "${root.absolutePath}", "directoryListing": true } }
+              ]
             }
             """.trimIndent(),
         )
         runBlocking {
             repeat(100) {
-                if (harness.kovexy.keyManager.certificateOf("a.test") != null) return@runBlocking
+                if (DOMAINS.all { harness.kovexy.keyManager.certificateOf(it) != null }) return@runBlocking
                 delay(50)
             }
-            error("No certificate for a.test")
+            error("No certificate for every domain")
         }
     }
 
@@ -78,11 +76,11 @@ class BlackBoxTest {
         outside.deleteRecursively()
     }
 
-    /** Sends [raw] over TLS as it is and returns the whole answer. */
-    private fun raw(raw: String): String {
-        val socket = trustAllContext.socketFactory.createSocket(Socket("127.0.0.1", harness.ports.https), "a.test", harness.ports.https, true) as SSLSocket
+    /** Sends [raw] over TLS to [host] as it is and returns the whole answer. */
+    private fun raw(raw: String, host: String = "a.test"): String {
+        val socket = trustAllContext.socketFactory.createSocket(Socket("127.0.0.1", harness.ports.https), host, harness.ports.https, true) as SSLSocket
         return socket.use {
-            it.sslParameters = it.sslParameters.apply { serverNames = listOf(SNIHostName("a.test")) }
+            it.sslParameters = it.sslParameters.apply { serverNames = listOf(SNIHostName(host)) }
             it.soTimeout = 5000
             it.outputStream.write(raw.toByteArray(Charsets.ISO_8859_1))
             it.outputStream.flush()
@@ -106,36 +104,42 @@ class BlackBoxTest {
         )
     }
 
-    private fun checkRule(path: String, ruleStatus: Int) {
+    private fun checkRule(host: String, path: String, ruleStatus: Int) {
         variants(path).forEach { variant ->
-            val answer = raw("GET $variant HTTP/1.1\r\nHost: a.test\r\nConnection: close\r\n\r\n")
+            val answer = raw("GET $variant HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n", host)
             assertTrue(status(answer) == ruleStatus || status(answer) == 400, "$variant: ${answer.take(120)}")
             assertTrue("uri=" !in answer, "$variant reached the backend")
         }
         // The absolute form of the request target and targets that are no path
-        assertEquals(ruleStatus, status(raw("GET https://a.test$path HTTP/1.1\r\nHost: a.test\r\nConnection: close\r\n\r\n")), "absolute form")
+        assertEquals(ruleStatus, status(raw("GET https://$host$path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n", host)), "absolute form")
         listOf(path.removePrefix("/"), "*").forEach { target ->
-            assertEquals(400, status(raw("GET $target HTTP/1.1\r\nHost: a.test\r\nConnection: close\r\n\r\n")), target)
+            assertEquals(400, status(raw("GET $target HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n", host)), target)
         }
     }
 
     @Test
-    fun basicAuthHoldsForEverySpelling(): Unit = checkRule("/admin", 401)
+    fun basicAuthHoldsForEverySpelling(): Unit = checkRule("auth.test", "/admin", 401)
 
     @Test
-    fun anIpBlockHoldsForEverySpelling(): Unit = checkRule("/internal", 403)
-
-    @Test
-    fun aDenyRouteHoldsForEverySpelling(): Unit = checkRule("/secret", 403)
+    fun aBasicAuthExceptionCannotBeWidened(): Unit {
+        assertEquals(200, harness.https("auth.test", "/public/x").status, "The exception itself")
+        // Spellings that leave /public must not keep its exception
+        listOf("/public/../admin", "/public/%2e%2e/admin", "/public/..%2fadmin", "/public/..%3badmin", "/public/..;/admin", "/publicx", "/public%2fx").forEach { path ->
+            val answer = raw("GET $path HTTP/1.1\r\nHost: auth.test\r\nConnection: close\r\n\r\n", "auth.test")
+            assertTrue(status(answer) == 401 || status(answer) == 400, "$path: ${answer.take(120)}")
+            assertTrue("uri=" !in answer, "$path reached the backend")
+        }
+    }
 
     @Test
     fun basicAuthCredentialsNeverReachABackend(): Unit {
         val login = "Basic " + Base64.getEncoder().encodeToString("kovexy:kovexy-test-pw".toByteArray())
-        val inside = harness.https("a.test", "/admin/x", headers = listOf("Authorization" to login))
+        val inside = harness.https("auth.test", "/admin/x", headers = listOf("Authorization" to login))
         assertEquals(200, inside.status)
         assertTrue("authorization=" !in inside.text, "Kovexy's login is removed before the backend")
-        val elsewhere = harness.https("a.test", "/x", headers = listOf("Authorization" to login))
-        assertTrue("authorization=" !in elsewhere.text, "Also on another route of the domain")
+        val excepted = harness.https("auth.test", "/public/x", headers = listOf("Authorization" to login))
+        assertEquals(200, excepted.status)
+        assertTrue("authorization=" !in excepted.text, "Also on a path that needs no login")
     }
 
     @Test
@@ -184,8 +188,8 @@ class BlackBoxTest {
 
     @Test
     fun aRedirectNeverLeadsToAnotherHost(): Unit {
-        listOf("/go/x", "/go//evil.com", "/go/%2F%2Fevil.com", "/go/%5C%5Cevil.com", "/go/%0d%0aSet-Cookie:%20x=1", "/go/..%2f..%2fevil.com").forEach { path ->
-            val answer = raw("GET $path HTTP/1.1\r\nHost: a.test\r\nConnection: close\r\n\r\n")
+        listOf("/x", "//evil.com", "/%2F%2Fevil.com", "/%5C%5Cevil.com", "/%0d%0aSet-Cookie:%20x=1", "/..%2f..%2fevil.com").forEach { path ->
+            val answer = raw("GET $path HTTP/1.1\r\nHost: go.test\r\nConnection: close\r\n\r\n", "go.test")
             val location = answer.lines().firstOrNull { it.startsWith("Location:", ignoreCase = true) }?.substringAfter(':')?.trim()
             assertTrue(status(answer) == 400 || location?.startsWith("https://target.test/") == true, "$path: $location")
             assertTrue(answer.lines().none { it.startsWith("Set-Cookie: x", ignoreCase = true) }, "$path: no header can be injected")
@@ -194,12 +198,12 @@ class BlackBoxTest {
 
     @Test
     fun staticFilesNeverLeaveTheirRoot(): Unit {
-        assertEquals("public", harness.https("a.test", "/files/public.txt").text)
+        assertEquals("public", harness.https("files.test", "/public.txt").text)
         listOf(
-            "/files/.env", "/files/.git/config", "/files/link-out", "/files/%2e%2e/${outside.name}/outside.txt",
-            "/files/..%2f${outside.name}%2foutside.txt", "/files/%2e%2e%2f%2e%2e%2fetc/passwd", "/files/.%2eenv",
+            "/.env", "/.git/config", "/link-out", "/%2e%2e/${outside.name}/outside.txt",
+            "/..%2f${outside.name}%2foutside.txt", "/%2e%2e%2f%2e%2e%2fetc/passwd", "/.%2eenv",
         ).forEach { path ->
-            val answer = raw("GET $path HTTP/1.1\r\nHost: a.test\r\nConnection: close\r\n\r\n")
+            val answer = raw("GET $path HTTP/1.1\r\nHost: files.test\r\nConnection: close\r\n\r\n", "files.test")
             assertTrue(status(answer) == 404 || status(answer) == 400, "$path: ${answer.take(80)}")
             assertTrue("SECRET" !in answer, "$path leaked a file")
         }
@@ -230,5 +234,9 @@ class BlackBoxTest {
             val html = rawRequest(harness.adminPort, host, page, headers = listOf("Cookie" to session)).text
             assertTrue(payload !in html && "<img src=x" !in html, "$page shows a visitor's markup unescaped")
         }
+    }
+
+    private companion object {
+        val DOMAINS = listOf("a.test", "auth.test", "go.test", "files.test")
     }
 }

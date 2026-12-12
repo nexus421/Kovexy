@@ -121,7 +121,7 @@ Icons are Material Symbols Rounded as inline SVG (`Icon` and `icon()` in `web/Ic
 filled only in message boxes (docs/development.md "Icons").
 Green, yellow and red are kept for status. Every text the admin UI shows goes through `t("...")` (or a layout helper that does it) and needs a German entry in
 `src/main/resources/i18n/de.json`, see docs/development.md "Languages of the admin UI". Every form field gets a help text (the small question mark): add it to
-`web/Help.kt`, keyed by the field name. A field whose name another page uses too passes its own key (`help = "route.path"`).
+`web/Help.kt`, keyed by the field name. A field whose name another page uses too passes its own key (`help = "domain.name"`).
 
 Deliberate deviations from DemoAiProject and Dirl, decided in the concept: Shadow instead of the Ktor Gradle plugin,
 Klogger's SLF4J provider, kotlinx.html with htmx instead of Compose, Jetty instead of CIO as server engine, no Docker,
