@@ -21,10 +21,13 @@
     <source media="(prefers-color-scheme: light)" srcset="docs/images/statistics-light.png">
     <img src="docs/images/statistics-dark.png" width="900" alt="Statistics page of the Kovexy admin UI with requests per domain by status class, blocked requests, server errors and the median response time">
   </picture>
+  <br>
+  <a href="docs/screenshots.md">More screenshots</a>
 </p>
 
 > [!WARNING]
-> Kovexy is a proof of concept and not ready for production yet. See [Status](#status).
+> Kovexy is a proof of concept and not ready for production yet, see [Status](#status). Breaking changes to config
+> and database are announced in the release notes.
 
 ## Why Kovexy
 
@@ -40,17 +43,6 @@
 - **Kotlin and the JVM, on purpose.** Built with Kotlin and Ktor to show that readable code makes a clean and
   reliable reverse proxy. At homelab load it answers as fast as Zoraxy. Read [the story](docs/story.md) and the
   [performance numbers](docs/performance.md).
-
-## Screenshots
-
-| | |
-|---|---|
-| ![Domains with their targets](docs/images/domains.png) | ![Backends with their health state](docs/images/backends.png) |
-| **Domains.** Each name to one backend, static files or a redirect. | **Backends.** One address each, with active and passive health checks. |
-| ![Access profile with exploit filter, trap paths and rate limit](docs/images/access.png) | ![Access log with status, duration and backend](docs/images/access-log.png) |
-| **Access profiles.** Block and allow lists, exploit filter, trap paths, rate limit. | **Access log.** Every request with status, duration and the backend that answered. |
-
-Light mode, phone width and German are included.
 
 ## Features
 
@@ -76,6 +68,28 @@ Light mode, phone width and German are included.
   events. Light and dark mode, English and German.
 - Webhooks with a ready preset for [KNot](https://github.com/nexus421/KNot), backup and restore.
 - Watchdog through systemd, a broken database is put aside, the proxy starts even when the admin UI cannot.
+
+## Scope
+
+Kovexy follows KISS and should stay small, in the code and in daily use: as little configuration as possible, as
+much as needed. Every feature brings new settings, new pages and new things that can break, and in a reverse proxy
+that faces the internet every one of them is one more door to guard. So new features are not ruled out, but most
+requests will be declined, good ideas included.
+
+Kovexy will not get:
+
+- DNS-01, wildcard certificates, wildcard domains, on-demand TLS or other CAs than Let's Encrypt
+- Import of own certificates
+- TCP or UDP streams, only HTTP and WebSockets
+- Rules per path, load balancing or more than one server per backend
+- A captcha, proof of work or a login in front of apps, apps protect themselves
+- Large WAF rule sets like the OWASP CRS or a full honeypot
+- Container discovery (Incus, Docker labels)
+- A plugin system, an API, MCP or Terraform
+- High availability, clustering or Postgres
+- AI features
+
+If you need any of this, Caddy or Zoraxy are a better fit.
 
 ## Inspiration
 
@@ -114,6 +128,7 @@ hand first, see [Deployment](docs/deployment.md#without-an-ssh-tunnel).
 
 ## Documentation
 
+- [Screenshots](docs/screenshots.md): the main pages of the admin UI
 - [Usage](docs/usage.md): the admin UI and how requests are handled
 - [Configuration](docs/configuration.md): command line, `kovexy.json`, every field
 - [Deployment](docs/deployment.md): systemd, directories, reaching the admin UI with TLS
@@ -125,6 +140,13 @@ hand first, see [Deployment](docs/deployment.md#without-an-ssh-tunnel).
 
 Kovexy is written with AI. Code, tests and documentation were created with Claude by Anthropic, directed by me.
 
+## Contributing
+
+Bug reports are always welcome. Report security issues privately, see [SECURITY.md](SECURITY.md). Please open an
+issue before you send a pull request for a new feature.
+
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache License 2.0](LICENSE), Copyright 2026 Marvin Kickner. Whoever passes Kovexy on, changed or not, has to keep
+the [NOTICE](NOTICE) file with it. The name "Kovexy" is not licensed with the code. Third party patterns, data and
+icons are listed in NOTICE with their licenses.
