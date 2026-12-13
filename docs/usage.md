@@ -32,6 +32,9 @@ Good to know:
   target answers every request with 404.
 - **Access log and statistics:** your own address is marked "you". Not through an SSH tunnel, there every local process
   would match.
+- **Access log, own admin requests:** a switch, on by default, hides your own requests to the domains of the admin UI
+  (matched by your current address). Others on those domains and your requests to other domains stay. The switch is
+  not stored, every visit starts with it on. Through an SSH tunnel there is nothing to hide and no switch.
 - **Access:** a name on the AI crawler list blocks every user agent that contains it, case does not matter. The page
   lists the most frequent user agents of the last 7 days to copy from.
 - **Lists** (IPs, paths, names) are chips: Enter adds one, × removes it. Without JavaScript they are plain text fields

@@ -235,8 +235,8 @@
     area.parentNode.insertBefore(box, area.nextSibling);
   });
 
-  // Selects that submit their form on change: <select data-autosubmit>
-  document.querySelectorAll('select[data-autosubmit]').forEach(function (select) {
-    select.addEventListener('change', function () { if (select.form) select.form.requestSubmit(); });
+  // Selects and switches that submit their form on change: <select data-autosubmit>, <input data-autosubmit>
+  document.querySelectorAll('select[data-autosubmit], input[data-autosubmit]').forEach(function (field) {
+    field.addEventListener('change', function () { if (field.form) field.form.requestSubmit(); });
   });
 })();

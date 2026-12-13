@@ -462,6 +462,19 @@ fun FlowContent.checkField(label: String, name: String, checked: Boolean, hint: 
     }
 }
 
+/**
+ * A checkbox drawn as a switch that submits its form on change. Sends [value] as [name] while on, nothing while off.
+ */
+fun FlowContent.switchField(label: String, name: String, value: String, checked: Boolean, help: String? = null) = label("check switch") {
+    checkBoxInput(name = name) {
+        this.value = value
+        this.checked = checked
+        attributes["role"] = "switch"
+        attributes["data-autosubmit"] = ""
+    }
+    span { labelWithHelp(label, help ?: name) }
+}
+
 /** A labeled select. [options] are value to label. */
 fun FlowContent.selectField(label: String, name: String, selected: String, options: List<Pair<String, String>>, hint: String? = null, autosubmit: Boolean = false, help: String? = null) =
     label("field") {
