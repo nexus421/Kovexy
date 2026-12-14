@@ -124,7 +124,7 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 - Exceptions of Basic Auth match exactly, also in case. A different spelling then needs the login, the stricter
   side.
 - Invalid encoding, NUL or a target that is no path (`OPTIONS *`) gets 400. Jetty refuses ambiguous paths such as
-  `//admin` with 400.
+  `//admin` with 400, a raw backslash and empty segments too. Tests pin it, Kovexy's own check lets them pass.
 - A `..` segment gets 400 in every spelling (`..`, `%2e%2e`, `..;x`). Kovexy forwards the raw path, and a backend
   that routes before resolving `..` would see another path than the rules. Browsers resolve `..` themselves. Dots
   inside a name and single `.` segments stay allowed.

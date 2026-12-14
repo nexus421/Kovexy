@@ -36,6 +36,7 @@ class BlackBoxTest {
         root = Files.createTempDirectory("static").toFile()
         outside = Files.createTempDirectory("outside").toFile()
         File(root, "public.txt").writeText("public")
+        File(root, "sub").mkdirs()
         File(root, ".env").writeText("SECRET=env")
         File(root, ".git").mkdirs()
         File(root, ".git/config").writeText("SECRET=git")
@@ -124,11 +125,18 @@ class BlackBoxTest {
     fun aBasicAuthExceptionCannotBeWidened(): Unit {
         assertEquals(200, harness.https("auth.test", "/public/x").status, "The exception itself")
         // Spellings that leave /public must not keep its exception
-        listOf("/public/../admin", "/public/%2e%2e/admin", "/public/..%2fadmin", "/public/..%3badmin", "/public/..;/admin", "/publicx", "/public%2fx").forEach { path ->
+        listOf("/public/../admin", "/public/%2e%2e/admin", "/public/..%2fadmin", "/public/..%3badmin", "/public/..;/admin", "/publicx", "/public%2fx",
+            // Jetty refuses a raw backslash and empty segments today, these pin it: a backend that reads `\` as a
+            // separator would turn them into /admin
+            "/public/..\\admin", "/public\\..\\admin", "/public/%2e%2e\\admin", "/public//../admin", "/public/.\\..\\admin",
+        ).forEach { path ->
             val answer = raw("GET $path HTTP/1.1\r\nHost: auth.test\r\nConnection: close\r\n\r\n", "auth.test")
             assertTrue(status(answer) == 401 || status(answer) == 400, "$path: ${answer.take(120)}")
             assertTrue("uri=" !in answer, "$path reached the backend")
         }
+        val absolute = raw("GET https://auth.test/public/..\\admin HTTP/1.1\r\nHost: auth.test\r\nConnection: close\r\n\r\n", "auth.test")
+        assertTrue(status(absolute) == 401 || status(absolute) == 400, "absolute form: ${absolute.take(120)}")
+        assertTrue("uri=" !in absolute, "absolute form reached the backend")
     }
 
     @Test
@@ -146,7 +154,7 @@ class BlackBoxTest {
     fun kovexysOwnPathsNeverReachABackend(): Unit {
         listOf(
             "/.kovexy/", "/.kovexy/x", "/%2Ekovexy/", "/%2ekovexy/x", "//.kovexy/", "/x/../.kovexy/", "/.kovexy%2Fx",
-            "/.kovexy;/x", "/./.kovexy/",
+            "/.kovexy;/x", "/./.kovexy/", "/.kovexy\\x", "/x/..\\.kovexy/",
         ).forEach { path ->
             val answer = raw("GET $path HTTP/1.1\r\nHost: a.test\r\nConnection: close\r\n\r\n")
             assertTrue("uri=" !in answer, "$path reached the backend")
@@ -188,11 +196,31 @@ class BlackBoxTest {
 
     @Test
     fun aRedirectNeverLeadsToAnotherHost(): Unit {
-        listOf("/x", "//evil.com", "/%2F%2Fevil.com", "/%5C%5Cevil.com", "/%0d%0aSet-Cookie:%20x=1", "/..%2f..%2fevil.com").forEach { path ->
+        listOf("/x", "//evil.com", "/%2F%2Fevil.com", "/%5C%5Cevil.com", "/%0d%0aSet-Cookie:%20x=1", "/..%2f..%2fevil.com",
+            "//;@evil.example/x", "/.;@evil.example/x", "/\\evil.example", "/@evil.example",
+        ).forEach { path ->
             val answer = raw("GET $path HTTP/1.1\r\nHost: go.test\r\nConnection: close\r\n\r\n", "go.test")
             val location = answer.lines().firstOrNull { it.startsWith("Location:", ignoreCase = true) }?.substringAfter(':')?.trim()
             assertTrue(status(answer) == 400 || location?.startsWith("https://target.test/") == true, "$path: $location")
             assertTrue(answer.lines().none { it.startsWith("Set-Cookie: x", ignoreCase = true) }, "$path: no header can be injected")
+        }
+    }
+
+    /**
+     * The redirect of a directory to its path with `/` is built from the raw path. Jetty refuses a raw backslash and
+     * empty segments today, these pin it: `//;@evil.example/` in `Location` is the host evil.example for a browser.
+     */
+    @Test
+    fun aDirectoryRedirectNeverLeadsToAnotherHost(): Unit {
+        fun location(answer: String) = answer.lines().firstOrNull { it.startsWith("Location:", ignoreCase = true) }?.substringAfter(':')?.trim()
+        val sub = raw("GET /sub HTTP/1.1\r\nHost: files.test\r\nConnection: close\r\n\r\n", "files.test")
+        assertEquals(308, status(sub), sub.take(120))
+        assertEquals("/sub/", location(sub))
+        listOf("//;@evil.example", "/;@evil.example/sub", "/.;@evil.example/sub", "//sub", "/sub//", "/\\evil.example/sub").forEach { path ->
+            val answer = raw("GET $path HTTP/1.1\r\nHost: files.test\r\nConnection: close\r\n\r\n", "files.test")
+            val target = location(answer)
+            val local = target == null || (target.startsWith("/") && target.startsWith("//").not() && target.startsWith("/\\").not())
+            assertTrue(status(answer) == 400 || local, "$path: ${status(answer)} $target")
         }
     }
 
