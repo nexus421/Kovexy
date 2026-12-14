@@ -319,6 +319,10 @@ private val HELP: Map<String, HelpText> = mapOf(
         "Shows only answers of this status class.",
         "Blocked shows the requests Kovexy refused, with the reason. HTTPS redirects shows the plain HTTP requests on port 80 that were sent on to HTTPS.",
     ),
+    "accessLog.own" to HelpText(
+        "Hides your own requests to the domains of this admin UI, the noise of using it. Your requests to other domains and the requests of everybody else stay.",
+        "Matched by your current address, so other devices behind the same address are hidden too. Only the view changes, nothing is deleted. The switch is on again every time the page is opened.",
+    ),
     "accessLog.q" to HelpText(
         "Shows only entries whose path, client IP or requested name contain this text.",
         "The query string is never stored, so it cannot be searched.",
