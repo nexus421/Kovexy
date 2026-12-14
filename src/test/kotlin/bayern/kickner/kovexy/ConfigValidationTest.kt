@@ -22,7 +22,10 @@ class ConfigValidationTest {
     /** A header rule cannot remove or replace the visitor address Kovexy hands to its admin UI. */
     @Test
     fun aHeaderRuleCannotTouchTheAdminRelay(): Unit {
-        val config = KovexyConfig(domains = listOf(DomainConfig("a.test", requestHeaders = listOf(HeaderRule(HeaderAction.REMOVE, "x-kovexy-client")))))
-        assertTrue(validateConfig(config).any { "X-Kovexy-Client" in it }, validateConfig(config).toString())
+        // Header rules match folded names (letters and digits only), so other separators name the same header
+        listOf("x-kovexy-client", "X_Kovexy_Client", "x.kovexy.client").forEach { name ->
+            val config = KovexyConfig(domains = listOf(DomainConfig("a.test", requestHeaders = listOf(HeaderRule(HeaderAction.REMOVE, name)))))
+            assertTrue(validateConfig(config).any { "X-Kovexy-Client" in it }, "$name: ${validateConfig(config)}")
+        }
     }
 }

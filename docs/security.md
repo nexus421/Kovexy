@@ -102,7 +102,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   `-Groups`, `Remote-User`, `-Email`, `-Groups`, `-Name`, `X-Remote-User`, `X-WEBAUTH-USER`, `X-Auth-Request-User`,
   `-Email`, `-Groups`, `-Preferred-Username`. Kovexy has no login in front of apps, so an app that trusts them is not
   fooled by a visitor.
-- A header rule of a domain cannot touch `X-Kovexy-Client`, the visitor address Kovexy hands to its admin UI.
+- A header rule of a domain cannot touch `X-Kovexy-Client`, the visitor address Kovexy hands to its admin UI. This holds
+  for every spelling a rule matches, `X_Kovexy_Client` included.
 - The admin cookies (`__Host-kovexy-session`, `-login`, `-pending`) reach only Kovexy's open admin listener. A process
   that holds the admin port while Kovexy does not, or the old port after the admin UI moved, does not get them. One
   exception is decided: a kept connection to the process that held the admin port before Kovexy took it over.

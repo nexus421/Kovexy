@@ -2,6 +2,7 @@ package bayern.kickner.kovexy.config
 
 import bayern.kickner.kovexy.proxy.ADMIN_RELAY_HEADER
 import bayern.kickner.kovexy.proxy.REFUSED_METHODS
+import bayern.kickner.kovexy.proxy.foldName
 import bayern.kickner.kovexy.i18n.LANGUAGES
 import bayern.kickner.kovexy.auth.MAX_HASH_MEMORY_MIB
 import bayern.kickner.kovexy.auth.isValidBcryptHash
@@ -178,8 +179,8 @@ private fun MutableList<String>.validateDomain(owner: String, domain: DomainConf
     }
     domain.requestHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.requestHeaders[$k]", rule) }
     // Kovexy hands the visitor's address to its admin UI in this header, a rule would make every visitor one address
-    // for the login lockout
-    if (domain.requestHeaders.any { it.name.equals(ADMIN_RELAY_HEADER, ignoreCase = true) }) add("$owner.requestHeaders must not touch $ADMIN_RELAY_HEADER, Kovexy sets it itself")
+    // for the login lockout. Header rules match folded names, so `X_Kovexy_Client` is the same header
+    if (domain.requestHeaders.any { foldName(it.name) == foldName(ADMIN_RELAY_HEADER) }) add("$owner.requestHeaders must not touch $ADMIN_RELAY_HEADER, Kovexy sets it itself")
     domain.responseHeaders.forEachIndexed { k, rule -> validateHeaderRule("$owner.responseHeaders[$k]", rule) }
 }
 
