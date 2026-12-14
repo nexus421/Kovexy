@@ -287,6 +287,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   - unknown users are checked against a fake hash, the answer time tells nothing,
   - a successful check is remembered for 10 minutes under a hash of user, password and stored hash, never the password,
   - 5 failures from one address lock it out of that profile for 15 minutes,
+  - a WebSocket from another origin is refused before its credentials are checked, so a foreign page cannot spend
+    the 5 attempts with credentials in a `wss://user:password@` URL,
   - at most 4 hash checks at a time, a request waiting longer than 2 seconds gets 503 and does not count,
   - the credentials are removed before the request goes to the backend, also on excepted paths.
 - **Rate limits** count per profile and address in one second windows. Old windows are cleared at most once per
@@ -297,6 +299,12 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   get past it and behind a login it protects nothing the login does not, so it was not worth its code (KISS). It also
   sent visitor data to Google. Real protection is the login (Basic Auth, OIDC) with allow lists. A public app that
   needs bot protection brings its own or gets a tool like Anubis as its backend.
+
+**Known limits**
+
+- A foreign page can still open `https://user:password@domain/` as a top level navigation, which counts one failed
+  Basic Auth attempt per page load. Five such loads lock the visitor's address out of the profile for 15 minutes.
+  Refusing it would need a guess from `Sec-Fetch-*` headers, one attempt per page load is too slow to be worth it.
 
 ## DynDNS
 

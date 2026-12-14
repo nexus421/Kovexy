@@ -359,6 +359,18 @@ class ProxyHandler(
             return Gate.STOP
         }
         if (profile != null && address != null) {
+            val isWebSocket = call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)
+            // A foreign page must not open a WebSocket that the visitor's address or cached Basic Auth lets in
+            // (cross-site WebSocket hijacking). Browsers always send Origin with a WebSocket, other clients carry
+            // nothing of a visitor (decided on 19.11.2026). Refused before the profile checks credentials, so a foreign
+            // page that puts credentials into the URL cannot spend the address's Basic Auth attempts either
+            val origin = call.request.headers[HttpHeaders.Origin]
+            if (isWebSocket && profile.admitsByVisitor && origin != null && originHost(origin) != trace.host) {
+                trace.reason = "websocket from another origin"
+                trace.block = BlockKind.ORIGIN
+                respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
+                return Gate.STOP
+            }
             val request = AccessRequest(
                 address = address,
                 domain = domain.name,
@@ -367,26 +379,14 @@ class ProxyHandler(
                 method = call.request.httpMethod.value,
                 userAgent = call.request.headers[HttpHeaders.UserAgent].orEmpty(),
                 authorization = call.request.headers[HttpHeaders.Authorization],
-                isWebSocket = call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true),
+                isWebSocket = isWebSocket,
                 foreignInitiated = isForeignInitiated(
                     trace.host, call.request.headers["Sec-Fetch-Site"], call.request.headers[HttpHeaders.Origin], call.request.headers[HttpHeaders.Referrer],
                     https = call.request.local.scheme == "https", accept = call.request.headers[HttpHeaders.Accept],
                 ),
             )
             when (val result = access.check(profile, request)) {
-                is AccessResult.Allow -> {
-                    basicAuthUser = result.basicAuthUser
-                    // A foreign page must not open a WebSocket that the visitor's address or cached Basic Auth lets in
-                    // (cross-site WebSocket hijacking). Browsers always send Origin with a WebSocket, other
-                    // clients carry nothing of a visitor (decided on 19.11.2026)
-                    val origin = call.request.headers[HttpHeaders.Origin]
-                    if (request.isWebSocket && profile.admitsByVisitor && origin != null && originHost(origin) != trace.host) {
-                        trace.reason = "websocket from another origin"
-                        trace.block = BlockKind.ORIGIN
-                        respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
-                        return Gate.STOP
-                    }
-                }
+                is AccessResult.Allow -> basicAuthUser = result.basicAuthUser
 
                 is AccessResult.Deny -> {
                     trace.reason = result.reason

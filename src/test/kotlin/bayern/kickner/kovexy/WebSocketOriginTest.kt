@@ -45,6 +45,30 @@ class WebSocketOriginTest {
         }
     }
 
+    /**
+     * Chrome repeats a WebSocket handshake with the credentials a page put into the URL after a 401. Kovexy must refuse
+     * a foreign one before it checks them, else any page spends the visitor's Basic Auth attempts and locks them out.
+     */
+    @Test
+    fun aForeignWebSocketCannotSpendTheBasicAuthAttempts(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(
+                """{ "admin": { "port": ADMIN_PORT },
+                  "accessProfiles": [ { "name": "login", "basicAuth": { "users": [ { "name": "u", "hash": "${hashBcrypt("pw", 4)}" } ] } } ],
+                  "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
+                  "domains": [ { "name": "b.test", "access": "login", "target": { "type": "backend", "backend": "app" } } ] }""",
+            ).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("b.test") == null) delay(50) }
+                val wrong = "Authorization" to "Basic " + Base64.getEncoder().encodeToString("u:wrong".toByteArray())
+                val foreign = handshake + ("Origin" to "https://evil.example")
+                assertEquals(403, h.https("b.test", "/status/200", headers = foreign).status, "without credentials")
+                repeat(6) { assertEquals(403, h.https("b.test", "/status/200", headers = foreign + wrong).status, "attempt ${it + 1}") }
+                assertEquals(200, h.https("b.test", "/status/200", headers = listOf(basic)).status, "the visitor's own login is not locked out")
+                assertEquals(401, h.https("b.test", "/status/200", headers = handshake + ("Origin" to "https://b.test") + wrong).status, "same origin is still checked")
+            }
+        }
+    }
+
     @Test
     fun webSocketOriginHost() {
         assertEquals("a.test", bayern.kickner.kovexy.proxy.originHost("https://A.test"))
