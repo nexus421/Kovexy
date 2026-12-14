@@ -35,7 +35,6 @@ const val BASIC_AUTH_CACHE_MILLIS = 10L * 60 * 1000
  * @property method HTTP method.
  * @property userAgent The `User-Agent`.
  * @property authorization The `Authorization` header.
- * @property isWebSocket Whether the request is a WebSocket upgrade, which cannot follow a redirect.
  * @property foreignInitiated Whether a browser sent the request on behalf of another site (see [isForeignInitiated]).
  *   Such a request never bans the address, any web page could otherwise get its visitors banned.
  */
@@ -47,7 +46,6 @@ data class AccessRequest(
     val method: String,
     val userAgent: String,
     val authorization: String?,
-    val isWebSocket: Boolean = false,
     val foreignInitiated: Boolean = false,
 )
 

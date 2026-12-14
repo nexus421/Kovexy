@@ -379,7 +379,6 @@ class ProxyHandler(
                 method = call.request.httpMethod.value,
                 userAgent = call.request.headers[HttpHeaders.UserAgent].orEmpty(),
                 authorization = call.request.headers[HttpHeaders.Authorization],
-                isWebSocket = isWebSocket,
                 foreignInitiated = isForeignInitiated(
                     trace.host, call.request.headers["Sec-Fetch-Site"], call.request.headers[HttpHeaders.Origin], call.request.headers[HttpHeaders.Referrer],
                     https = call.request.local.scheme == "https", accept = call.request.headers[HttpHeaders.Accept],
