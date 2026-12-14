@@ -247,3 +247,4 @@ sudo java -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy login-mode=passwor
 - The admin UI shows a newer release in the footer. It asks GitHub at most once an hour and only while somebody uses
   the UI, nothing is downloaded.
 - To update, replace the JAR and run `sudo systemctl restart kovexy`.
+- Before 1.0 an update can change the config or the database. Read the release notes first, they name every step.
