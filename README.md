@@ -39,7 +39,7 @@
 - **You see what happens.** Statistics with percentiles and top lists, a searchable access log, security events and
   an audit log of every change.
 - **One file, no Docker.** A single JAR next to a systemd unit. SQLite is inside. If something breaks, Kovexy comes
-  back by itself. [Why no Docker](docs/deployment.md#why-there-is-no-docker-image).
+  back by itself. [Docker](docs/deployment.md#docker).
 - **Kotlin and the JVM, on purpose.** Built with Kotlin and Ktor to show that readable code makes a clean and
   reliable reverse proxy. At homelab load it answers as fast as Zoraxy. Read [the story](docs/story.md) and the
   [performance numbers](docs/performance.md).

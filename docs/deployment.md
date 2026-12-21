@@ -26,15 +26,10 @@ The unit starts `/usr/bin/java`. If `java -version` does not name Corretto, pick
 sudo update-alternatives --config java
 ```
 
-## Why there is no Docker image
+## Docker
 
-Kovexy ships as one fat JAR with a systemd unit, on purpose.
-
-- Java is a package of the system and is updated with it. An image would need a rebuild for every Java update.
-- A fat JAR already brings all its dependencies. A container adds little unless everything on the host runs in
-  Docker anyway.
-
-If you need an official image, open an issue. If there is demand, it will come.
+Kovexy ships as one fat JAR with a systemd unit, the recommended way. There is no Docker image yet. If you need one,
+open an issue.
 
 ## Install
 
