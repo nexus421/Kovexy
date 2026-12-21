@@ -14,9 +14,9 @@ Arguments are `key=value` pairs or single words.
 | Exit code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | Unexpected failure |
+| `1` | Start failed, for example a proxy port cannot be bound, or an unexpected failure |
 | `64` | Unknown argument |
-| `78` | Config rejected or a proxy port cannot be bound. systemd restarts it with a growing delay |
+| `78` | Config rejected. systemd restarts it with a growing delay |
 | `143` | Normal end after `systemctl stop` |
 
 `reset-password` and `login-mode=` usually run as root. The file keeps the owner of the old one, so the service can

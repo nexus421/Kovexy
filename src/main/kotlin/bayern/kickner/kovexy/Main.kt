@@ -21,7 +21,7 @@ const val DEFAULT_DATA_DIR = "/var/lib/kovexy"
 /** Exit code for an unknown argument (`EX_USAGE` from sysexits.h), like KNot. */
 const val EXIT_USAGE = 64
 
-/** Exit code for a rejected config or a proxy port that cannot be bound (`EX_CONFIG`). systemd restarts on it too, with a growing delay. */
+/** Exit code for a rejected config (`EX_CONFIG`). systemd restarts on it too, with a growing delay. */
 const val EXIT_CONFIG = 78
 
 private const val USAGE = "Usage: java -jar kovexy.jar [dataDir=<path>] [check | reset-password | login-mode=password]"
@@ -36,8 +36,8 @@ private const val USAGE = "Usage: java -jar kovexy.jar [dataDir=<path>] [check |
  * - `login-mode=password` switches the login to password only, e.g. when the OIDC provider is down. A running
  *   service picks it up.
  *
- * Exit codes: `0` success, `1` unexpected failure, [EXIT_USAGE] unknown argument, [EXIT_CONFIG] rejected config or
- * a proxy port that cannot be bound, `143` after `systemctl stop` (SIGTERM).
+ * Exit codes: `0` success, `1` failed start (for example a proxy port that cannot be bound) or unexpected failure,
+ * [EXIT_USAGE] unknown argument, [EXIT_CONFIG] rejected config, `143` after `systemctl stop` (SIGTERM).
  */
 fun main(args: Array<String>) {
     val unknown = args.filterNot(::isKnownArgument)
@@ -74,7 +74,7 @@ fun main(args: Array<String>) {
         val bindFailed = generateSequence(it) { e -> e.cause }.any { e -> e is BindException }
         staticLog(KLogger.Level.CRASH, TAG) { "Kovexy could not start: ${if (bindFailed) it.message else it.stackTraceToString()}" }
         KLogger.flush()
-        exitProcess(if (bindFailed) EXIT_CONFIG else 1)
+        exitProcess(1)
     }
     val stopped = CountDownLatch(1)
     Runtime.getRuntime().addShutdownHook(Thread {

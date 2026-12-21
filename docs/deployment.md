@@ -157,7 +157,7 @@ certificate. It means the domain is missing, not that the firewall blocks.
 ## Ports
 
 - 80 and 443 must be reachable from the internet for every domain that should get a certificate.
-- If one of them cannot be bound, Kovexy ends with exit code 78 and systemd tries again (see
+- If one of them cannot be bound, Kovexy ends with exit code 1 and systemd tries again (see
   [Coming back by itself](#coming-back-by-itself)).
 - An admin port that cannot be bound does not stop the proxy.
 
@@ -213,7 +213,7 @@ A reverse proxy that stays down takes every service behind it along. So Kovexy a
 After changing the unit run `sudo systemctl daemon-reload`.
 
 - **Every end is restarted** (`Restart=always`), except `systemctl stop`.
-  - Also exit code 78 (rejected config, port taken): once the cause is gone, Kovexy comes back by itself.
+  - Also exit code 78 (rejected config) and 1 (port taken): once the cause is gone, Kovexy comes back by itself.
   - The delay grows from 2 seconds to 2 minutes. systemd never gives up (`StartLimitIntervalSec=0`, needs systemd 254
     or newer, Debian 13 has 257).
 - **Watchdog** (`WatchdogSec=30s`): Kovexy checks itself every 10 seconds over a probe port on `127.0.0.1` and reports

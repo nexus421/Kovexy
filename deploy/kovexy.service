@@ -17,7 +17,7 @@ WorkingDirectory=/var/lib/kovexy
 # TrimNativeHeapInterval hands memory glibc no longer needs back to the system every minute
 Environment=MALLOC_ARENA_MAX=4
 ExecStart=/usr/bin/java -Xmx512m -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=60000 -XX:+ExitOnOutOfMemoryError --enable-native-access=ALL-UNNAMED -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy
-# Restart after every end except systemctl stop, also after a rejected config or a port that is taken (exit 78):
+# Restart after every end except systemctl stop, also after a rejected config (exit 78) or a port that is taken (exit 1):
 # once the cause is gone Kovexy comes back by itself. The delay grows from 2 seconds to 2 minutes in 10 steps
 Restart=always
 RestartSec=2s
