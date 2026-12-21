@@ -17,6 +17,9 @@ The second reason is a practical one. Kovexy is tailored to what I need at home,
 Features a homelab rarely needs stay out, even when they would be nice to have, load balancing for example. Fewer
 features mean less to maintain and less that can break.
 
+At home Kovexy is meant to replace Zoraxy. Zoraxy is a good tool and the benchmark Kovexy measures itself against,
+not something that failed me.
+
 A few things work differently from what I knew:
 
 - Backends are defined once, domains only point to them.

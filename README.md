@@ -26,7 +26,7 @@
 </p>
 
 > [!WARNING]
-> Kovexy is a proof of concept and not ready for production yet, see [Status](#status). Breaking changes to config
+> Kovexy is in testing and not ready for production yet, see [Status](#status). Breaking changes to config
 > and database are announced in the release notes.
 
 ## Why Kovexy
@@ -100,8 +100,8 @@ great choice if you need a reverse proxy that is ready for production today.
 ## Status
 
 All three phases are implemented: core, protection and extended statistics. The Incus discovery of phase 3 was
-removed again after 0.3.0-test, it was the only part that needed root. Not yet run in real operation. As
-long as only a password protects the admin UI, every page says so.
+removed again after 0.3.0-test, it was the only part that needed root. Runs on a test server, not yet in front of
+production services. As long as only a password protects the admin UI, every page says so.
 
 ## Quick start
 
