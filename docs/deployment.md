@@ -231,10 +231,11 @@ After changing the unit run `sudo systemctl daemon-reload`.
   - Started with a broken file, Kovexy ends with 78 and comes back once the file is fixed.
   - Check a hand edit with `sudo java -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy check`.
 
-## OIDC with Pocket ID
+## OIDC with Kodic or Pocket ID
 
-1. In Pocket ID create an OIDC client with the callback URL `https://proxy.example.com/auth/callback`. Restrict it to a
-   user group ("Selected user groups").
+1. At the provider create a client with the callback URL `https://proxy.example.com/auth/callback` and limit it to a
+   group. In [Kodic](https://github.com/nexus421/Kodic) add an app that runs "On its own server" and tick the group
+   under "Who may sign in". In Pocket ID create an OIDC client and choose "Selected user groups".
 2. In Kovexy under Settings set the public URL, issuer, client ID and client secret, then choose the login mode.
 3. Keep a shell on the server at hand. If the provider is down, this switches back to the password:
 
