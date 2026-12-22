@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "bayern.kickner"
-version = "0.6.0-test"
+version = "0.6.1"
 
 repositories {
     mavenCentral()
