@@ -717,7 +717,13 @@ class ProxyHandler(
                         val buffer = ByteArray(COPY_BUFFER)
                         try {
                             while (true) {
-                                val read = visitorSide(true) { source.readAvailable(buffer) }
+                                val read = visitorSide(true) {
+                                    source.readAvailable(buffer).also { n ->
+                                        // Ktor also returns -1 for a channel that failed before this call, a cut off
+                                        // body must not reach the backend as a complete one
+                                        if (n < 0) source.closedCause?.let { throw it }
+                                    }
+                                }
                                 if (read < 0) break
                                 if (read == 0) continue
                                 // A copy, Jetty may hold the chunk until it is sent

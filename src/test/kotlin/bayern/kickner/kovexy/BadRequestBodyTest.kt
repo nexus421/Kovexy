@@ -84,6 +84,16 @@ class BadRequestBodyTest {
     }
 
     @Test
+    fun aBodyThatBreaksAfterAGoodChunkIsNeverTakenAsComplete() {
+        // The error arrives while the good chunk is on its way to the backend. Whether the next read meets it before or
+        // after the channel closed is a matter of timing, so one request alone would prove nothing
+        val good = "a".repeat(8000)
+        val request = "POST /upload HTTP/1.1\r\nHost: a.test\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n${good.length.toString(16)}\r\n$good\r\nzz\r\nabc\r\n0\r\n\r\n"
+        val answers = List(50) { statusLine(request) }.groupingBy { it }.eachCount()
+        assertEquals(mapOf("HTTP/1.1 400 Bad Request" to 50), answers)
+    }
+
+    @Test
     fun anUploadBelowTheMinimumRateGets408(): Unit = runBlocking {
         val status = open().use { socket ->
             socket.outputStream.write("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: 1000000\r\n\r\n".toByteArray())
