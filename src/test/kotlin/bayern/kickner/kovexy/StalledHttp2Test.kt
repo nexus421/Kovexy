@@ -233,6 +233,47 @@ class StalledHttp2Test {
         }
     }
 
+    /**
+     * A heartbeat as rare as the stall timer is long often starts its write in the moment the timer fires. That write is
+     * new, not one the visitor did not take. Many streams and beats, so some of them meet the timer in every run.
+     */
+    @Test
+    fun aHeartbeatThatMeetsTheStallTimerIsNotCut(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(config(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.server.stalledStreamTimeoutForTests(1.seconds)
+                val streams = 30
+                val connections = List(4) { delay(100); stalledConnection(h.ports.https, "a.test", streams, path = "/tick/1000/8", stall = false) }
+                try {
+                    val answers = connections.map { it.second }
+                    repeat(150) { if (answers.any { it.ended.size + it.reset.size < streams && it.closed.not() }) delay(100) }
+                    assertEquals(0, answers.sumOf { it.reset.size }, "streams cut")
+                    assertEquals(4 * streams, answers.sumOf { it.ended.size }, "streams that ran to their end")
+                } finally {
+                    connections.forEach { runCatching { it.first.close() } }
+                }
+            }
+        }
+    }
+
+    /** The same heartbeat to a visitor who does not take it: its first write waits for the whole period and is cut. */
+    @Test
+    fun aHeartbeatTheVisitorDoesNotTakeIsCut(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(config(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.server.stalledStreamTimeoutForTests(1.seconds)
+                val (socket, answers) = stalledConnection(h.ports.https, "a.test", 5, path = "/tick/1000/30")
+                socket.use {
+                    repeat(80) { if (answers.reset.size < 5 && answers.closed.not()) delay(100) }
+                    assertEquals(5, answers.reset.size, "every stalled stream is cut, long before its 30 seconds are over")
+                    assertEquals("", answers.body.toString())
+                }
+            }
+        }
+    }
+
     private fun configWithIdle(backendPort: Int) = """{ "admin": { "port": ADMIN_PORT }, "limits": { "clientIdleTimeout": "5s" },
         "backends": [ { "name": "big", "address": "127.0.0.1:$backendPort" } ],
         "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "big" } } ] }"""

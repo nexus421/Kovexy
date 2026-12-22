@@ -27,6 +27,12 @@ import io.ktor.server.jetty.jakarta.JettyApplicationEngineBase
 import org.eclipse.jetty.http.HttpFields
 import org.eclipse.jetty.http.HttpHeader
 import org.eclipse.jetty.http.HttpStatus
+import org.eclipse.jetty.http2.HTTP2Connection
+import org.eclipse.jetty.http2.HTTP2Stream
+import org.eclipse.jetty.http2.api.Stream
+import org.eclipse.jetty.http2.frames.HeadersFrame
+import org.eclipse.jetty.http2.frames.PushPromiseFrame
+import org.eclipse.jetty.http2.frames.ResetFrame
 import org.eclipse.jetty.http2.server.AbstractHTTP2ServerConnectionFactory
 import org.eclipse.jetty.server.HttpConfiguration
 import org.eclipse.jetty.server.Handler
@@ -39,6 +45,7 @@ import org.eclipse.jetty.server.SslConnectionFactory
 import org.eclipse.jetty.server.handler.ErrorHandler
 import org.eclipse.jetty.server.handler.MinimumDataRateHandler
 import org.eclipse.jetty.util.Callback
+import org.eclipse.jetty.util.Promise
 import org.eclipse.jetty.util.component.LifeCycle
 import org.eclipse.jetty.util.ssl.SslContextFactory
 import java.net.InetSocketAddress
@@ -481,27 +488,63 @@ internal class NeutralErrorHandler : ErrorHandler() {
  * (Jetty fails a pending write without asking the listeners). A stream that is only quiet reaches the listeners after
  * every such period. It is passed on only once nothing was written to or read from it for
  * [quietLimit] milliseconds, as long as on HTTP/1.1 (at most one period later). The quiet time counts from the last
- * activity, so a heartbeat rarer than the period keeps the stream open.
+ * activity, so a heartbeat rarer than the period keeps the stream open. A write that begins in the moment the period
+ * ends is not cut either, see [StallListener].
  */
 internal class WaitWithoutIdleTimeout(handler: Handler, private val quietLimit: () -> Long) : Handler.Wrapper(handler) {
     override fun handle(request: Request, response: Response, callback: Callback): Boolean {
         val activity = Activity()
+        http2Stream(request)?.let { it.listener = StallListener(it.listener, activity) }
         val tracked = TrackedResponse(request, response, activity)
         return super.handle(OnlyAfterCommit(request, tracked, quietLimit, activity), tracked, callback)
     }
 
-    /** Milliseconds (monotonic) of the last read or write of one request. */
-    private class Activity {
-        @Volatile
-        var last: Long = now()
+    private fun http2Stream(request: Request): HTTP2Stream? =
+        (request.connectionMetaData.connection as? HTTP2Connection)?.session?.getStream(request.id.toInt())
 
+    /** The last read or write of one request. */
+    internal class Activity {
+        private var last: Long = now()
+
+        @Synchronized
         fun touch() {
             last = now()
         }
 
-        companion object {
-            fun now(): Long = System.nanoTime() / 1_000_000
+        /** Whether nothing was read or written for [period] milliseconds. */
+        @Synchronized
+        fun quietFor(period: Long): Boolean = now() - last >= period
+
+        /** Runs [block] if [quietFor] [period]. A read or write that begins meanwhile waits until [block] is done. */
+        @Synchronized
+        fun ifQuietFor(period: Long, block: () -> Unit): Boolean = quietFor(period).also { if (it) block() }
+
+        private fun now(): Long = System.nanoTime() / 1_000_000
+    }
+
+    /**
+     * Lets the idle timeout of an HTTP/2 stream through only if nothing was read or written for that long. Jetty fails
+     * any pending write when the timeout fires, also one that began a moment before: a heartbeat every 30 seconds met the
+     * timer again and again and lost the stream. A write the visitor does not take began at least one period ago and is
+     * still cut. Everything else goes to [jetty] unchanged.
+     */
+    internal class StallListener(private val jetty: Stream.Listener, private val activity: Activity) : Stream.Listener {
+        override fun onIdleTimeout(stream: Stream, x: TimeoutException, promise: Promise<Boolean>) {
+            // false: not timed out, Jetty waits another period
+            if (activity.ifQuietFor(stream.idleTimeout) { jetty.onIdleTimeout(stream, x, promise) }.not()) promise.succeeded(false)
         }
+
+        // Kotlin's `by` leaves out Java's default methods, and these are all default methods
+        override fun onNewStream(stream: Stream) = jetty.onNewStream(stream)
+        override fun onHeaders(stream: Stream, frame: HeadersFrame) = jetty.onHeaders(stream, frame)
+        override fun onHeaders(stream: Stream, frame: HeadersFrame, callback: Callback) = jetty.onHeaders(stream, frame, callback)
+        override fun onPush(stream: Stream, frame: PushPromiseFrame): Stream.Listener? = jetty.onPush(stream, frame)
+        override fun onDataAvailable(stream: Stream) = jetty.onDataAvailable(stream)
+        override fun onDataAvailable(stream: Stream, immediate: Boolean) = jetty.onDataAvailable(stream, immediate)
+        override fun onReset(stream: Stream, frame: ResetFrame, callback: Callback) = jetty.onReset(stream, frame, callback)
+        override fun onFailure(stream: Stream, error: Int, reason: String?, failure: Throwable?, callback: Callback) =
+            jetty.onFailure(stream, error, reason, failure, callback)
+        override fun onClosed(stream: Stream) = jetty.onClosed(stream)
     }
 
     /** Notes every write as activity. */
@@ -528,6 +571,6 @@ internal class WaitWithoutIdleTimeout(handler: Handler, private val quietLimit: 
         }
 
         /** Always on HTTP/1.1, whose idle period is the limit itself. On HTTP/2 once quiet for [quietLimit]. */
-        private fun quietLongEnough(): Boolean = http2.not() || Activity.now() - activity.last >= quietLimit()
+        private fun quietLongEnough(): Boolean = http2.not() || activity.quietFor(quietLimit())
     }
 }
