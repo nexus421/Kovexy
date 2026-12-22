@@ -360,7 +360,7 @@ class ProxyServer(
  *   A new connection above the limit is closed at once, like Jetty's `ConnectionLimit` does.
  * - [acceptsPerSecond]: new connections per second, like Jetty's `AcceptRateLimit`. Above the rate the connectors stop
  *   accepting until the next second starts, waiting connections stay in the backlog of the operating system.
- * - [maxPerAddress]: open connections of one address (IPv6 per /64). Counted when a connection arrives by going
+ * - [maxPerAddress]: open connections of one address (IPv6 per /56). Counted when a connection arrives by going
  *   through the open ones, a few thousand at most. Loopback and [trusted] proxies are not limited.
  *
  * `0` turns a limit off.

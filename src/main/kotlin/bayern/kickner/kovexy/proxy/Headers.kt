@@ -75,17 +75,16 @@ class HeaderList(entries: List<Pair<String, String>> = emptyList()) {
     }
 
     /**
-     * Removes the cookies [names] from every `Cookie` header and drops a header that ends up empty. The other cookies
-     * keep their order and spelling.
+     * Removes the cookies [names] and joins the others in order into one `Cookie` header, none if nothing is left.
+     * Browsers send one header per cookie over HTTP/2, an HTTP/1.1 backend must get a single one (RFC 9113, 8.2.3):
+     * Apache and PHP join several with a comma, which makes one broken cookie of them.
      */
     fun removeCookies(names: Set<String>) {
         val values = all("Cookie")
         if (values.isEmpty()) return
         remove("Cookie")
-        values.forEach { value ->
-            val kept = value.split(';').map { it.trim() }.filter { it.isNotEmpty() && it.substringBefore('=').trim() !in names }
-            if (kept.isNotEmpty()) add("Cookie", kept.joinToString("; "))
-        }
+        val kept = values.flatMap { it.split(';') }.map { it.trim() }.filter { it.isNotEmpty() && it.substringBefore('=').trim() !in names }
+        if (kept.isNotEmpty()) add("Cookie", kept.joinToString("; "))
     }
 
     /** Applies the header rules of a domain in order. */

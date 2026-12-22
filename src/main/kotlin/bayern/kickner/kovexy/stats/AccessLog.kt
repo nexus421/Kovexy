@@ -55,7 +55,7 @@ const val FALLBACK_KEY = ""
  * @property method HTTP method.
  * @property domain Requested domain.
  * @property path Path without query, the query often holds tokens and is never stored.
- * @property status Status code sent, `444` when the connection was closed without an answer (like Zoraxy).
+ * @property status Status code sent, `204` for the fallback `noResponse`, which then closes the connection.
  * @property bytesIn Bytes of the request body.
  * @property bytesOut Bytes of the response body.
  * @property durationMs Time until the response was complete.

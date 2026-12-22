@@ -110,7 +110,9 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   exception is decided: a kept connection to the process that held the admin port before Kovexy took it over.
 - Removed headers are also caught in spellings with `_`, `.` or another character instead of `-`, which CGI servers
   read as the same header (`X_Real_IP`).
-- `X-Forwarded-Port`, `-Prefix` and `-Server` pass unchanged, they name no address.
+- The query reaches the backend byte for byte. Only what is not valid in a URL (`|`, `{`, `}`, `^`, a backtick, a loose
+  `%`), which browsers send raw, is percent-encoded.
+- Several `Cookie` headers, one per cookie over HTTP/2, reach the backend joined into one (RFC 9113, 8.2.3).
 - Hop-by-hop headers (`Connection` and every header it names, `Keep-Alive`, `Proxy-*`, `Te`, `Trailer`,
   `Transfer-Encoding`, `Upgrade`) are never forwarded.
 - The client towards backends keeps no cookies, answers no `401` or `407` itself and decodes nothing, like Jetty's own

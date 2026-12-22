@@ -112,10 +112,10 @@ class HeaderHandlingTest {
                         val cookies = before.filter { it.first.equals("Cookie", ignoreCase = true) }.map { it.second }
                         list.removeCookies(setOf("session"))
                         if (cookies.isEmpty()) before
-                        else withoutName(before, "Cookie") + cookies.mapNotNull { header ->
-                            header.split(';').map { it.trim() }.filter { it.isNotEmpty() && it.substringBefore('=').trim() != "session" }
+                        else withoutName(before, "Cookie") + listOfNotNull(
+                            cookies.flatMap { it.split(';') }.map { it.trim() }.filter { it.isNotEmpty() && it.substringBefore('=').trim() != "session" }
                                 .takeIf { it.isNotEmpty() }?.let { "Cookie" to it.joinToString("; ") }
-                        }
+                        )
                     }
                     else -> {
                         val action = HeaderAction.entries.random(random)

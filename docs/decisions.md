@@ -10,8 +10,9 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **Redirect to HTTPS for any valid `Host`:** no open redirect, the requester only redirects itself.
 - **TLS:** only CBC suites are excluded. The curve order stays the JVM default, it changes nothing for real clients.
 - **HTTP/2:** Jetty answers some malformed requests with 400 instead of a stream error (h2spec). Harmless.
-- **`%2F`, `%3B`, `%5C` always 400:** breaks apps that need them in the path (GitLab API, npm scopes in Verdaccio).
-  Safer than any way of reading them.
+- **`%2F`, `%3B`, `%5C`, `%25` always 400:** breaks apps that need them in the path (GitLab API, npm scopes in
+  Verdaccio) and files with a `%` in their name, also with a static target. Safer than any way of reading them: with
+  `%25`, `/public/%252e%252e/admin` would get past a Basic Auth exception to a backend that decodes twice.
 - **Path segments ending in a dot or space** (`/admin./x`) are not cleaned. Only Windows backends read them as
   `/admin/x`, Kovexy targets Linux backends.
 - **`X-Forwarded-For` entries with a port** (`ip:port`) from a trusted proxy are skipped. Common proxies send only the
@@ -25,6 +26,11 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **The fallback may lead to the admin UI:** unknown hosts share no origin with another service.
 - **Static files:** no `Range` requests, always the whole file with 200.
 - **No retry** when a backend closes a kept connection without saying so (502). Common servers announce it.
+- **A backend host that no backend uses any more is cut off at once,** running responses included. Only changing the
+  address or removing the backend does this.
+- **`Expect: 100-continue` goes on to the backend:** one that never answers `100` (an HTTP/1.0 server) leaves the
+  request hanging until the client gives up. Browsers do not send it, and dropping it would keep a backend from refusing
+  an upload before its body.
 - **WebSocket handshakes and health checks** use a client without a header limit. Only an own backend can abuse it.
 - **128 WebSockets in total,** although 128 visitors who read nothing can hold more than the heap for about 35 seconds.
   A lower total would cut real use, and only somebody an app lets receive a lot can do it.
@@ -36,6 +42,8 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 
 - **Backup download without a fresh login,** although it holds the password hash: the fresh login only guards changes
   that make a session permanent, a session reaches the same data anyway.
+- **Backends and access profiles with `/`, `\` or `%` in their name, or named `new`,** cannot be opened in the admin UI
+  afterwards, only in `kovexy.json`. Refusing such names would refuse configs that have them.
 - **OIDC answers are read without a size limit:** the provider is chosen and trusted by the admin.
 - **The OIDC step of mode `both` survives a change of the provider** for its 5 minutes.
 - **Failed OIDC callbacks with a login cookie count for the lockout,** provider mishaps included. Callbacks without the

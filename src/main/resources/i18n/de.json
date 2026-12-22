@@ -466,7 +466,7 @@
  "Only these paths": "Nur diese Pfade",
  "Only visitors from these countries may get in.": "Nur Besucher aus diesen Ländern dürfen hinein.",
  "Open WebSockets are closed after a config change, after this delay.": "Offene WebSockets werden nach einer Konfigurationsänderung nach dieser Verzögerung geschlossen.",
- "Open proxy connections of one address, IPv6 per /64, 0 is unlimited. Loopback and trusted proxies are not limited.": "Offene Proxy-Verbindungen einer Adresse, IPv6 pro /64, 0 bedeutet unbegrenzt. Loopback und vertrauenswürdige Proxys werden nicht begrenzt.",
+ "Open proxy connections of one address, IPv6 per /56, 0 is unlimited. Loopback and trusted proxies are not limited.": "Offene Proxy-Verbindungen einer Adresse, IPv6 pro /56, 0 bedeutet unbegrenzt. Loopback und vertrauenswürdige Proxys werden nicht begrenzt.",
  "Optional.": "Optional.",
  "Order: first the block list, a blocked IP or country is always refused, even when it is on the allow list too. Then the allow list. So you can allow a country and still block single IPs from it.": "Reihenfolge: zuerst die Sperrliste, eine gesperrte IP oder ein gesperrtes Land wird immer abgewiesen, auch wenn es zusätzlich auf der Freigabeliste steht. Danach die Freigabeliste. So kannst du ein Land freigeben und trotzdem einzelne IPs daraus sperren.",
  "Origin not allowed": "Origin nicht erlaubt",

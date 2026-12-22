@@ -63,6 +63,14 @@ class Http2VisitorTest {
         assertTrue("x-forwarded-proto=https" in response.body(), response.body())
     }
 
+    /** Browsers send one field per cookie over HTTP/2. RFC 9113, 8.2.3: they are joined before an HTTP/1.1 backend gets them. */
+    @Test
+    fun cookiesSentOneByOneReachTheBackendAsOneHeader(): Unit = runBlocking {
+        val response = send(HttpRequest.newBuilder(URI("$base/echo")).header("Cookie", "theme=dark").header("Cookie", "sid=abc").header("Cookie", "last=1"))
+        assertEquals(HttpClient.Version.HTTP_2, response.version())
+        assertEquals(listOf("cookie=theme=dark; sid=abc; last=1"), response.body().lines().filter { it.startsWith("cookie=") })
+    }
+
     @Test
     fun uploadsArriveWholeWithAndWithoutLength(): Unit = runBlocking {
         val data = testBytes(3_000_000)

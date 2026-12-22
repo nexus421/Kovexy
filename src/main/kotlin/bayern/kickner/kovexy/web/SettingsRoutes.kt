@@ -343,7 +343,7 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                         textField("Maximum connections", "maxConnections", v("maxConnections", config.limits.maxConnections.toString()), type = InputType.number,
                             hint = t("All proxy connections together, 0 is unlimited. Keeps a flood from filling the memory."))
                         textField("Connections per address", "maxConnectionsPerAddress", v("maxConnectionsPerAddress", config.limits.maxConnectionsPerAddress.toString()), type = InputType.number,
-                            hint = t("Open proxy connections of one address, IPv6 per /64, 0 is unlimited. Loopback and trusted proxies are not limited."))
+                            hint = t("Open proxy connections of one address, IPv6 per /56, 0 is unlimited. Loopback and trusted proxies are not limited."))
                         textField("New connections per second", "maxAcceptsPerSecond", v("maxAcceptsPerSecond", config.limits.maxAcceptsPerSecond.toString()), type = InputType.number,
                             hint = t("0 is off. Shared by everybody, during an attack it locks normal visitors out too."))
                         textField("WebSocket close delay", "webSocketCloseDelay", v("webSocketCloseDelay", config.webSocketCloseDelay.toString()),

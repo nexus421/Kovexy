@@ -201,7 +201,7 @@ class ProxyHandler(
                 staticLog(KLogger.Level.DEBUG, TAG) { "Visitor left during $domain$rawPath: ${e.reason()}" }
                 return
             }
-            staticLog(KLogger.Level.ERROR, TAG) { "Request to $domain$rawPath failed: ${e.stackTraceToString()}" }
+            staticLog(KLogger.Level.ERROR, TAG) { "Request to $domain$rawPath failed: ${e.stackTraceWithoutQuery()}" }
             // Only when nothing was sent yet, a status set before the failure does not mean an answer went out
             if (call.response.isCommitted.not()) {
                 trace.status = 502
@@ -568,7 +568,7 @@ class ProxyHandler(
         val headers = backendHeaders(call, table, server, domain, peer, trace.clientIp)
         if (dropAuthorization) headers.remove(HttpHeaders.Authorization)
         val path = rawPath
-        val query = rawUri.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" }
+        val query = rawUri.substringAfter('?', "").let { if (it.isEmpty()) "" else "?${encodeRefusedByUri(it)}" }
         val clientKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it)) }
         val tag = WebSocketTag(clientKey)
         if (isWebSocket) {
@@ -913,7 +913,8 @@ class ProxyHandler(
 
     /**
      * Response header rules for answers Kovexy creates itself (files and redirects). Set and add both add the
-     * header, these answers carry no header of the same name yet. Remove has nothing to remove here.
+     * header, these answers carry no header of the same name yet, except the `Last-Modified` of a file: a rule for it
+     * ends up as a second one. Remove has nothing to remove here.
      */
     private fun applyResponseRules(call: ApplicationCall, domain: DomainConfig) {
         domain.responseHeaders.filter { it.action != HeaderAction.REMOVE }.forEach { rule ->
@@ -1003,6 +1004,20 @@ val REFUSED_METHODS = setOf("TRACE", "TRACK")
  */
 internal fun Throwable.reason(): String =
     (message ?: "").substringBefore("[url=").substringBefore('?').trim().ifEmpty { this::class.simpleName ?: "error" }
+
+/** The stack trace for the log without any query string, an exception may name the whole request URL. */
+internal fun Throwable.stackTraceWithoutQuery(): String = stackTraceToString().replace(QUERY_IN_TEXT, "?...")
+
+private val QUERY_IN_TEXT = "\\?\\S+".toRegex()
+
+/**
+ * Encodes what [java.net.URI] refuses in a query: a `%` that starts no escape, control and space characters and
+ * `"<>\^{|}` with the backtick. Browsers send several of them raw, Jetty's client would throw. The rest stays as it is.
+ */
+internal fun encodeRefusedByUri(query: String): String =
+    REFUSED_BY_URI.replace(query) { match -> match.value.toByteArray().joinToString("") { "%%%02X".format(it) } }
+
+private val REFUSED_BY_URI = "%(?![0-9A-Fa-f]{2})|[\\p{Cc}\\p{Z}\"<>\\\\^`{|}]".toRegex()
 
 /** The cookies of the admin UI: session, OIDC login attempt and the pending OIDC step of the login mode `both`. */
 private val ADMIN_COOKIES = setOf(SESSION_COOKIE, LOGIN_COOKIE, PENDING_COOKIE)

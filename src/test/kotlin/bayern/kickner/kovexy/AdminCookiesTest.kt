@@ -30,7 +30,8 @@ class AdminCookiesTest {
         "Cookie" to "last=3",
     )
 
-    private val expected = listOf("app=1; other=2", "last=3")
+    /** One header: several would be joined with a comma by Apache and PHP, which breaks the cookies. */
+    private val expected = listOf("app=1; other=2; last=3")
 
     private fun config(adminPort: String, backendPort: String) = """
         { "admin": { "port": $adminPort },
