@@ -12,8 +12,8 @@ import bayern.kickner.kovexy.auth.hashPassword
 import bayern.kickner.kovexy.auth.verifyPassword
 import bayern.kickner.kovexy.backup.MAX_BACKUP_BYTES
 import bayern.kickner.kovexy.backup.backupFileName
+import bayern.kickner.kovexy.backup.createBackupFile
 import bayern.kickner.kovexy.backup.restoreBackup
-import bayern.kickner.kovexy.backup.writeBackup
 import bayern.kickner.kovexy.config.ADMIN_HOST
 import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.audit.AuditAction
@@ -29,10 +29,11 @@ import io.ktor.http.Parameters
 import io.ktor.http.content.PartData
 import io.ktor.http.content.forEachPart
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.http.content.LocalFileContent
 import io.ktor.server.request.receiveMultipart
 import bayern.kickner.kovexy.receiveForm
 import io.ktor.server.response.header
-import io.ktor.server.response.respondOutputStream
+import io.ktor.server.response.respond
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -176,10 +177,16 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
 
     post("/settings/backup") {
         val includeDatabase = call.receiveForm()["database"] != null
+        val file = withContext(Dispatchers.IO) { runCatching { kovexy.createBackupFile(includeDatabase) } }.getOrElse {
+            staticLog(KLogger.Level.ERROR, TAG) { "Backup failed: ${it.message}" }
+            return@post call.settingsPage(kovexy, listOf("No backup created: ${it.message}"), null, status = HttpStatusCode.InternalServerError)
+        }
         kovexy.audit.record(call.actor, AuditAction.BACKUP_DOWNLOADED, detail = if (includeDatabase) "with database" else "without database")
         call.response.header(HttpHeaders.ContentDisposition, ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, backupFileName(kovexy.clock())).toString())
-        call.respondOutputStream(ContentType.Application.Zip) {
-            withContext(Dispatchers.IO) { kovexy.writeBackup(this@respondOutputStream, includeDatabase) }
+        try {
+            call.respond(LocalFileContent(file, ContentType.Application.Zip))
+        } finally {
+            file.delete()
         }
     }
 

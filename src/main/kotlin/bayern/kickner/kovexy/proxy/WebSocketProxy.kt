@@ -19,6 +19,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -117,9 +118,9 @@ class WebSocketRegistry {
         private set
 
     /**
-     * Closes the TCP connection of a visitor, set by [ProxyServer]. Ending the WebSocket session is not enough for a
-     * visitor that reads nothing: Ktor waits for the last write, and Jetty keeps the connection, the bytes buffered
-     * for it and its place until its idle timeout of 60 minutes.
+     * Closes the TCP connection of a visitor, set by [ProxyServer]. Ending the WebSocket session is not enough: Ktor
+     * waits for the visitor's next frame or the last write, and Jetty keeps the connection, the bytes buffered for it
+     * and its place until its idle timeout of 60 minutes.
      */
     @Volatile
     internal var closeConnection: (RequestConnectionPoint) -> Unit = {}
@@ -254,24 +255,27 @@ private suspend fun ApplicationCall.upgrade(protocol: String?, backend: WebSocke
             val relay = coroutineContext[Job]!!
             val handle = registry.add(visitor, backend, relay, tag)
             try {
-                val down = launch { pump(backend, visitor, traffic.toVisitor, registry.writeTimeout) }
-                val up = launch { pump(visitor, backend, traffic.toBackend, registry.writeTimeout) }
-                // Whichever direction ends first ends the other
-                kotlinx.coroutines.selects.select {
-                    down.onJoin { }
-                    up.onJoin { }
+                val down = async { pump(backend, visitor, traffic.toVisitor, registry.writeTimeout) }
+                val up = async { pump(visitor, backend, traffic.toBackend, registry.writeTimeout) }
+                // Whichever direction ends first ends the other. After a close frame the other side may answer with its own
+                val (closeFrame, other) = kotlinx.coroutines.selects.select {
+                    down.onAwait { it to up }
+                    up.onAwait { it to down }
                 }
+                if (closeFrame) withTimeoutOrNull(CLOSE_FRAME_TIMEOUT) { other.join() }
                 // A side that stopped reading would block a flush forever
                 withTimeoutOrNull(5.seconds) { runCatching { backend.flush() } }
-                // A visitor that still reads nothing would keep its connection, the frames buffered for it and its place
-                // until Jetty's idle timeout of 60 minutes
-                if (withTimeoutOrNull(5.seconds) { runCatching { visitor.flush() } } == null) registry.closeConnection(request.local)
+                withTimeoutOrNull(5.seconds) { runCatching { visitor.flush() } }
                 down.cancel()
                 up.cancel()
                 runCatching { backend.outgoing.close() }
-                runCatching { visitor.outgoing.close() }
             } finally {
                 registry.remove(handle)
+                // Ending the session does not end the connection. A visitor that only listens would not notice that the
+                // backend is gone, one that reads nothing would keep its connection, the frames buffered for it and its
+                // place until Jetty's idle timeout of 60 minutes
+                registry.closeConnection(request.local)
+                runCatching { visitor.outgoing.close() }
                 // Ends the backend connection even when its writer is stuck, its buffered frames are freed with it
                 backend.cancel()
             }
@@ -283,8 +287,11 @@ private suspend fun ApplicationCall.upgrade(protocol: String?, backend: WebSocke
  * Relays frames from [from] to [to] until [from] closes or [to] takes longer than [writeTimeout] for one frame. A close
  * frame is forwarded and ends the relay. The frame goes on as it came, raw sessions read every frame into an array of
  * its own.
+ *
+ * @return Whether a close frame ended it, `false` if [from] went away without one or the relay failed.
  */
-private suspend fun pump(from: WebSocketSession, to: WebSocketSession, counter: AtomicLong, writeTimeout: Duration) {
+private suspend fun pump(from: WebSocketSession, to: WebSocketSession, counter: AtomicLong, writeTimeout: Duration): Boolean {
+    var closeFrame = false
     runCatching {
         for (frame in from.incoming) {
             counter.addAndGet(frame.data.size.toLong())
@@ -295,7 +302,11 @@ private suspend fun pump(from: WebSocketSession, to: WebSocketSession, counter: 
                 to.outgoing.send(frame)
                 to.flush()
             }
-            if (frame is Frame.Close) break
+            if (frame is Frame.Close) {
+                closeFrame = true
+                break
+            }
         }
     }.onFailure { staticLog(KLogger.Level.DEBUG, TAG) { "WebSocket relay ended: ${it.message}" } }
+    return closeFrame
 }

@@ -72,9 +72,12 @@ In this order:
 - A visitor who leaves early is logged as 499 `client gone`, not as a backend error.
 - A broken or cut off request body is logged as 400 `bad request body`, an upload below 512 bytes per second as 408
   `upload too slow`.
+- A backend that breaks off in the middle of an answer is logged as `backend aborted`. The answer breaks off at the
+  visitor too, so half a download never looks complete. Before the first byte of the body the visitor gets 502.
 - Up and down go to the webhook events `backendDown` and `backendUp`.
 - **WebSockets** work without a setting. A refused handshake passes its status (403 for example). A WebSocket without
-  any traffic for 60 minutes is closed, after a config change open ones close after `webSocketCloseDelay`.
+  any traffic for 60 minutes is closed, after a config change open ones close after `webSocketCloseDelay`. When the
+  backend goes away the visitor's connection is closed at once, so the app in the browser can reconnect.
 - **"Add backend" lists the ports that listen on this host**, read from `/proc/net/tcp`:
   - "Take" checks what answers there (HTTPS first, then HTTP) and fills in the form. Nothing is saved until "Save".
   - Kovexy's own ports and SSH are hidden. `0.0.0.0` is offered as `127.0.0.1`.
@@ -136,8 +139,10 @@ Every request to `/nic/update` is in the access log, a wrong password as 401.
 
 - Settings, Backup downloads a ZIP with `kovexy.json` and the certificates, optionally the database.
 - **It is not encrypted and holds the private keys.** Keep it safe.
+- The ZIP is written to the data directory first and sent once it is complete, so it needs free space for a moment. If
+  anything cannot be read or written, the page shows the error and there is no download.
 - Restore checks the whole ZIP first. Then the current state is saved to `<dataDir>/backups/restore-<time>.zip`,
-  everything is replaced and applied at once.
+  everything is replaced and applied at once. Without a complete restore point nothing is replaced.
 - A restore with database ends every admin login, also your own.
 
 ## Login

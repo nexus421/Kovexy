@@ -150,7 +150,7 @@ class ProxyServer(
                         handler?.let {
                             // A request body must arrive at MIN_UPLOAD_BYTES_PER_SECOND at least, a header in time
                             // (Slowloris)
-                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(it, MIN_UPLOAD_BYTES_PER_SECOND, 0))) { quietLimit }
+                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(CutAnswers(it), MIN_UPLOAD_BYTES_PER_SECOND, 0))) { quietLimit }
                         }
                     }
                 })

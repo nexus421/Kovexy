@@ -17,6 +17,8 @@ import bayern.kickner.kovexy.ResultOf2
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -93,6 +95,26 @@ fun Kovexy.writeBackup(out: OutputStream, includeDatabase: Boolean) {
     }
 }
 
+/**
+ * Writes a backup to a temporary file in the data directory, for a download or a restore point. A backup that fails
+ * half way is still a valid ZIP with files missing, so nothing is handed out before it is complete. The caller deletes
+ * or moves the file.
+ *
+ * @throws Exception if anything could not be read or written, the file is deleted then.
+ */
+fun Kovexy.createBackupFile(includeDatabase: Boolean): File {
+    val file = File(dataDir, ".backup-${System.nanoTime()}.zip")
+    try {
+        file.createNewFile()
+        setPermissions(file.toPath(), OWNER_ONLY_FILE)
+        file.outputStream().use { writeBackup(it, includeDatabase) }
+        return file
+    } catch (e: Throwable) {
+        file.delete()
+        throw e
+    }
+}
+
 private fun ZipOutputStream.add(name: String, file: File) {
     putNextEntry(ZipEntry(name))
     file.inputStream().use { it.copyTo(this) }
@@ -121,7 +143,10 @@ suspend fun Kovexy.restoreBackup(zip: File): String? {
         // Before anything changes: SQLite would take a broken or empty file without a word
         if (database.isFile && isRestorableDatabase(database).not()) return "The database in the backup is broken or no Kovexy database"
 
-        saveRestorePoint()
+        runCatching { saveRestorePoint() }.onFailure {
+            staticLog(KLogger.Level.ERROR, TAG) { "Cannot save a restore point: ${it.message}" }
+            return "The current state could not be saved as restore point: ${it.message}"
+        }
         entries.filterKeys { certEntry.matches(it) && it.startsWith("certs/fallback/").not() }.forEach { (name, bytes) ->
             val target = File(certStore.dir, name.removePrefix("certs/"))
             ensurePrivateDir(target.parentFile)
@@ -198,8 +223,12 @@ private fun readEntries(zipFile: File, database: File): Map<String, ByteArray> {
 private fun Kovexy.saveRestorePoint() {
     val dir = ensurePrivateDir(File(dataDir, "backups"))
     val file = File(dir, "restore-${restorePointFormat.format(Instant.ofEpochMilli(clock()))}.zip")
-    file.outputStream().use { writeBackup(it, includeDatabase = true) }
-    setPermissions(file.toPath(), OWNER_ONLY_FILE)
+    val complete = createBackupFile(includeDatabase = true)
+    try {
+        Files.move(complete.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    } finally {
+        complete.delete()
+    }
     dir.listFiles { f -> f.name.startsWith("restore-") && f.name.endsWith(".zip") }
         ?.sortedByDescending { it.name }?.drop(RESTORE_POINTS_KEPT)?.forEach { it.delete() }
 }

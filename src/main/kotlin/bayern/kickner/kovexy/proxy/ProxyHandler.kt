@@ -636,6 +636,7 @@ class ProxyHandler(
         val headers = HeaderList(call.request.headers.entries().flatMap { (name, values) -> values.map { name to it } })
         headers.removeHopByHop()
         headers.remove(ADMIN_RELAY_HEADER)
+        headers.remove(ANSWER_ID_HEADER)
         // The admin UI published through a domain learns the real visitor from Kovexy itself, never from a header a
         // visitor or a local process could set. Kovexy's own cookies go to the open admin listener only, never to a
         // process that holds the admin address while Kovexy does not, or the old address after the admin UI moved.
@@ -868,6 +869,12 @@ class ProxyHandler(
                             if (chunk.isLast) break
                         }
                     } catch (e: Throwable) {
+                        // Without this the visitor would take the part sent so far for the whole answer
+                        val partSent = CutAnswers.cut(call.request.headers[ANSWER_ID_HEADER])
+                        if (partSent.not()) {
+                            trace.status = HttpStatusCode.BadGateway.value
+                            trace.bytesOut.set(0)
+                        }
                         request.abort(e)
                         throw e
                     }
