@@ -1,1 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#2f6fed"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><g fill="none" stroke="url(#g)" stroke-width="3.2" stroke-linejoin="round"><path d="M5 8H15V27L31 8H43L27 29L43 56H31L20 38L15 43V56H5Z"/><path d="M44 20H51L61 32L51 44H44L54 32Z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Animated with SMIL, the content security policy of the admin UI allows no inline styles -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="5" y1="20" x2="60" y2="44"><stop offset="0" stop-color="#1fd6ff"/><stop offset=".5" stop-color="#8a6bff"/><stop offset="1" stop-color="#ff3da5"/></linearGradient>
+    <filter id="n" filterUnits="userSpaceOnUse" x="-12" y="-12" width="88" height="88"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="m" filterUnits="userSpaceOnUse" x="-12" y="-12" width="88" height="88"><feGaussianBlur stdDeviation="2"/></filter>
+    <path id="k" pathLength="100" d="M5 8H15V28L31 8H43L25.5 32L43 56H31L19.2 39.8L15 44.6V56H5Z"/>
+    <path id="a" pathLength="100" d="M44.5 19H51.5L61 32L51.5 45H44.5L54 32Z"/>
+    <g id="ka"><use href="#k"/><use href="#a"/></g>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#070a1a"/>
+  <g transform="translate(7.25 8) scale(.75)" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <!-- The "o" between the K and the arrow, appears when both lights are through -->
+    <g>
+      <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;.36;.44;.92;1" dur="5s" repeatCount="indefinite"/>
+      <path d="M39.7 19.5L30.8 32L39.7 44.5L48.7 32Z" fill="#ff5fb4" stroke="#ff5fb4" stroke-width="5" filter="url(#n)"/>
+      <path d="M39.7 19.5L30.8 32L39.7 44.5L48.7 32Z" fill="#ff8fcb" stroke="#ff8fcb" stroke-width="1.5"/>
+      <path d="M39.7 26L35.5 32L39.7 38L44 32Z" fill="#ffe9f5" stroke="#ffe9f5" stroke-width="2" filter="url(#m)">
+        <animate attributeName="opacity" values="0;0;1;.45;1;1;0;0" keyTimes="0;.41;.48;.55;.62;.84;.92;1" dur="5s" repeatCount="indefinite"/>
+      </path>
+    </g>
+    <use href="#ka" stroke="url(#g)" stroke-width="6.2" opacity=".9" filter="url(#n)"/>
+    <use href="#ka" stroke="url(#g)" stroke-width="3.4"/>
+    <use href="#ka" stroke="#f4f0ff" stroke-width="1.1"/>
+    <!-- One light through the K, one through the arrow, same start and same end -->
+    <g stroke-dasharray="10 200" opacity="0">
+      <animate attributeName="stroke-dashoffset" values="10;10;-100;-100" keyTimes="0;.04;.36;1" dur="5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;.04;.36" dur="5s" repeatCount="indefinite"/>
+      <use href="#k" stroke="#c9f6ff" stroke-width="8" filter="url(#m)"/>
+      <use href="#k" stroke="#fff" stroke-width="3.4"/>
+    </g>
+    <g stroke-dasharray="22 200" opacity="0">
+      <animate attributeName="stroke-dashoffset" values="22;22;-100;-100" keyTimes="0;.04;.36;1" dur="5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;.04;.36" dur="5s" repeatCount="indefinite"/>
+      <use href="#a" stroke="#ffd0ea" stroke-width="8" filter="url(#m)"/>
+      <use href="#a" stroke="#fff" stroke-width="3.4"/>
+    </g>
+  </g>
+</svg>

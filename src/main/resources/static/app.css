@@ -420,6 +420,7 @@ form:has(select[name=targetType] option[value=redirect]:checked) .target-redirec
 
 @media (prefers-reduced-motion: reduce) {
   .center-card > .card::before { animation: none; }
+  .brand .logo { content: url("/static/favicon.svg"); }
 }
 .gap-top { margin-top: 16px; }
 pre.diff { margin: 0; padding: 8px 10px; background: var(--code); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 320px; overflow: auto; }

@@ -215,3 +215,10 @@ lives there today and every path answers 404.
 - New icon: copy the `d` attribute of `symbols/web/<name>/materialsymbolsrounded/<name>_24px.svg` (or
   `_fill1_24px.svg`) from https://github.com/google/material-design-icons into `Icon`. `IconsTest` checks that it is
   only path data. NOTICE already covers it.
+
+## Logo
+
+- `static/logo.svg` (sidebar, login, README) is animated: two lights run through the K and the arrow, then the "o"
+  between them lights up.
+- Animated with SMIL (`<animate>`), because the content security policy allows no inline styles.
+- `static/favicon.svg` is the still version, also shown instead of the logo with `prefers-reduced-motion`.
