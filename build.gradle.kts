@@ -1,8 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    kotlin("jvm") version "2.4.21"
-    kotlin("plugin.serialization") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
+    kotlin("plugin.serialization") version "2.5.0"
     id("com.gradleup.shadow") version "9.6.1"
     application
 }
@@ -18,8 +18,8 @@ repositories {
     }
 }
 
-val ktorVersion = "3.6.2"
-val exposedVersion = "1.6.1"
+val ktorVersion = "3.6.3"
+val exposedVersion = "1.6.2"
 
 // Exact versions of every dependency, transitive ones included, are pinned in gradle.lockfile.
 // Update it after a version change, see docs/development.md "Updating dependencies".
@@ -33,8 +33,8 @@ dependencies {
     implementation("io.ktor:ktor-server-core:$ktorVersion")
     implementation("io.ktor:ktor-server-jetty-jakarta:$ktorVersion")
     // Everything towards the backends, the version Ktor's Jetty engine brings, see proxy/BackendClients.kt
-    implementation("org.eclipse.jetty:jetty-client:12.1.15")
-    implementation("org.eclipse.jetty.websocket:jetty-websocket-core-client:12.1.15")
+    implementation("org.eclipse.jetty:jetty-client:12.1.16")
+    implementation("org.eclipse.jetty.websocket:jetty-websocket-core-client:12.1.16")
     implementation("io.ktor:ktor-server-websockets:$ktorVersion")
     implementation("io.ktor:ktor-server-html-builder:$ktorVersion")
     implementation("io.ktor:ktor-server-status-pages:$ktorVersion")
@@ -49,7 +49,7 @@ dependencies {
 
     implementation("org.jetbrains.exposed:exposed-core:$exposedVersion")
     implementation("org.jetbrains.exposed:exposed-jdbc:$exposedVersion")
-    implementation("org.xerial:sqlite-jdbc:3.54.1.0")
+    implementation("org.xerial:sqlite-jdbc:3.55.0.0")
 
     // The BOM keeps every BouncyCastle module (bcpkix pulls bcutil and bcprov) on the same release
     implementation(platform("org.bouncycastle:bc-jdk18on-bom:1.87"))

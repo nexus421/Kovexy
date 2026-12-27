@@ -1,6 +1,6 @@
 # Development
 
-- Kotlin 2.4.21 on the JVM, Gradle wrapper.
+- Kotlin 2.5.0 on the JVM, Gradle wrapper.
 - Toolchain Amazon Corretto 25, bytecode 21, so the JAR also runs on the OpenJDK 21 of Debian 13.
 - Code, KDoc and docs are English. The German concept lives outside the repository.
 
