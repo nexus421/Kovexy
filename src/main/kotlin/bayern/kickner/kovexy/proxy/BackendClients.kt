@@ -86,12 +86,12 @@ typealias JettyHttpClient = org.eclipse.jetty.client.HttpClient
 /**
  * Clients for backend servers.
  *
- * - Plain HTTP requests go through Jetty's [JettyHttpClient] ([httpFor]). It keeps idle connections to a backend open
- *   for [LimitsConfig.backendKeepAlive] and uses them again, so a backend does not see one new connection per request.
- * - WebSockets and active health checks go through the Ktor client with the CIO engine ([forServer]). A WebSocket is
- *   one long connection anyway, a health check runs once a while, CIO opening a new connection each time costs nothing
- *   there. CIO has no pool without HTTP pipelining, which is why it does not forward plain HTTP (decided on
- *   04.12.2026).
+ * - Plain HTTP requests and active health checks go through Jetty's [JettyHttpClient] ([httpFor]). It keeps idle
+ *   connections to a backend open for [LimitsConfig.backendKeepAlive] and uses them again, so a backend does not see
+ *   one new connection per request. Only a health check opens a connection of its own.
+ * - WebSockets go through the Ktor client with the CIO engine ([forServer]). A WebSocket is one long connection anyway,
+ *   CIO opening a new connection each time costs nothing there. CIO has no pool without HTTP pipelining, which is why
+ *   it does not forward plain HTTP (decided on 04.12.2026).
  *
  * Servers with `skipCertVerify` share one client of each kind that accepts any certificate. Every other HTTPS server
  * host gets its own clients whose trust manager also checks the certificate against that host
@@ -119,14 +119,14 @@ class BackendClients private constructor(val insecure: HttpClient, val limits: L
     @Volatile
     private var closed = false
 
-    /** The Ktor client for a WebSocket or health check to a server on [host] (its configured address, name or IP). */
+    /** The Ktor client for a WebSocket to a server on [host] (its configured address, name or IP). */
     fun forServer(skipCertVerify: Boolean, host: String): HttpClient {
         if (skipCertVerify) return insecure
         val key = host.lowercase()
         return strict.computeIfAbsent(key) { build(limits, key) }.also { if (closed) it.close() }
     }
 
-    /** The Jetty client that forwards plain HTTP to a server on [host], see [forServer]. */
+    /** The Jetty client for plain HTTP and health checks to a server on [host], see [forServer]. */
     fun httpFor(skipCertVerify: Boolean, host: String): JettyHttpClient {
         if (skipCertVerify) return httpInsecure.value
         val key = host.lowercase()

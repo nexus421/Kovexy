@@ -198,9 +198,9 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 
 **Known limits**
 
-- Response headers of a backend are limited to 64 KiB for plain HTTP, more gets 502. WebSocket handshakes and
-  health checks go through another client without that limit. A backend that sends endless header lines there can
-  fill the memory and end Kovexy. Only add backends you trust that far.
+- Response headers of a backend are limited to 64 KiB for plain HTTP and health checks, more gets 502 and fails the
+  check. WebSocket handshakes go through another client without that limit. A backend that sends endless header lines
+  there can fill the memory and end Kovexy. Only add backends you trust that far.
 - A browser sends each WebSocket message as one frame. An app that sends more than 1 MiB per message from the browser
   does not work behind Kovexy.
 - A visitor who stops reading holds what the app sends until the relay gives up after about 35 seconds: about 5 MiB

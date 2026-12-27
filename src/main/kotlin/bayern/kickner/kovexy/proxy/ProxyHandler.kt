@@ -73,6 +73,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.EOFException
 import java.io.File
 import java.net.ConnectException
 import java.net.InetAddress
@@ -1000,10 +1001,15 @@ val REFUSED_METHODS = setOf("TRACE", "TRACK")
 
 /**
  * The error message without the request URL Ktor puts into some messages (`[url=...]`), it may carry a query string
- * that must not reach the log, a webhook or the UI.
+ * that must not reach the log, a webhook or the UI. The dump of its connection that Jetty appends is cut off too.
  */
-internal fun Throwable.reason(): String =
-    (message ?: "").substringBefore("[url=").substringBefore('?').trim().ifEmpty { this::class.simpleName ?: "error" }
+internal fun Throwable.reason(): String {
+    val text = (message ?: "").replace(JETTY_DUMP, "").substringBefore("[url=").substringBefore('?').trim()
+    return text.ifEmpty { if (this is EOFException) "connection closed" else this::class.simpleName ?: "error" }
+}
+
+/** How Jetty prints a connection and everything around it, e.g. `on oejcti.HttpConnectionOverHTTP@69905ac9::...`. */
+private val JETTY_DUMP = "(\\bon )?[\\w.$]+@[0-9a-f]+(::|\\(|\\[|\\{).*".toRegex(RegexOption.DOT_MATCHES_ALL)
 
 /** The stack trace for the log without any query string, an exception may name the whole request URL. */
 internal fun Throwable.stackTraceWithoutQuery(): String = stackTraceToString().replace(QUERY_IN_TEXT, "?...")

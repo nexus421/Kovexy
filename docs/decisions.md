@@ -31,7 +31,7 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **`Expect: 100-continue` goes on to the backend:** one that never answers `100` (an HTTP/1.0 server) leaves the
   request hanging until the client gives up. Browsers do not send it, and dropping it would keep a backend from refusing
   an upload before its body.
-- **WebSocket handshakes and health checks** use a client without a header limit. Only an own backend can abuse it.
+- **WebSocket handshakes** use a client without a header limit. Only an own backend can abuse it.
 - **128 WebSockets in total,** although 128 visitors who read nothing can hold more than the heap for about 35 seconds.
   A lower total would cut real use, and only somebody an app lets receive a lot can do it.
 - **Static files do not count for the forward limits.** A visitor who does not read holds up to about 3 MiB per
