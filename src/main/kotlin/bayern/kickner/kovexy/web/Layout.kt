@@ -125,6 +125,9 @@ enum class PageFrame {
 internal val flashMessages = mapOf(
     "dyndns-saved" to "Client saved and applied.",
     "dyndns-deleted" to "Client deleted.",
+    "request-saved" to "Request saved.",
+    "request-sent" to "Request delivered.",
+    "request-deleted" to "Request deleted.",
     "domain-saved" to "Domain saved and applied.",
     "domain-deleted" to "Domain deleted.",
     "backend-saved" to "Backend saved and applied.",

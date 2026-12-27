@@ -29,7 +29,8 @@ class TranslationsTest {
             { "name": "files.test", "target": { "type": "static", "root": "/tmp" } },
             { "name": "go.test", "target": { "type": "redirect", "url": "https://x.test" } },
             { "name": "quiet.test", "accessLog": false }, { "name": "dyn.test", "dyndns": true } ],
-          "dyndnsClients": [ { "name": "c", "passwordHash": "${"0".repeat(64)}", "profiles": ["p"] } ],
+          "dyndnsClients": [ { "name": "c", "passwordHash": "${"0".repeat(64)}", "profiles": ["p"], "request": { "url": "https://dns.test/{{ipv4}}" } },
+                             { "name": "plain", "passwordHash": "${"0".repeat(64)}", "profiles": ["p"] } ],
           "webhooks": [ { "name": "w", "url": "https://hook.test/x" } ] }
     """.trimIndent()
 
@@ -66,9 +67,16 @@ class TranslationsTest {
                     "/login", "/", "/statistics", "/statistics?range=7d", "/statistics?range=365d&domain=a.test", "/access-log", "/access-log?status=blocked", "/access-log?status=redirects",
                     "/domains", "/domains/new", "/domains/0", "/domains/1", "/domains/2", "/domains/3", "/domains/4",
                     "/backends", "/backends/new", "/backends/app", "/certificates", "/fallback", "/access", "/access/new", "/access/p",
-                    "/security", "/audit", "/webhooks", "/webhooks/new", "/webhooks/w", "/dyndns", "/dyndns/new", "/dyndns/c", "/dyndns/none", "/settings", "/domains/99", "/backends/none", "/access/none", "/webhooks/none",
+                    "/security", "/audit", "/webhooks", "/webhooks/new", "/webhooks/w", "/dyndns", "/dyndns/new", "/dyndns/c", "/dyndns/plain", "/dyndns/none", "/settings", "/domains/99", "/backends/none", "/access/none", "/webhooks/none",
                 ) + flashMessages.keys.map { "/?done=$it" }
                 pages.forEach { path -> get(path) }
+                // The request of a DynDNS client in every state
+                bayern.kickner.kovexy.dyndns.RequestStatus.entries.flatMap { listOf(it to "", it to if (it == bayern.kickner.kovexy.dyndns.RequestStatus.SKIPPED) "no IPv6 address reported" else "status 1") }.forEach { (status, detail) ->
+                    harness.kovexy.dyndns.setRequestState("c", bayern.kickner.kovexy.dyndns.RequestState("x", status, 0, detail))
+                    get("/dyndns")
+                    get("/dyndns/c")
+                }
+                post("/dyndns/c/request", form("url" to "https://dns.test/", "token" to "unused"), cookie)
                 // The charts are SVG images of their own, their legends are texts too
                 bodies.filter { it.first.startsWith("/statistics") }.flatMap { (_, body) -> Regex("src=\"(/statistics/chart\\.svg[^\"]*)\"").findAll(body).map { it.groupValues[1].replace("&amp;", "&") }.toList() }
                     .distinct().forEach { get(it) }

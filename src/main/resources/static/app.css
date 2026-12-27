@@ -448,6 +448,14 @@ select[multiple] { min-height: 140px; }
 
 /* OIDC fields only while the login mode uses OIDC, without JavaScript */
 form:has(input[name=loginMode][value=PASSWORD]:checked) .oidc-fields { display: none; }
+form:has(select[name=method] option[value=GET]:checked) .request-body { display: none; }
+/* The jump to the card must not end under the top bar of phones */
+.request { scroll-margin-top: 80px; }
+.request .code + .form, .request .form + h3 { margin-top: 18px; }
+.request h3 { margin-bottom: 8px; }
+.request .code + .btn-row, .request .code + p { margin-top: 14px; }
+/* No copy button here, its room goes to the text */
+.request .code pre { padding-right: 14px; }
 
 /* Help: a small question mark that shows a text on hover or keyboard focus, without JavaScript */
 .help { position: relative; display: inline-block; margin-left: 6px; vertical-align: middle; }

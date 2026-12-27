@@ -110,14 +110,21 @@ fun Route.webhookRoutes(kovexy: Kovexy) {
 
 private suspend fun ApplicationCall.notFoundWebhook() = errorPage(HttpStatusCode.NotFound, "Webhook not found", "This webhook does not exist (any more).")
 
-private fun webhookFromForm(params: Parameters): Pair<WebhookConfig, List<String>> {
-    val problems = mutableListOf<String>()
-    val headers = params["headers"].orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { line ->
+/** The headers of a [ListEditor.HEADERS] field, one `Name: value` per line. A line without a colon goes to [problems]. */
+internal fun headersFromForm(text: String?, problems: MutableList<String>): Map<String, String> =
+    text.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { line ->
         if (':' !in line) {
             problems += "Header \"$line\" needs the form \"Name: value\""
             null
         } else line.substringBefore(':').trim() to line.substringAfter(':').trim()
     }.toMap()
+
+/** [headers] as lines for a [ListEditor.HEADERS] field, see [headersFromForm]. */
+internal fun headerLines(headers: Map<String, String>): String = headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+
+private fun webhookFromForm(params: Parameters): Pair<WebhookConfig, List<String>> {
+    val problems = mutableListOf<String>()
+    val headers = headersFromForm(params["headers"], problems)
     val events = WebhookEvent.entries.filter { params["event.${it.key}"] != null }
     val window = parseDuration("Bundle window", params["bundleWindow"], problems)
     val hook = WebhookConfig(
@@ -148,7 +155,7 @@ private suspend fun ApplicationCall.webhookForm(kovexy: Kovexy, name: String?, h
                     textField("Name", "name", hook.name, help = "webhook.name")
                     textField("URL", "url", hook.url, placeholder = "https://knot.example.com/hook", help = "webhook.url")
                 }
-                textAreaField("Headers", "headers", hook.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }, rows = 2, help = "webhook.headers",
+                textAreaField("Headers", "headers", headerLines(hook.headers), rows = 2, help = "webhook.headers",
                     hint = t("One per line, Name: value. Without Content-Type Kovexy sends application/json."), editor = ListEditor.HEADERS)
                 textAreaField("Template", "template", hook.template, rows = 4, required = true,
                     hint = t("Placeholders: {{event}}, {{subject}}, {{body}}, {{time}}, {{domain}}. Values are escaped for JSON strings."))

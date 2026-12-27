@@ -31,12 +31,14 @@ data class DyndnsAnswer(val status: Int, val body: String, val reason: String, v
  * @param config The active config.
  * @param store Where the reports are kept.
  * @param onChange Called when the reported addresses of a client changed, the routing table is rebuilt there.
+ * @param onReport Called with the client after every accepted report, also one without a change. Returns at once.
  * @param onFailedLogin Called with the client IP and the domain for a wrong login, it becomes a security event there.
  */
 class DyndnsEndpoint(
     private val config: () -> KovexyConfig,
     private val store: DyndnsStore,
     private val onChange: () -> Unit,
+    private val onReport: (client: String) -> Unit = {},
     private val onFailedLogin: (clientIp: String, domain: String) -> Unit = { _, _ -> },
 ) {
     /**
@@ -65,6 +67,7 @@ class DyndnsEndpoint(
             is ResultOf2.Success -> stored.value
         }
         if (changed) onChange()
+        onReport(client.name)
         val shown = addresses.joinToString(",") { it.display }
         return if (changed) DyndnsAnswer(200, "good $shown", "dyndns good") else DyndnsAnswer(200, "nochg $shown", "dyndns nochg")
     }

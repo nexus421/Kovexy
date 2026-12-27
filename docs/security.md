@@ -230,7 +230,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 ## Data on disk
 
 - Every file Kovexy writes is `0600`, directories with keys `0700`, the unit sets `UMask=0077`. `kovexy.json` holds
-  the password hash and webhook secrets.
+  the password hash, webhook secrets and the tokens of DynDNS requests. They are readable there and in every backup,
+  Kovexy needs them. Whoever takes over the server has them.
 - The backup ZIP holds the private keys and is not encrypted. Keep it safe.
 - **Restore:**
   - only `kovexy.json`, `kovexy.db` and `.pem` files in certificate directories, with size limits: 4 MiB for
@@ -325,6 +326,14 @@ can do one thing: add reported addresses to the allow lists of the profiles of t
   name.
 - Logs never hold passwords, the `Authorization` header or query values.
 - A profile with clients fails closed: without a reported address and without `allowIps` nobody gets in by IP.
+- **The request after an address change** ([Usage](usage.md#update-a-dns-record)):
+  - The token has a field of its own. After saving it never leaves the server except in the request: not on a page, in
+    the log, in the audit log, in a webhook or in the shown answer of the target.
+  - A URL with another scheme, host or port needs the token again. Else a stolen admin session could have it sent to a
+    server of its own.
+  - No placeholder in the host, a reported address never decides where the token goes. Redirects are not followed.
+  - A value is escaped for its place, a reported address or a token cannot add fields to the request.
+  - 15 seconds per attempt, at most 4 KiB of the answer are read and 300 characters shown, as text.
 
 **Known limits**
 

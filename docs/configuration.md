@@ -142,7 +142,20 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `name` | User name in the router. Letters, digits, `.`, `_`, `-`, at most 64 characters, `new` is reserved. Unique |
 | `passwordHash` | SHA-256 of the generated password. The admin UI creates the password and shows it once |
 | `profiles` | Access profiles, at least one |
+| `request` | Optional, one HTTP request after an address change, see below and [Usage](usage.md#update-a-dns-record) |
 
+`request`:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `method` | `"POST"` | `GET`, `POST`, `PUT` or `PATCH` |
+| `url` | required | `https` (`http` only for localhost), no placeholder in the host, no user name, no `#` |
+| `headers` | `{}` | Without `Content-Type` a body is sent as `application/json`. Not allowed: `Host`, `Connection`, `Content-Length`, `Expect`, `Upgrade` |
+| `body` | empty | Always empty with `GET`. Must be valid JSON unless `Content-Type` says something else |
+| `token` | empty | Replaces `{{token}}` |
+
+- Placeholders in `url`, `headers` and `body`: `{{ipv4}}`, `{{ipv6}}` and `{{token}}`. One of the addresses must be used.
+- An unfinished or failed request is remembered in `dyndns-state.json`, an open one goes on after a restart.
 - Reported addresses are **not** in `kovexy.json` but in `<dataDir>/dyndns-state.json`. A router update never changes
   the config version, the backups or the audit log.
 - The allow list of a profile is its `allowIps` plus the addresses of all its clients. A client only ever changes its
@@ -167,7 +180,7 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `url` | required | Target of the `POST` |
 | `headers` | `{}` | For example `X-API-Key` for KNot. Without `Content-Type` Kovexy sends `application/json` |
 | `template` | every placeholder as JSON | `{{event}}`, `{{subject}}`, `{{body}}`, `{{time}}`, `{{domain}}`, escaped for JSON |
-| `events` | all | `certIssued`, `certFailed`, `backendDown`, `backendUp`, `ipBanned`, `adminLoginFailed`, `configChanged`, `configInvalid`, `databaseReplaced`, `adminUnavailable`, `adminAvailable` |
+| `events` | all | `certIssued`, `certFailed`, `backendDown`, `backendUp`, `ipBanned`, `adminLoginFailed`, `configChanged`, `configInvalid`, `databaseReplaced`, `adminUnavailable`, `adminAvailable`, `dyndnsRequestFailed` |
 | `bundleWindow` | `"60s"` | `ipBanned` and `adminLoginFailed`: the first is sent at once, more within the window as one message |
 
 - Delivery is tried three times, with 1 and 3 seconds in between. Only the status of the answer counts, a redirect is a

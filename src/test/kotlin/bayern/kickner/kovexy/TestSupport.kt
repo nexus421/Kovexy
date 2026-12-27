@@ -1,5 +1,7 @@
 package bayern.kickner.kovexy
 
+import bayern.kickner.kovexy.dyndns.FilledRequest
+import bayern.kickner.kovexy.dyndns.RequestAnswer
 import bayern.kickner.kovexy.config.ConfigStore
 import bayern.kickner.kovexy.proxy.Ports
 import bayern.kickner.kovexy.tls.*
@@ -304,6 +306,7 @@ class FakeIssuer(var lifetimeMillis: Long = 90L * 24 * 3600 * 1000, var fail: Bo
  * A running Kovexy with its own data directory and free ports.
  *
  * @param config Text of `kovexy.json`. `ADMIN_PORT` is replaced by the admin port.
+ * @param dyndnsSend Answers the requests of DynDNS clients, nothing leaves the machine.
  */
 class Harness(
     config: String,
@@ -312,6 +315,7 @@ class Harness(
     val adminPort: Int = freePort(),
     prepare: (dataDir: File) -> Unit = {},
     adminRetryInterval: kotlin.time.Duration = ADMIN_RETRY_INTERVAL,
+    dyndnsSend: suspend (FilledRequest) -> RequestAnswer = { error("No DynDNS request expected") },
 ) : AutoCloseable {
     val dataDir: File = Files.createTempDirectory("kovexy-test").toFile().also(prepare)
     val ports = Ports(freePort(), freePort())
@@ -322,7 +326,7 @@ class Harness(
         File(dataDir, "kovexy.json").writeText(config.replace("ADMIN_PORT", adminPort.toString()))
         val loaded = store.load()
         check(loaded is bayern.kickner.kovexy.ResultOf2.Success) { "Test config rejected: $loaded" }
-        kovexy = createKovexy(store, ports, issuer = { _: CertStore, _: ChallengeStore, _: () -> String -> issuer }, clock = clock, adminRetryInterval = adminRetryInterval, geoFetch = { _, _ -> 404 })
+        kovexy = createKovexy(store, ports, issuer = { _: CertStore, _: ChallengeStore, _: () -> String -> issuer }, clock = clock, adminRetryInterval = adminRetryInterval, geoFetch = { _, _ -> 404 }, dyndnsSend = dyndnsSend)
         kovexy.start()
     }
 
@@ -352,4 +356,25 @@ class Harness(
         kovexy.stop()
         dataDir.deleteRecursively()
     }
+}
+
+/** Logs in to the admin UI of [h] with [password] and offers form posts and pages with the session. */
+class AdminSession(val h: Harness, password: String = "test password 123") {
+    private val ownOrigin = "http://127.0.0.1:${h.adminPort}"
+    private val host = "127.0.0.1:${h.adminPort}"
+
+    private fun form(vararg fields: Pair<String, String>) = fields.joinToString("&") { (k, v) -> java.net.URLEncoder.encode(k, Charsets.UTF_8) + "=" + java.net.URLEncoder.encode(v, Charsets.UTF_8) }.toByteArray()
+
+    /** Posts [fields], without a session if [cookie] is `null`. */
+    fun rawPost(path: String, cookie: String?, vararg fields: Pair<String, String>, origin: String = ownOrigin) = rawRequest(
+        h.adminPort, host, path, method = "POST", body = form(*fields),
+        headers = listOfNotNull("Content-Type" to "application/x-www-form-urlencoded", "Origin" to origin, cookie?.let { "Cookie" to it }),
+    )
+
+    /** The session as `Cookie` header. */
+    val cookie: String = rawPost("/login", null, "password" to password).headerAll("Set-Cookie").first { it.startsWith("__Host-kovexy-session=") }.substringBefore(';')
+
+    fun post(path: String, vararg fields: Pair<String, String>) = rawPost(path, cookie, "version" to h.store.current.version, *fields)
+
+    fun get(path: String) = rawRequest(h.adminPort, host, path, headers = listOf("Cookie" to cookie))
 }

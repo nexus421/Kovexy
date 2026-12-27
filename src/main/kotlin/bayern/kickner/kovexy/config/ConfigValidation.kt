@@ -223,8 +223,8 @@ private fun MutableList<String>.validateDyndnsRequest(owner: String, request: Dy
     parts.filter { (_, text) -> "{{" in withSamples(text) }.forEach { (part, _) ->
         add("$part has an unknown placeholder, only $IPV4_PLACEHOLDER, $IPV6_PLACEHOLDER and $TOKEN_PLACEHOLDER exist")
     }
-    if (parts.none { (_, text) -> IPV4_PLACEHOLDER in text || IPV6_PLACEHOLDER in text }) add("$owner needs $IPV4_PLACEHOLDER or $IPV6_PLACEHOLDER in the url, a header or the body")
-    if (request.token.isEmpty() && parts.any { (_, text) -> TOKEN_PLACEHOLDER in text }) add("$owner.token must not be empty, the request uses $TOKEN_PLACEHOLDER")
+    if (request.uses(IPV4_PLACEHOLDER).not() && request.uses(IPV6_PLACEHOLDER).not()) add("$owner needs $IPV4_PLACEHOLDER or $IPV6_PLACEHOLDER in the url, a header or the body")
+    if (request.token.isEmpty() && request.uses(TOKEN_PLACEHOLDER)) add("$owner.token must not be empty, the request uses $TOKEN_PLACEHOLDER")
 }
 
 private fun MutableList<String>.validateRequestUrl(owner: String, url: String) {
@@ -241,11 +241,10 @@ private fun MutableList<String>.validateRequestUrl(owner: String, url: String) {
 }
 
 private fun MutableList<String>.validateRequestBody(owner: String, request: DyndnsRequest) {
-    val type = request.headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value ?: "application/json"
     when {
         request.body.isEmpty() -> Unit
         request.method == RequestMethod.GET -> add("$owner must be empty with GET")
-        type.contains("json", ignoreCase = true) -> jsonProblem(request.body)?.let { add("$owner is no valid JSON$it") }
+        request.contentType().contains("json", ignoreCase = true) -> jsonProblem(request.body)?.let { add("$owner is no valid JSON$it") }
     }
 }
 

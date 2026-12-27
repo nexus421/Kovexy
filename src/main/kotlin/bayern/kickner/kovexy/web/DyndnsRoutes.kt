@@ -2,6 +2,15 @@ package bayern.kickner.kovexy.web
 
 import bayern.kickner.kovexy.Kovexy
 import bayern.kickner.kovexy.config.DyndnsClient
+import bayern.kickner.kovexy.config.DyndnsRequest
+import bayern.kickner.kovexy.config.KovexyConfig
+import bayern.kickner.kovexy.config.RequestMethod
+import bayern.kickner.kovexy.config.TOKEN_PLACEHOLDER
+import bayern.kickner.kovexy.config.uses
+import bayern.kickner.kovexy.dyndns.FilledRequest
+import bayern.kickner.kovexy.dyndns.RequestState
+import bayern.kickner.kovexy.dyndns.RequestStatus
+import bayern.kickner.kovexy.dyndns.previewRequest
 import bayern.kickner.kovexy.formatTimestamp
 import bayern.kickner.kovexy.i18n.t
 import bayern.kickner.kovexy.secureRandom
@@ -16,14 +25,20 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
+import kotlinx.html.InputType
 import kotlinx.html.a
 import kotlinx.html.checkBoxInput
 import kotlinx.html.div
 import kotlinx.html.fieldSet
 import kotlinx.html.form
+import kotlinx.html.h2
+import kotlinx.html.h3
+import kotlinx.html.id
+import kotlinx.html.input
 import kotlinx.html.label
 import kotlinx.html.legend
 import kotlinx.html.p
+import kotlinx.html.pre
 import kotlinx.html.span
 import kotlinx.html.table
 import kotlinx.html.tbody
@@ -31,6 +46,7 @@ import kotlinx.html.td
 import kotlinx.html.th
 import kotlinx.html.thead
 import kotlinx.html.tr
+import java.net.URI
 import java.util.HexFormat
 
 /** A new password for a DynDNS client: 24 random bytes as hex, shown once and kept only as SHA-256. */
@@ -51,7 +67,7 @@ fun Route.dyndnsRoutes(kovexy: Kovexy) {
                 if (config.dyndnsClients.isEmpty()) p("muted") { +t("No clients yet.") }
                 else div("table-wrap") {
                     table("stack-mobile") {
-                        thead { tr { th { +t("Client") }; th { +t("Access profiles") }; th { +t("Reported addresses") }; th { +t("Last update") }; th { } } }
+                        thead { tr { th { +t("Client") }; th { +t("Access profiles") }; th { +t("Reported addresses") }; th { +t("Last update") }; th { +t("Request") }; th { } } }
                         tbody {
                             config.dyndnsClients.forEach { client ->
                                 val report = kovexy.dyndns.lastReport(client.name)
@@ -64,6 +80,7 @@ fun Route.dyndnsRoutes(kovexy: Kovexy) {
                                         if (shown.isEmpty()) +t("none yet") else +shown.joinToString(", ")
                                     }
                                     td { attributes["data-label"] = t("Last update"); +(report?.updated?.let(::formatTimestamp) ?: t("never")) }
+                                    td { attributes["data-label"] = t("Request"); if (client.request == null) +t("none") else requestPill(kovexy.dyndns.requestState(client.name)) }
                                     td("actions") { linkButton("/dyndns/${urlPart(client.name)}", "Edit", "sm", icon = Icon.EDIT) }
                                 }
                             }
@@ -120,7 +137,62 @@ fun Route.dyndnsRoutes(kovexy: Kovexy) {
         if (problems == null) return@post call.respondRedirect("/dyndns?done=dyndns-deleted")
         call.errorPage(HttpStatusCode.BadRequest, "Not deleted", problems.joinToString(" "))
     }
+
+    post("/dyndns/{name}/request") {
+        val client = call.client(kovexy) ?: return@post
+        val params = call.receiveForm()
+        val (request, parseProblems) = requestFromForm(params, client.request)
+        val problems = parseProblems.ifEmpty { call.saveConfig(params["version"]) { it.withRequest(client.name, request) } }
+        if (problems == null) return@post call.respondRedirect("/dyndns/${urlPart(client.name)}?done=request-saved")
+        // The typed token does not go back to the browser
+        val again = if (params["token"].isNullOrEmpty()) emptyList() else listOf(t("Enter the token again, it is never sent back to this page."))
+        call.clientForm(kovexy, client.name, client, problems + again, params["version"], request)
+    }
+
+    post("/dyndns/{name}/request/send") {
+        val client = call.client(kovexy) ?: return@post
+        val delivered = kovexy.dyndnsRequests.sendNow(client.name)?.status == RequestStatus.DELIVERED
+        call.respondRedirect("/dyndns/${urlPart(client.name)}" + if (delivered) "?done=request-sent" else "#request")
+    }
+
+    post("/dyndns/{name}/request/delete") {
+        val client = call.client(kovexy) ?: return@post
+        val params = call.receiveForm()
+        val problems = call.saveConfig(params["version"]) { it.withRequest(client.name, null) }
+        if (problems == null) return@post call.respondRedirect("/dyndns/${urlPart(client.name)}?done=request-deleted")
+        call.errorPage(HttpStatusCode.BadRequest, "Not deleted", problems.joinToString(" "))
+    }
 }
+
+private fun KovexyConfig.withRequest(client: String, request: DyndnsRequest?): KovexyConfig =
+    copy(dyndnsClients = dyndnsClients.map { if (it.name == client) it.copy(request = request) else it })
+
+/** The request from its form and what is wrong with the form itself. An empty token field keeps the token of [stored]. */
+private fun requestFromForm(params: Parameters, stored: DyndnsRequest?): Pair<DyndnsRequest, List<String>> {
+    val problems = mutableListOf<String>()
+    val method = RequestMethod.entries.firstOrNull { it.name == params["method"] } ?: RequestMethod.POST.also { problems += "Unknown method" }
+    val typed = params["token"].orEmpty().trim()
+    // The body field is hidden with GET, whatever is left in it
+    val body = if (method == RequestMethod.GET) "" else params["body"].orEmpty().replace("\r\n", "\n")
+    val request = DyndnsRequest(method, params["url"].orEmpty().trim(), headersFromForm(params["headers"], problems), body, typed)
+    val usesToken = request.uses(TOKEN_PLACEHOLDER)
+    if (typed.isNotEmpty()) {
+        if (usesToken.not()) problems += t("The token is not used. Put {{token}} where it belongs, usually into a header.")
+        return request to problems
+    }
+    if (usesToken.not() || stored == null || stored.token.isEmpty()) return request to problems
+    // Else a stolen session could send the token to a server of its own. A broken URL is refused later anyway
+    val server = serverOf(request.url)
+    if (server != null && server != serverOf(stored.url)) {
+        problems += t("The URL leads to another server. Enter the token again.")
+        return request to problems
+    }
+    return request.copy(token = stored.token) to problems
+}
+
+/** Scheme, host and port of a request URL, `null` if it is broken. */
+private fun serverOf(url: String): String? =
+    runCatching { URI(url.replace("{{", "").replace("}}", "")) }.getOrNull()?.takeIf { it.host != null }?.let { "${it.scheme}://${it.host}:${it.port}".lowercase() }
 
 /** The client named in the path, or a 404 page and `null`. */
 private suspend fun ApplicationCall.client(kovexy: Kovexy): DyndnsClient? =
@@ -131,7 +203,7 @@ private suspend fun ApplicationCall.client(kovexy: Kovexy): DyndnsClient? =
 private fun profilesFrom(params: Parameters, kovexy: Kovexy): List<String> =
     kovexy.config.accessProfiles.map { it.name }.filter { params["profile.$it"] != null }
 
-private suspend fun ApplicationCall.clientForm(kovexy: Kovexy, name: String?, client: DyndnsClient, problems: List<String>, posted: String?) {
+private suspend fun ApplicationCall.clientForm(kovexy: Kovexy, name: String?, client: DyndnsClient, problems: List<String>, posted: String?, draft: DyndnsRequest? = null) {
     val version = posted ?: kovexy.configStore.current.version
     val title = if (name == null) "Add DynDNS client" else t("DynDNS client {0}", name)
     val action = if (name == null) "/dyndns/new" else "/dyndns/${urlPart(name)}"
@@ -167,6 +239,7 @@ private suspend fun ApplicationCall.clientForm(kovexy: Kovexy, name: String?, cl
             }
         }
         if (name != null) {
+            requestCard(kovexy, client, draft ?: client.request, version)
             card("New password", "gap-top") {
                 p("muted") { +t("Replaces the password. The router stops reporting until it has the new one.") }
                 postButton("$action/password", "New password", "", confirm = t("Replace the password?"), hidden = mapOf("version" to version))
@@ -176,6 +249,75 @@ private suspend fun ApplicationCall.clientForm(kovexy: Kovexy, name: String?, cl
             }
         }
     }
+}
+
+/** The request of [client]: its state, the form with [shown] and a preview of the stored one. The token is never on it. */
+private fun FlowContent.requestCard(kovexy: Kovexy, client: DyndnsClient, shown: DyndnsRequest?, version: String) = card(classes = "gap-top request") {
+    id = "request"
+    h2 { +t("Request after an IP change") }
+    val action = "/dyndns/${urlPart(client.name)}/request"
+    val stored = client.request
+    p("muted") { +t("When this client reports a new address, Kovexy sends this request, for example to a DNS provider. It tries up to five times within eight minutes, then the webhook event \"DynDNS request failed\" is sent.") }
+    p("muted") { +t("One request per client. Point further names at the updated one with a CNAME record.") }
+    val report = kovexy.dyndns.currentReport(client)
+    if (stored != null) {
+        val state = kovexy.dyndns.requestState(client.name)
+        p {
+            requestPill(state)
+            // Reasons from Kovexy itself are translated, the others come from the network
+            if (state != null) +(" " + listOf(formatTimestamp(state.time), if (state.status == RequestStatus.SKIPPED) t(state.detail) else state.detail).filter { it.isNotEmpty() }.joinToString(", "))
+        }
+        kovexy.dyndnsRequests.lastAnswer(client.name)?.let { answer ->
+            p("muted small") { +t("The server answered:") }
+            div("code") { pre { +answer } }
+        }
+    }
+    form(action = action, method = FormMethod.post, classes = "form") {
+        versionField(version)
+        div("grid-2") {
+            selectField("Method", "method", (shown?.method ?: RequestMethod.POST).name, RequestMethod.entries.map { it.name to it.name }, help = "request.method")
+            textField("URL", "url", shown?.url.orEmpty(), placeholder = "https://api.example.com/dns", help = "request.url")
+        }
+        textAreaField("Headers", "headers", headerLines(shown?.headers.orEmpty()), rows = 2, help = "request.headers",
+            hint = t("One per line, Name: value. Without Content-Type Kovexy sends application/json."), editor = ListEditor.HEADERS)
+        div("request-body") {
+            textAreaField("Body", "body", shown?.body.orEmpty(), rows = 4, help = "request.body",
+                hint = t("Placeholders in URL, headers and body: {{ipv4}}, {{ipv6}} and {{token}}."))
+        }
+        label("field") {
+            span { labelWithHelp("Token", "request.token") }
+            input(InputType.password, name = "token") {
+                attributes["autocomplete"] = "new-password"
+                attributes["aria-label"] = t("Token")
+                placeholder = if (stored?.token.isNullOrEmpty()) "" else t("unchanged")
+            }
+        }
+        div("btn-row") { submit("Save request") }
+    }
+    if (stored != null) {
+        h3 { +t("Preview") }
+        div("code") { pre { +previewText(previewRequest(stored, report)) } }
+        if (report == null) p("muted") { +t("Example addresses. Kovexy sends the request after the first report of this client.") }
+        div("btn-row") {
+            if (report != null) postButton("$action/send", "Send now", icon = Icon.SEND)
+            postButton("$action/delete", "Delete request", "danger", confirm = t("Delete this request?"), hidden = mapOf("version" to version), icon = Icon.DELETE)
+        }
+    }
+}
+
+/** How the request of a client went, `null` before it was sent for the first time. */
+private fun FlowContent.requestPill(state: RequestState?) = when (state?.status) {
+    null -> pill("", "waiting for a report")
+    RequestStatus.DELIVERED -> pill("ok", "delivered")
+    RequestStatus.RETRYING -> pill("warn", if (state.detail.isEmpty()) "being sent" else "trying again")
+    RequestStatus.FAILED -> pill("error", "failed")
+    RequestStatus.SKIPPED -> pill("warn", "not sent")
+}
+
+/** [request] the way it goes over the wire, without the headers every client sends. */
+private fun previewText(request: FilledRequest): String {
+    val type = if (request.body.isEmpty() || request.headers.keys.any { it.equals("Content-Type", ignoreCase = true) }) emptyMap() else mapOf("Content-Type" to "application/json")
+    return listOf("${request.method} ${request.url}", headerLines(request.headers + type), request.body.ifEmpty { null }?.let { "\n$it" }).filterNot { it.isNullOrEmpty() }.joinToString("\n")
 }
 
 /**

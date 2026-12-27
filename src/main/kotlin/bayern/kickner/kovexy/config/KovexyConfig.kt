@@ -340,6 +340,12 @@ data class DyndnsRequest(
     val token: String = "",
 )
 
+/** Whether the URL, a header or the body contains [placeholder]. */
+fun DyndnsRequest.uses(placeholder: String): Boolean = (headers.values + url + body).any { placeholder in it }
+
+/** The `Content-Type` a [DyndnsRequest.body] is sent with. */
+fun DyndnsRequest.contentType(): String = headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value ?: "application/json"
+
 /** What answers the requests of a domain. */
 @Serializable
 sealed interface Target {
@@ -486,6 +492,9 @@ enum class WebhookEvent(val label: String) {
 
     @SerialName("adminAvailable")
     ADMIN_AVAILABLE("Admin UI open again"),
+
+    @SerialName("dyndnsRequestFailed")
+    DYNDNS_REQUEST_FAILED("DynDNS request failed"),
 }
 
 /** Default body of a webhook, every placeholder as JSON field. */

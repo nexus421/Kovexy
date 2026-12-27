@@ -202,29 +202,10 @@ class DyndnsTest {
         }
     }
 
-    /** Logs in to the admin UI of [h] and offers form posts and pages with the session. */
-    private class Admin(val h: Harness) {
-        private val origin = "http://127.0.0.1:${h.adminPort}"
-        private val host = "127.0.0.1:${h.adminPort}"
-
-        fun form(vararg fields: Pair<String, String>) = fields.joinToString("&") { (k, v) -> java.net.URLEncoder.encode(k, Charsets.UTF_8) + "=" + java.net.URLEncoder.encode(v, Charsets.UTF_8) }.toByteArray()
-
-        private fun rawPost(path: String, body: ByteArray, cookie: String?) = rawRequest(
-            h.adminPort, host, path, method = "POST", body = body,
-            headers = listOfNotNull("Content-Type" to "application/x-www-form-urlencoded", "Origin" to origin, cookie?.let { "Cookie" to it }),
-        )
-
-        private val cookie = rawPost("/login", form("password" to "test password 123"), null).headerAll("Set-Cookie").first { it.startsWith("__Host-kovexy-session=") }.substringBefore(';')
-
-        fun post(path: String, vararg fields: Pair<String, String>) = rawPost(path, form("version" to h.store.current.version, *fields), cookie)
-
-        fun get(path: String) = rawRequest(h.adminPort, host, path, headers = listOf("Cookie" to cookie))
-    }
-
     @Test
     fun renamingAProfileKeepsItsClients(): Unit {
         Harness(endpointConfig).use { h ->
-            val renamed = Admin(h).post("/access/p", "name" to "q", "allowIps" to "192.0.2.1", "banDuration" to "1h", "method.GET" to "on")
+            val renamed = AdminSession(h).post("/access/p", "name" to "q", "allowIps" to "192.0.2.1", "banDuration" to "1h", "method.GET" to "on")
             assertEquals(302, renamed.status, renamed.text)
             assertEquals(listOf("q"), h.kovexy.config.dyndnsClients.single().profiles)
         }
@@ -233,14 +214,14 @@ class DyndnsTest {
     @Test
     fun profileListNamesItsClients(): Unit {
         Harness(endpointConfig).use { h ->
-            assertTrue("DynDNS client home" in Admin(h).get("/access").text)
+            assertTrue("DynDNS client home" in AdminSession(h).get("/access").text)
         }
     }
 
     @Test
     fun readdedClientStartsWithoutAddresses(): Unit {
         Harness(endpointConfig).use { h ->
-            val admin = Admin(h)
+            val admin = AdminSession(h)
             assertEquals("good 8.8.8.8", h.https("dyn.test", "/nic/update?myip=8.8.8.8", headers = listOf(basic("secret"))).text)
             assertEquals(302, admin.post("/dyndns/home/delete").status)
             assertEquals(200, admin.post("/dyndns/new", "name" to "home", "profile.p" to "on").status)
@@ -288,13 +269,13 @@ class DyndnsTest {
     @Test
     fun lastRestrictingClientWarns(): Unit {
         Harness(closedConfig).use { h ->
-            val page = Admin(h).get("/dyndns/home").text
+            val page = AdminSession(h).get("/dyndns/home").text
             assertTrue("Without this client everybody gets into only" in page)
             assertTrue("class=\"notice warn\"" in page, "the warning uses the class app.css styles")
-            assertTrue("notice warning" !in Admin(h).get("/dyndns").text + Admin(h).post("/dyndns/new", "name" to "second", "profile.only" to "on").text, "no unstyled warnings")
+            assertTrue("notice warning" !in AdminSession(h).get("/dyndns").text + AdminSession(h).post("/dyndns/new", "name" to "second", "profile.only" to "on").text, "no unstyled warnings")
         }
         Harness(endpointConfig).use { h ->
-            assertTrue("Without this client everybody gets into" !in Admin(h).get("/dyndns/home").text, "p has an allow list of its own")
+            assertTrue("Without this client everybody gets into" !in AdminSession(h).get("/dyndns/home").text, "p has an allow list of its own")
         }
     }
 
@@ -343,7 +324,7 @@ class DyndnsTest {
     @Test
     fun dyndnsDomainRefusesATarget(): Unit {
         Harness(endpointConfig).use { h ->
-            val domain = Admin(h).post("/domains/new", "name" to "dyn2.test", "enabled" to "on", "dyndns" to "on", "targetType" to "backend", "backend" to "web")
+            val domain = AdminSession(h).post("/domains/new", "name" to "dyn2.test", "enabled" to "on", "dyndns" to "on", "targetType" to "backend", "backend" to "web")
             assertEquals(400, domain.status, "the target is not dropped without a word")
             assertTrue("has no target" in domain.text, domain.text)
             assertTrue(h.kovexy.config.domains.none { it.name == "dyn2.test" })
@@ -353,7 +334,7 @@ class DyndnsTest {
     @Test
     fun routerMenuIsTranslated(): Unit {
         Harness(endpointConfig).use { h ->
-            val created = Admin(h).post("/dyndns/new", "name" to "router", "profile.p" to "on")
+            val created = AdminSession(h).post("/dyndns/new", "name" to "router", "profile.p" to "on")
             assertTrue("Freigaben" !in created.text, "the English page has no German menu names")
         }
     }

@@ -150,7 +150,7 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | `stats` | SQLite through Exposed, access log and statistics writer |
 | `notify` | Events and webhooks |
 | `access` | Access profiles: country data, exploit patterns, rate limit, bans, Basic Auth |
-| `dyndns` | DynDNS: address rules, state file of reported addresses and merged allow lists, the `/nic/update` endpoint |
+| `dyndns` | DynDNS: address rules, state file of reported addresses and merged allow lists, the `/nic/update` endpoint, the request after an address change with its retries |
 | `host` | The host itself: listening sockets from `/proc/net/tcp` and `tcp6`, probe of one port |
 | `audit` | Audit log, security events, config diff |
 | `backup` | Backup and restore |
@@ -170,6 +170,7 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 | `/fallback` | Fallback |
 | `/access`, `/access/{name}`, `POST /access/ai-crawlers`, `POST /access/geo-check` | Access profiles, AI crawler list, country data |
 | `/dyndns`, `/dyndns/{name}`, `POST /dyndns/{name}/password` | DynDNS clients |
+| `POST /dyndns/{name}/request`, `.../request/send`, `.../request/delete` | The request after an address change |
 | `/security`, `POST /security/lift` | Bans and security events |
 | `/webhooks`, `/webhooks/{name}`, `POST /webhooks/{name}/test` | Webhooks |
 | `/audit` | Audit log |

@@ -71,6 +71,12 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **No `VACUUM`:** the database never shrinks, SQLite reuses free pages.
 - **DynDNS reports never expire:** routers report only on a change, an expiry would lock them out.
 - **Webhooks over plain HTTP** are allowed, the admin's choice.
+- **One request per DynDNS client:** further names follow with a CNAME record. A list would need retries, a state and a
+  form for each entry.
+- **The answer to a DynDNS request is not read for its meaning:** 200 to 299 is a success, even if the text says
+  something else (common with dyndns2 services). Kovexy knows no provider.
+- **The body of a DynDNS request is readable in the audit log,** like the template of a webhook. A secret belongs into the
+  token field.
 
 ## Build and release
 

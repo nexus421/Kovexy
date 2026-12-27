@@ -3,6 +3,7 @@ package bayern.kickner.kovexy.dyndns
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.ResultOf2
+import bayern.kickner.kovexy.config.DyndnsClient
 import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.config.writeAtomically
 import bayern.kickner.kovexy.sha256Hex
@@ -37,13 +38,40 @@ data class ClientReport(val ipv4: String? = null, val ipv6: String? = null, val 
 /** A short tag of a DynDNS client's [passwordHash] for [ClientReport.credential], the hash itself stays in the config. */
 fun credentialTag(passwordHash: String): String = sha256Hex("kovexy-dyndns-report:$passwordHash").take(16)
 
+/** How the request of a DynDNS client went. */
 @Serializable
-private data class DyndnsState(val clients: Map<String, ClientReport> = emptyMap())
+enum class RequestStatus {
+    /** The target took it. */
+    DELIVERED,
+
+    /** On its way or waiting for the next attempt. */
+    RETRYING,
+
+    /** Kovexy gave up. */
+    FAILED,
+
+    /** Not sent, the client did not report an address the request needs. */
+    SKIPPED,
+}
+
+/**
+ * State of the request of a DynDNS client.
+ *
+ * @property tag [requestTag] of the request it is about, empty if there was none to send.
+ * @property time Unix milliseconds of the last change.
+ * @property detail Why it was not delivered, without secrets, for example `status 401`.
+ * @property notified Whether webhooks got the failure of this request already.
+ */
+@Serializable
+data class RequestState(val tag: String, val status: RequestStatus, val time: Long, val detail: String = "", val notified: Boolean = false)
+
+@Serializable
+private data class DyndnsState(val clients: Map<String, ClientReport> = emptyMap(), val requests: Map<String, RequestState> = emptyMap())
 
 private val stateJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
 /**
- * The last report of every DynDNS client, kept in `<dataDir>/dyndns-state.json` (owner only, written atomically). It
+ * The last report of every DynDNS client and the state of its request, kept in `<dataDir>/dyndns-state.json` (owner only, written atomically). It
  * is runtime state and not part of the config, so a router update never changes the config version, the backups or
  * the audit log. A missing or broken file means nobody has reported yet.
  *
@@ -52,17 +80,36 @@ private val stateJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
  */
 class DyndnsStore(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
     @Volatile
-    private var reports: Map<String, ClientReport> = load()
+    private var state: DyndnsState = load()
 
-    private fun load(): Map<String, ClientReport> = runCatching {
-        if (file.isFile.not()) emptyMap() else stateJson.decodeFromString<DyndnsState>(file.readText()).clients
+    private fun load(): DyndnsState = runCatching {
+        if (file.isFile.not()) DyndnsState() else stateJson.decodeFromString<DyndnsState>(file.readText())
     }.getOrElse {
         staticLog(KLogger.Level.WARN, TAG) { "The DynDNS state file could not be read, starting without reported addresses: ${it.javaClass.simpleName}" }
-        emptyMap()
+        DyndnsState()
     }
 
     /** The last report of [client], `null` if it never reported. */
-    fun lastReport(client: String): ClientReport? = reports[client]
+    fun lastReport(client: String): ClientReport? = state.clients[client]
+
+    /** The last report of [client] if it was made with its current password, only then it counts. */
+    fun currentReport(client: DyndnsClient): ClientReport? = lastReport(client.name)?.takeIf { it.credential == credentialTag(client.passwordHash) }
+
+    /** How the request of [client] went, `null` if there is nothing to tell. */
+    fun requestState(client: String): RequestState? = state.requests[client]
+
+    /** Stores how the request of [client] went, `null` forgets it. If the file cannot be written it stays in memory. */
+    @Synchronized
+    fun setRequestState(client: String, request: RequestState?) {
+        if (state.requests[client] == request) return
+        val next = state.copy(requests = if (request == null) state.requests - client else state.requests + (client to request))
+        state = next
+        runCatching { write(next) }.onFailure {
+            staticLog(KLogger.Level.WARN, TAG) { "The DynDNS state file could not be written, the state of the request of $client is lost with a restart: ${it.javaClass.simpleName}" }
+        }
+    }
+
+    private fun write(next: DyndnsState) = writeAtomically(file, stateJson.encodeToString(next))
 
     /**
      * Stores what [client] reports. Each update replaces all addresses of the client. The file is written first, so
@@ -73,28 +120,28 @@ class DyndnsStore(private val file: File, private val clock: () -> Long = System
      */
     @Synchronized
     fun report(client: String, passwordHash: String, addresses: List<ReportedAddress>): ResultOf2<Boolean, String> {
-        val before = reports[client]
+        val before = state.clients[client]
         val report = ClientReport(addresses.firstOrNull { it.isV4 }?.text, addresses.firstOrNull { it.isV4.not() }?.text, clock(), credentialTag(passwordHash))
-        val next = reports + (client to report)
-        runCatching { writeAtomically(file, stateJson.encodeToString(DyndnsState(next))) }.onFailure {
+        val next = state.copy(clients = state.clients + (client to report))
+        runCatching { write(next) }.onFailure {
             staticLog(KLogger.Level.WARN, TAG) { "The DynDNS state file could not be written, the report of $client is dropped: ${it.javaClass.simpleName}" }
             return ResultOf2.Failure("state file not written")
         }
-        reports = next
+        state = next
         return ResultOf2.Success(before?.ipv4 != report.ipv4 || before?.ipv6 != report.ipv6 || before?.credential != report.credential)
     }
 
     /**
-     * Forgets the reports of every client not in [clients], so a client that is deleted and added again under the
+     * Forgets the reports and requests of every client not in [clients], so a client that is deleted and added again under the
      * same name starts without addresses.
      */
     @Synchronized
     fun retain(clients: Set<String>) {
-        val next = reports.filterKeys { it in clients }
-        if (next.size == reports.size) return
+        val next = DyndnsState(state.clients.filterKeys { it in clients }, state.requests.filterKeys { it in clients })
+        if (next == state) return
         // Memory is cleaned in any case, a report left on disk belongs to no client and is dropped at the next start
-        reports = next
-        runCatching { writeAtomically(file, stateJson.encodeToString(DyndnsState(next))) }.onFailure {
+        state = next
+        runCatching { write(next) }.onFailure {
             staticLog(KLogger.Level.WARN, TAG) { "The DynDNS state file could not be written after removing clients: ${it.javaClass.simpleName}" }
         }
     }
@@ -105,7 +152,7 @@ class DyndnsStore(private val file: File, private val clock: () -> Long = System
      */
     fun allowIpsFor(config: KovexyConfig, profile: String): List<String> =
         config.dyndnsClients.filter { profile in it.profiles }.flatMap { client ->
-            reports[client.name]?.takeIf { it.credential == credentialTag(client.passwordHash) }?.let { listOfNotNull(it.ipv4, it.ipv6) }.orEmpty()
+            currentReport(client)?.let { listOfNotNull(it.ipv4, it.ipv6) }.orEmpty()
         }
 }
 

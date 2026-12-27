@@ -48,8 +48,12 @@ import bayern.kickner.kovexy.access.AccessChecker
 import bayern.kickner.kovexy.dyndns.DYNDNS_STATE_FILE
 import bayern.kickner.kovexy.dyndns.DYNDNS_UPDATE_PATH
 import bayern.kickner.kovexy.dyndns.DyndnsEndpoint
+import bayern.kickner.kovexy.dyndns.DyndnsRequests
 import bayern.kickner.kovexy.dyndns.DyndnsStore
+import bayern.kickner.kovexy.dyndns.FilledRequest
+import bayern.kickner.kovexy.dyndns.RequestAnswer
 import bayern.kickner.kovexy.dyndns.dyndnsClientNames
+import bayern.kickner.kovexy.dyndns.sendRequest
 import bayern.kickner.kovexy.dyndns.withDyndnsAllowIps
 import bayern.kickner.kovexy.access.BanStore
 import bayern.kickner.kovexy.access.BasicAuthChecker
@@ -106,6 +110,7 @@ const val PASSWORD_ONLY_WARNING = "The admin UI is protected by a password only.
  * @property audit Audit log.
  * @property access Runs access profiles.
  * @property dyndns Last addresses reported by the DynDNS clients.
+ * @property dyndnsRequests Tells further places about a new address of a DynDNS client.
  * @property scope Background work, cancelled on [stop].
  * @property clock Unix milliseconds.
  * @property adminRetryInterval Time between two attempts to open the admin UI while its address cannot be bound.
@@ -133,6 +138,7 @@ class Kovexy internal constructor(
     val audit: AuditLog,
     val access: AccessChecker,
     val dyndns: DyndnsStore,
+    val dyndnsRequests: DyndnsRequests,
     val scope: CoroutineScope,
     val clock: () -> Long,
     val adminRetryInterval: kotlin.time.Duration,
@@ -179,7 +185,7 @@ class Kovexy internal constructor(
         httpsPort = { server.httpsPort },
         bans = bans,
         access = access,
-        dyndns = DyndnsEndpoint({ config }, dyndns, ::rebuildRouting) { ip, domain ->
+        dyndns = DyndnsEndpoint({ config }, dyndns, ::rebuildRouting, dyndnsRequests::reported) { ip, domain ->
             security.record(SecurityEventType.BASIC_AUTH_FAILED, ip, domain, DYNDNS_UPDATE_PATH)
         },
         geo = geo,
@@ -258,6 +264,7 @@ class Kovexy internal constructor(
         Watchdog(probe = { server.probePort < 0 || probeLoopback(server.probePort, WATCHDOG_PROBE_TIMEOUT) }).start(scope)
         server.updateTrustedProxies(routing.trustedProxies)
         configStore.startWatching()
+        dyndnsRequests.checkAll()
         if (config.admin.loginMode == LoginMode.PASSWORD) staticLog(KLogger.Level.WARN, TAG) { PASSWORD_ONLY_WARNING }
     }
 
@@ -301,6 +308,7 @@ class Kovexy internal constructor(
         }
         I18n.language = new.language
         rebuildRouting()
+        dyndnsRequests.checkAll()
         clients.update(new.limits)
         server.updateLimits(new.limits)
         server.updateTrustedProxies(routing.trustedProxies)
@@ -344,6 +352,7 @@ class Kovexy internal constructor(
  * @param clock Unix milliseconds for every part.
  * @param adminRetryInterval Time between two attempts to open the admin UI, only tests change it.
  * @param geoFetch Downloads the country data, tests replace it so they never reach GitHub.
+ * @param dyndnsSend Sends the request of a DynDNS client, tests replace it.
  */
 fun createKovexy(
     configStore: ConfigStore,
@@ -353,6 +362,7 @@ fun createKovexy(
     clock: () -> Long = System::currentTimeMillis,
     adminRetryInterval: kotlin.time.Duration = ADMIN_RETRY_INTERVAL,
     geoFetch: suspend (url: String, target: File) -> Int = ::download,
+    dyndnsSend: suspend (FilledRequest) -> RequestAnswer = { sendRequest(it) },
 ): Kovexy {
     val dataDir = configStore.dataDir
     prepareDataDir(dataDir)
@@ -381,6 +391,7 @@ fun createKovexy(
     val certIssuer = issuer?.invoke(certStore, challenges, email) ?: Acme4jIssuer(certStore, challenges, email)
     val backends = BackendPool()
     val clients = BackendClientHolder(config().limits, scope)
+    val dyndns = DyndnsStore(File(dataDir, DYNDNS_STATE_FILE), clock)
     return Kovexy(
         dataDir = dataDir,
         configStore = configStore,
@@ -406,7 +417,8 @@ fun createKovexy(
         security = security,
         audit = audit,
         access = AccessChecker(geo, bans, security, RateLimiter(clock), BasicAuthChecker(clock)) { config().aiCrawlers },
-        dyndns = DyndnsStore(File(dataDir, DYNDNS_STATE_FILE), clock),
+        dyndns = dyndns,
+        dyndnsRequests = DyndnsRequests(scope, config, dyndns, webhooks, clock, dyndnsSend),
         scope = scope,
         clock = clock,
         adminRetryInterval = adminRetryInterval,

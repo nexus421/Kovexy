@@ -83,6 +83,24 @@
       }
     }
   ],
+  "dyndnsClients": [
+    {
+      "name": "home-router",
+      "passwordHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "profiles": [
+        "home-only"
+      ],
+      "request": {
+        "method": "POST",
+        "url": "https://api.hetzner.cloud/v1/zones/example.com/rrsets/home/A/actions/set_records",
+        "headers": {
+          "Authorization": "Bearer {{token}}"
+        },
+        "body": "{\"records\":[{\"value\":\"{{ipv4}}\"}]}",
+        "token": "replace-with-your-api-token"
+      }
+    }
+  ],
   "backends": [
     {
       "name": "app",
@@ -174,6 +192,10 @@
         "backend": "nas"
       },
       "access": "family"
+    },
+    {
+      "name": "dyndns.example.com",
+      "dyndns": true
     }
   ],
   "webhooks": [
@@ -192,7 +214,8 @@
         "ipBanned",
         "adminLoginFailed",
         "configChanged",
-        "configInvalid"
+        "configInvalid",
+        "dyndnsRequestFailed"
       ],
       "bundleWindow": "60s"
     }

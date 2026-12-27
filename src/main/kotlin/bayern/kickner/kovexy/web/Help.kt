@@ -154,6 +154,24 @@ private val HELP: Map<String, HelpText> = mapOf(
         "Kovexy adds the address the client reports to the allow list of each ticked profile, next to the entries you wrote yourself. Your own entries are never changed. A ticked profile without an allow list of its own lets nobody in by IP until one of its clients has reported, only its countries and local addresses still get in.",
         "Tick only the profiles of services that are meant for this location.",
     ),
+    "request.method" to HelpText("The HTTP method the other server expects.", "The docs of its API name it. With GET there is no body."),
+    "request.url" to HelpText(
+        "The address Kovexy sends the request to, for example of a DNS provider.",
+        "Only https. {{ipv4}} and {{ipv6}} stand for the reported addresses, {{token}} for the token below. The server name must be fixed.",
+    ),
+    "request.headers" to HelpText(
+        "HTTP headers, one per line as Name: value, for example Authorization: Bearer {{token}}.",
+        "Without a Content-Type Kovexy sends application/json. Values are visible here, keep a secret in the token field.",
+    ),
+    "request.body" to HelpText(
+        "What Kovexy sends in the request, usually JSON.",
+        "{{ipv4}}, {{ipv6}} and {{token}} are filled in and escaped for the content type. The IPv6 value is what the router reports, usually a prefix like 2001:db8:1200::/56.",
+    ),
+    "request.token" to HelpText(
+        "The secret of the other server, it replaces {{token}}.",
+        "It is stored in kovexy.json and never shown again. Leave the field empty to keep the stored one. A URL on another server needs it again.",
+        "A token that can do nothing else, for example in a project of its own at the provider.",
+    ),
     "domain.enabled" to HelpText("Turns the domain on or off.", "A disabled domain is treated as if it did not exist. Visitors get the fallback and its certificates are not renewed."),
     "accessLog" to HelpText(
         "Writes the requests of this domain to the access log.",

@@ -60,7 +60,8 @@
 - Access profiles per domain: IP and country rules, exploit filter, AI crawlers, trap paths with automatic
   bans, rate limit, allowed methods, Basic Auth.
 - DynDNS: routers report their changing IP and Kovexy adds it to the allow list of chosen access profiles. One login
-  per device, never share it between devices.
+  per device, never share it between devices. If you like, Kovexy then sends a request of your choice, for example to
+  update a DNS record at your provider.
 - Admin login with password, OIDC or both.
 
 **Operations**

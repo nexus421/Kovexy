@@ -136,6 +136,52 @@ Watch out:
 
 Every request to `/nic/update` is in the access log, a wrong password as 401.
 
+### Update a DNS record
+
+A client can have one request that Kovexy sends when its address changed, for example to a DNS provider. Kovexy knows no
+provider, you fill in what its API expects. On the page of the client, "Request after an IP change":
+
+| Field | Example for Hetzner DNS |
+|---|---|
+| Method | `POST` |
+| URL | `https://api.hetzner.cloud/v1/zones/example.com/rrsets/home/A/actions/set_records` |
+| Headers | `Authorization: Bearer {{token}}` |
+| Body | `{"records":[{"value":"{{ipv4}}"}]}` |
+| Token | an API token with write access |
+
+The example sets the A record of `home.example.com`. The record must exist already, Hetzner only overwrites it.
+
+- `{{ipv4}}` and `{{ipv6}}` are the reported addresses, `{{token}}` is the token. They work in the URL, in headers and in
+  the body and are escaped for the place they stand in.
+- `{{ipv6}}` is what the router reports, usually a prefix like `2001:db8:1200::/56`. That is no value for an AAAA record.
+- The preview shows the finished request without the token. "Send now" tries it once and shows the answer if it failed.
+- The router does not wait for the request, and the allow lists do not depend on it.
+- Only a new address or a changed request is sent. An answer from 200 to 299 is a success, whatever its text says.
+- No connection, 408, 409, 423, 429 and 5xx are tried again after 10 seconds, 30 seconds, 2 and 5 minutes. After five
+  attempts, or at once after any other answer, Kovexy gives up and sends the webhook event `dyndnsRequestFailed`,
+  once per address and request. It starts again when the client reports or the request is changed.
+- An address the request needs but the router did not report: nothing is sent, the record stays as it is.
+
+Good to know:
+
+- **More names:** one request per client is enough. Point further names at the updated one with a CNAME record.
+- **Give the token as little as possible.** Most providers cannot limit a token to one record. At Hetzner it is valid for
+  a whole project, so put the domain into a project of its own. Safest is a second domain only for this, with a CNAME
+  from the real name to it.
+- **Not with Kovexy behind the same router.** After a change the name of the DynDNS domain still points at the old
+  address, so the router cannot reach Kovexy to report the new one. It works when Kovexy runs somewhere else, for
+  example on a VPS.
+
+An AI can write the request for you. It never needs the token:
+
+```text
+Write a HTTP request that sets the A record home.example.com at <provider>. Give me five fields:
+method (GET, POST, PUT or PATCH), URL (https), headers (one per line, "Name: value"), body, and where I get the token.
+Use exactly these placeholders: {{ipv4}} for the new address, {{ipv6}} for the IPv6 prefix, {{token}} for my API token.
+JSON values need quotes around a placeholder. The host of the URL must be fixed. No curl, no scripts, one request only.
+Never ask me for the token.
+```
+
 ## Backup
 
 - Settings, Backup downloads a ZIP with `kovexy.json` and the certificates, optionally the database.

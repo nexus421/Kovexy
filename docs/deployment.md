@@ -174,7 +174,8 @@ Kovexy only connects to:
 - `api.github.com` for the update check (can be turned off),
 - `github.com` for the country data, once a week,
 - the OIDC provider, when OIDC is set up,
-- webhook targets.
+- webhook targets,
+- the targets of DynDNS requests.
 
 ## Memory
 
