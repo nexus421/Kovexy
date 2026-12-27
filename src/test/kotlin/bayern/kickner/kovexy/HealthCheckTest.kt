@@ -2,14 +2,12 @@ package bayern.kickner.kovexy
 
 import bayern.kickner.kovexy.config.BackendConfig
 import bayern.kickner.kovexy.config.HealthCheckConfig
-import bayern.kickner.kovexy.config.HostPort
 import bayern.kickner.kovexy.config.LimitsConfig
 import bayern.kickner.kovexy.notify.EventSink
 import bayern.kickner.kovexy.proxy.Backend
 import bayern.kickner.kovexy.proxy.BackendClients
 import bayern.kickner.kovexy.proxy.BackendPool
 import bayern.kickner.kovexy.proxy.HealthChecker
-import bayern.kickner.kovexy.tls.newEcKeyPair
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,27 +15,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
-import org.bouncycastle.asn1.x500.X500Name
-import org.bouncycastle.asn1.x509.Extension
-import org.bouncycastle.asn1.x509.GeneralName
-import org.bouncycastle.asn1.x509.GeneralNames
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
-import java.io.OutputStream
-import java.math.BigInteger
 import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.Socket
-import java.security.KeyStore
-import java.util.Date
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLServerSocket
-import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,80 +34,6 @@ class HealthCheckTest {
 
     @AfterTest
     fun closeClients() = clients.close()
-
-    /**
-     * A backend that hands every request to [answer]. With [certificateName] it speaks TLS with a self-signed
-     * certificate for that DNS name, limited to [protocols].
-     */
-    private class RawBackend(
-        certificateName: String? = null,
-        protocols: Array<String> = arrayOf("TLSv1.3", "TLSv1.2"),
-        address: InetAddress = InetAddress.getByName("127.0.0.1"),
-        private val answer: (Socket) -> Unit,
-    ) : AutoCloseable {
-        private val server: ServerSocket =
-            if (certificateName == null) ServerSocket(0, 50, address)
-            else (context(certificateName).serverSocketFactory.createServerSocket(0, 50, address) as SSLServerSocket).apply { enabledProtocols = protocols }
-
-        /** The head of every request, line by line. */
-        val heads = CopyOnWriteArrayList<List<String>>()
-
-        /** Connections that carried a request, and those of them that Kovexy has not ended yet. */
-        val connections = AtomicInteger()
-        val open = AtomicInteger()
-        val address = HostPort(address.hostAddress.let { if (':' in it) "::1" else it }, server.localPort)
-
-        init {
-            thread(isDaemon = true) {
-                while (server.isClosed.not()) {
-                    val socket = runCatching { server.accept() }.getOrNull() ?: break
-                    thread(isDaemon = true) { runCatching { socket.use(::serve) } }
-                }
-            }
-        }
-
-        private fun serve(socket: Socket) {
-            val head = head(socket) ?: return
-            connections.incrementAndGet()
-            open.incrementAndGet()
-            try {
-                heads += head
-                answer(socket)
-                // Until Kovexy ends the connection, or resets it
-                socket.getInputStream().copyTo(OutputStream.nullOutputStream())
-            } finally {
-                open.decrementAndGet()
-            }
-        }
-
-        private fun head(socket: Socket): List<String>? {
-            val bytes = StringBuilder()
-            while (bytes.endsWith("\r\n\r\n").not()) {
-                val b = socket.getInputStream().read()
-                if (b < 0) return null
-                bytes.append(b.toChar())
-            }
-            return bytes.toString().trimEnd().split("\r\n")
-        }
-
-        override fun close() = server.close()
-
-        private fun context(name: String): SSLContext {
-            val pair = newEcKeyPair()
-            val subject = X500Name("CN=$name")
-            val certificate = JcaX509CertificateConverter().getCertificate(
-                JcaX509v3CertificateBuilder(subject, BigInteger.ONE, Date(), Date(System.currentTimeMillis() + 3_600_000), subject, pair.public)
-                    .addExtension(Extension.subjectAlternativeName, false, GeneralNames(GeneralName(GeneralName.dNSName, name)))
-                    .build(JcaContentSignerBuilder("SHA256withECDSA").build(pair.private)),
-            )
-            val store = KeyStore.getInstance("PKCS12").apply {
-                load(null)
-                setKeyEntry("k", pair.private, CharArray(0), arrayOf(certificate))
-            }
-            val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, CharArray(0)) }
-            return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }
-        }
-    }
 
     /**
      * Checks [backend] until its state changes, at most [wait]. A backend that shall be found up starts as down, so
@@ -161,11 +67,6 @@ class HealthCheckTest {
         return state
     }
 
-    private fun Socket.send(text: String) = getOutputStream().run {
-        write(text.toByteArray(Charsets.ISO_8859_1))
-        flush()
-    }
-
     private fun Socket.ok() = send("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
 
     private suspend fun assertNothingOpen(backend: RawBackend) {
@@ -178,7 +79,7 @@ class HealthCheckTest {
 
     @Test
     fun skipCertVerifyAcceptsACertificateForAnotherName(): Unit = runBlocking {
-        RawBackend("other.test") { it.ok() }.use { backend ->
+        RawBackend("other.test") { ok() }.use { backend ->
             val state = check(backend, skipCertVerify = true)
             assertTrue(state.healthy, state.lastError)
         }
@@ -186,7 +87,7 @@ class HealthCheckTest {
 
     @Test
     fun aBackendThatOnlySpeaksTls13IsReached(): Unit = runBlocking {
-        RawBackend("other.test", arrayOf("TLSv1.3")) { it.ok() }.use { backend ->
+        RawBackend("other.test", arrayOf("TLSv1.3")) { ok() }.use { backend ->
             val state = check(backend, skipCertVerify = true)
             assertTrue(state.healthy, state.lastError)
         }
@@ -194,7 +95,7 @@ class HealthCheckTest {
 
     @Test
     fun withoutSkipCertVerifyAnUntrustedCertificateIsRefused(): Unit = runBlocking {
-        RawBackend("other.test") { it.ok() }.use { backend ->
+        RawBackend("other.test") { ok() }.use { backend ->
             assertFalse(check(backend, startsUp = true, skipCertVerify = false).healthy)
             assertTrue(backend.heads.isEmpty(), "No request to a backend nobody vouches for")
         }
@@ -205,9 +106,9 @@ class HealthCheckTest {
         val sent = AtomicLong()
         val line = "X-Filler: ${"a".repeat(1000)}\r\n"
         RawBackend {
-            it.send("HTTP/1.1 200 OK\r\n")
+            send("HTTP/1.1 200 OK\r\n")
             while (true) {
-                it.send(line)
+                send(line)
                 sent.addAndGet(line.length.toLong())
             }
         }.use { backend ->
@@ -219,7 +120,7 @@ class HealthCheckTest {
 
     @Test
     fun theStatusCountsBeforeTheBodyAndTheBodyIsNeverRead(): Unit = runBlocking {
-        RawBackend { it.send("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nx") }.use { backend ->
+        RawBackend { send("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nx") }.use { backend ->
             val state = check(backend, timeout = 60.seconds)
             assertTrue(state.healthy, state.lastError)
             assertNothingOpen(backend)
@@ -229,8 +130,8 @@ class HealthCheckTest {
     @Test
     fun anInterimAnswerIsNotTheStatus(): Unit = runBlocking {
         RawBackend {
-            it.send("HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\n")
-            it.ok()
+            send("HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\n")
+            ok()
         }.use { backend ->
             val state = check(backend)
             assertTrue(state.healthy, state.lastError)
@@ -239,7 +140,7 @@ class HealthCheckTest {
 
     @Test
     fun aRedirectIsTheStatusAndIsNotFollowed(): Unit = runBlocking {
-        RawBackend { it.send("HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 0\r\n\r\n") }.use { backend ->
+        RawBackend { send("HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 0\r\n\r\n") }.use { backend ->
             val state = check(backend, expectStatus = 302)
             assertTrue(state.healthy, state.lastError)
             assertTrue(backend.heads.all { it.first() == "GET /health HTTP/1.1" }, backend.heads.toString())
@@ -249,7 +150,7 @@ class HealthCheckTest {
     /** An app behind a login may well answer 401 when it is fine. */
     @Test
     fun a401IsAStatusLikeAnyOther(): Unit = runBlocking {
-        RawBackend { it.send("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n") }.use { backend ->
+        RawBackend { send("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n") }.use { backend ->
             val state = check(backend, expectStatus = 401)
             assertTrue(state.healthy, state.lastError)
         }
@@ -271,7 +172,7 @@ class HealthCheckTest {
     fun aSlowBackendHasTheWholeTimeout(): Unit = runBlocking {
         RawBackend {
             Thread.sleep(2000)
-            it.ok()
+            ok()
         }.use { backend ->
             val shortLived = BackendClients.create(LimitsConfig(backendKeepAlive = 1.seconds))
             val state = check(backend, timeout = 6.seconds, clients = shortLived)
@@ -283,24 +184,24 @@ class HealthCheckTest {
     /** The reason goes to the admin UI and into webhooks. Jetty puts a dump of its connection into some messages. */
     @Test
     fun theReasonIsReadable(): Unit = runBlocking {
-        RawBackend { it.shutdownOutput() }.use { backend ->
+        RawBackend { shutdownOutput() }.use { backend ->
             assertEquals("health check failed: connection closed", check(backend, startsUp = true).lastError)
         }
-        RawBackend { it.send("SSH-2.0-OpenSSH_10.0\r\n\r\n") }.use { backend ->
+        RawBackend { send("SSH-2.0-OpenSSH_10.0\r\n\r\n") }.use { backend ->
             assertEquals("health check failed: HTTP protocol violation: bad response", check(backend, startsUp = true).lastError)
         }
     }
 
     @Test
     fun aWrongStatusNamesBothStatusCodes(): Unit = runBlocking {
-        RawBackend { it.send("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n") }.use { backend ->
+        RawBackend { send("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n") }.use { backend ->
             assertEquals("health check answered 503, expected 200", check(backend, startsUp = true).lastError)
         }
     }
 
     @Test
     fun theRequestNamesTheBackendAndKovexy(): Unit = runBlocking {
-        RawBackend { it.ok() }.use { backend ->
+        RawBackend { ok() }.use { backend ->
             check(backend)
             assertEquals(
                 listOf("GET /health HTTP/1.1", "Connection: close", "Host: ${backend.address}", "User-Agent: Kovexy"),
@@ -311,7 +212,7 @@ class HealthCheckTest {
 
     @Test
     fun anIpv6BackendIsReached(): Unit = runBlocking {
-        RawBackend(address = InetAddress.getByName("::1")) { it.ok() }.use { backend ->
+        RawBackend(address = InetAddress.getByName("::1")) { ok() }.use { backend ->
             val state = check(backend)
             assertTrue(state.healthy, state.lastError)
             assertTrue("Host: [::1]:${backend.address.port}" in backend.heads.first(), backend.heads.first().toString())
@@ -335,7 +236,7 @@ class HealthCheckTest {
      */
     @Test
     fun aCheckOpensItsOwnConnection(): Unit = runBlocking {
-        RawBackend { it.ok() }.use { backend ->
+        RawBackend { ok() }.use { backend ->
             assertEquals(200, clients.httpFor(false, backend.address.host).newRequest("http://${backend.address}/visitor").send().status)
             val state = check(backend, wait = 3.seconds)
             assertTrue(state.healthy, state.lastError)
@@ -364,7 +265,7 @@ class HealthCheckTest {
             "/a#b" to "/a",
         )
         val seen = expected.mapValues { (path, _) ->
-            RawBackend { it.ok() }.use { backend ->
+            RawBackend { ok() }.use { backend ->
                 val state = check(backend, path = path, wait = 2.seconds)
                 backend.heads.firstOrNull()?.first()?.removeSurrounding("GET ", " HTTP/1.1") ?: "nothing: ${state.lastError}"
             }

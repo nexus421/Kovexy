@@ -185,7 +185,8 @@ Delivery is tried three times, with 1 and 3 seconds in between.
 | `maxConnectionsPerAddress` | `256` | Per address, IPv6 per /56, `0` is unlimited. Loopback and `trustedProxies` are not limited |
 | `maxAcceptsPerSecond` | `0` (off) | New connections per second, shared by everybody |
 
-- Running downloads, server-sent events and WebSockets are never cut by `backendResponseTimeout`.
+- `backendResponseTimeout` counts for the handshake of a WebSocket too. Running downloads, server-sent events and open
+  WebSockets are never cut by it.
 - Waiting for a backend whose answer has not started does not count as idle for `clientIdleTimeout`.
 - `backendKeepAlive`: WebSockets and health checks always get a connection of their own. A backend that closes a
   connection right after an answer without `Connection: close` can make the next request on it fail with 502, Kovexy

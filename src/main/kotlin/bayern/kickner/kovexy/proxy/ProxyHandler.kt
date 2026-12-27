@@ -40,7 +40,6 @@ import bayern.kickner.kovexy.stats.AccessRecord
 import bayern.kickner.kovexy.stats.FALLBACK_KEY
 import bayern.kickner.kovexy.tls.ACME_CHALLENGE_PREFIX
 import bayern.kickner.kovexy.tls.ChallengeStore
-import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -82,6 +81,7 @@ import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration
 import bayern.kickner.kovexy.web.LOGIN_COOKIE
 import bayern.kickner.kovexy.web.PENDING_COOKIE
 import bayern.kickner.kovexy.web.SESSION_COOKIE
@@ -585,15 +585,18 @@ class ProxyHandler(
             trace.backend = server.name
             val scheme = if (server.config.tls) "wss" else "ws"
             val traffic = WebSocketTraffic()
+            val timeout = responseTimeout()
             try {
-                val client = clients().forServer(server.config.skipCertVerify, server.address.host)
-                call.proxyWebSocket(client, "$scheme://${server.address}$path$query", headers, headers["Host"] ?: server.address.toString(), webSockets, traffic, tag)
+                val client = clients().webSocketFor(server.config.skipCertVerify, server.address.host)
+                call.proxyWebSocket(client, "$scheme://${server.address}$path$query", headers, headers["Host"] ?: server.address.toString(), webSockets, traffic, tag, timeout)
                 trace.status = 101
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WebSocketRefusedException) {
                 trace.reason = "websocket refused by backend"
                 respondText(call, trace, neutralPage(e.status.value, e.status.description, "The service refused the connection."), ContentType.Text.Html, e.status)
+            } catch (e: TimeoutException) {
+                backendTimedOut(call, server, timeout, trace)
             } catch (e: Throwable) {
                 if (trace.status == 0) backendFailed(call, server, e, trace)
             } finally {
@@ -763,9 +766,7 @@ class ProxyHandler(
         // Ends an exchange that is still running, its connection is closed instead of going back to the pool
         request.abort(error)
         if (timedOut.get()) {
-            trace.reason = "backend timeout"
-            staticLog(KLogger.Level.DEBUG, TAG) { "Backend ${server.address} sent no answer within $timeout" }
-            runCatching { respondText(call, trace, neutralPage(504, "Gateway Timeout", "The service did not answer in time."), ContentType.Text.Html, HttpStatusCode.GatewayTimeout) }
+            backendTimedOut(call, server, timeout, trace)
             return
         }
         if (error.isVisitorGone()) {
@@ -888,11 +889,18 @@ class ProxyHandler(
     /** Last warning about a refused certificate per server address. */
     private val certificateWarnings = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    /** Answers 504, the backend sent no answer within [timeout] (`limits.backendResponseTimeout`). */
+    private suspend fun backendTimedOut(call: ApplicationCall, server: Backend, timeout: Duration, trace: Trace) {
+        trace.reason = "backend timeout"
+        staticLog(KLogger.Level.DEBUG, TAG) { "Backend ${server.address} sent no answer within $timeout" }
+        runCatching { respondText(call, trace, neutralPage(504, "Gateway Timeout", "The service did not answer in time."), ContentType.Text.Html, HttpStatusCode.GatewayTimeout) }
+    }
+
     /** Answers 502 and marks the server down on a connection error (passive health check, Zoraxy). */
     private suspend fun backendFailed(call: ApplicationCall, server: Backend, error: Throwable, trace: Trace) {
         val connectError = error.isConnectError()
         if (connectError) server.markHealth(false, "connection failed: ${error.reason()}", clock(), events)
-        val certificateError = generateSequence(error) { it.cause }.any { it is java.security.cert.CertificateException || it::class.simpleName == "TLSException" }
+        val certificateError = generateSequence(error) { it.cause }.any { it is java.security.cert.CertificateException }
         trace.reason = when {
             connectError -> "backend unreachable"
             certificateError -> "backend certificate refused"
@@ -950,7 +958,7 @@ internal fun isKovexyBasicCredential(header: String?, profiles: List<AccessProfi
 
 /** Whether [this] means the backend could not be connected at all. */
 private fun Throwable.isConnectError(): Boolean = generateSequence(this) { it.cause }.any {
-    it is ConnectException || it is ConnectTimeoutException || it is UnresolvedAddressException ||
+    it is ConnectException || it is UnresolvedAddressException ||
         it is UnknownHostException || it is NoRouteToHostException || it is java.net.SocketTimeoutException && it.message?.contains("connect", true) == true
 }
 

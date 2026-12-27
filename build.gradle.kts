@@ -32,16 +32,14 @@ dependencies {
 
     implementation("io.ktor:ktor-server-core:$ktorVersion")
     implementation("io.ktor:ktor-server-jetty-jakarta:$ktorVersion")
-    // Forwards plain HTTP to the backends, the version Ktor's Jetty engine brings, see proxy/BackendClients.kt
+    // Everything towards the backends, the version Ktor's Jetty engine brings, see proxy/BackendClients.kt
     implementation("org.eclipse.jetty:jetty-client:12.1.15")
+    implementation("org.eclipse.jetty.websocket:jetty-websocket-core-client:12.1.15")
     implementation("io.ktor:ktor-server-websockets:$ktorVersion")
     implementation("io.ktor:ktor-server-html-builder:$ktorVersion")
     implementation("io.ktor:ktor-server-status-pages:$ktorVersion")
     implementation("io.ktor:ktor-server-sse:$ktorVersion")
     implementation("io.ktor:ktor-client-core:$ktorVersion")
-    // Ktor CIO client only for WebSockets and active health checks, plain HTTP goes through Jetty's client
-    implementation("io.ktor:ktor-client-cio:$ktorVersion")
-    implementation("io.ktor:ktor-client-websockets:$ktorVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-html-jvm:0.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
@@ -59,6 +57,8 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("io.ktor:ktor-server-test-host:$ktorVersion")
     testImplementation("io.ktor:ktor-server-cio:$ktorVersion")
+    testImplementation("io.ktor:ktor-client-cio:$ktorVersion")
+    testImplementation("io.ktor:ktor-client-websockets:$ktorVersion")
     // Fuzz tests (src/test/kotlin/bayern/kickner/kovexy/fuzz), see docs/development.md "Fuzz tests"
     testImplementation("com.code-intelligence:jazzer-junit:0.30.0")
 }

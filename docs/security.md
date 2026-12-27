@@ -151,9 +151,13 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   `trustedProxies` are not limited per address.
 - `limits.maxAcceptsPerSecond` pauses accepting.
 - Kovexy counts open TCP connections itself, Jetty's `ConnectionLimit` miscounts TLS connections with ALPN.
+- Response headers of a backend are limited to 64 KiB, those of a WebSocket handshake too. More gets 502 and fails a
+  health check.
 - WebSocket frames: up to 1 MiB from visitors, 16 MiB from backends, a bigger frame closes the connection.
 - At most 128 WebSockets in total and 16 per address (IPv6 per /56), one more gets 503. The place is taken before
   the handshake, so parallel handshakes cannot get past the limit.
+- The place is free again once the backend refuses the handshake or `limits.backendResponseTimeout` is over, so a
+  backend that never answers cannot use up all places. With `"0s"` it can.
 - The relay waits until each frame is written, a side that stops reading slows the other down instead of filling
   the memory. Each frame must be taken within 30 seconds, else the WebSocket ends on both sides.
 - A WebSocket that a profile lets in by who the visitor is (an allow list, Basic Auth) needs an `Origin`
@@ -198,14 +202,11 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 
 **Known limits**
 
-- Response headers of a backend are limited to 64 KiB for plain HTTP and health checks, more gets 502 and fails the
-  check. WebSocket handshakes go through another client without that limit. A backend that sends endless header lines
-  there can fill the memory and end Kovexy. Only add backends you trust that far.
 - A browser sends each WebSocket message as one frame. An app that sends more than 1 MiB per message from the browser
   does not work behind Kovexy.
-- A visitor who stops reading holds what the app sends until the relay gives up after about 35 seconds: about 5 MiB
-  per WebSocket even with small frames, a few frames of up to 16 MiB with big ones. 128 such WebSockets hold more than
-  the heap. Only somebody who can make an app send that much (usually after its login) can fill the memory that way.
+- A visitor who stops reading holds what the app sends until the relay gives up after about 35 seconds: about 2 MiB
+  per WebSocket with small frames, a few frames of up to 16 MiB with big ones. 128 such WebSockets with big frames hold
+  more than the heap. Only somebody who can make an app send that much (usually after its login) can fill the memory that way.
   An access profile in front of the app keeps strangers away from it.
 - Each WebSocket frame must reach the visitor within 30 seconds. A visitor who reads steadily but slower than about
   4.5 Mbit/s loses the WebSocket at a frame of 16 MiB.

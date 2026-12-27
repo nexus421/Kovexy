@@ -75,9 +75,10 @@ In this order:
 - A backend that breaks off in the middle of an answer is logged as `backend aborted`. The answer breaks off at the
   visitor too, so half a download never looks complete. Before the first byte of the body the visitor gets 502.
 - Up and down go to the webhook events `backendDown` and `backendUp`.
-- **WebSockets** work without a setting. A refused handshake passes its status (403 for example). A WebSocket without
-  any traffic for 60 minutes is closed, after a config change open ones close after `webSocketCloseDelay`. When the
-  backend goes away the visitor's connection is closed at once, so the app in the browser can reconnect.
+- **WebSockets** work without a setting. A refused handshake passes its status (403 for example), one without an answer
+  gets 504 like any other request. A WebSocket without any traffic for 60 minutes is closed, after a config change open
+  ones close after `webSocketCloseDelay`. When the backend goes away the visitor's connection is closed at once, so the
+  app in the browser can reconnect.
 - **"Add backend" lists the ports that listen on this host**, read from `/proc/net/tcp`:
   - "Take" checks what answers there (HTTPS first, then HTTP) and fills in the form. Nothing is saved until "Save".
   - Kovexy's own ports and SSH are hidden. `0.0.0.0` is offered as `127.0.0.1`.
