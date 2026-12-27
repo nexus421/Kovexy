@@ -11,8 +11,8 @@ private const val MAX_DIFF_LINES = 4000
 
 /**
  * The config with every secret replaced by [MASK]: password hash, the OIDC client secret of the admin login, Basic Auth
- * hashes and the values of webhook headers (they usually hold API keys). Empty values stay empty, so the diff still shows when a secret
- * was set or removed.
+ * hashes, the token of a DynDNS request and the values of webhook and request headers (they usually hold API keys).
+ * Empty values stay empty, so the diff still shows when a secret was set or removed.
  */
 fun maskSecrets(config: KovexyConfig): KovexyConfig = config.copy(
     admin = config.admin.copy(
@@ -24,7 +24,11 @@ fun maskSecrets(config: KovexyConfig): KovexyConfig = config.copy(
             basicAuth = profile.basicAuth?.let { auth -> auth.copy(users = auth.users.map { it.copy(hash = it.hash.mask()) }) },
         )
     },
-    dyndnsClients = config.dyndnsClients.map { it.copy(passwordHash = it.passwordHash.mask()) },
+    dyndnsClients = config.dyndnsClients.map { client ->
+        client.copy(passwordHash = client.passwordHash.mask(), request = client.request?.let { request ->
+            request.copy(url = maskUrl(request.url), headers = request.headers.mapValues { it.value.mask() }, token = request.token.mask())
+        })
+    },
     // A request header for the backend often carries a token (`Authorization: Bearer ...`), like webhook headers
     domains = config.domains.map { domain ->
         domain.copy(requestHeaders = domain.requestHeaders.map { it.copy(value = it.value.mask()) })
@@ -34,9 +38,10 @@ fun maskSecrets(config: KovexyConfig): KovexyConfig = config.copy(
 
 private fun String.mask(): String = if (isEmpty()) "" else MASK
 
-/** Scheme and host of a webhook URL only: Discord, Slack and Telegram carry the token in the path. */
+/** Scheme and host of a URL only: Discord, Slack and Telegram carry the token in the path. */
 private fun maskUrl(url: String): String {
-    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url.mask()
+    // The braces of placeholders are no valid URL
+    val uri = runCatching { java.net.URI(url.replace("{{", "").replace("}}", "")) }.getOrNull() ?: return url.mask()
     val rest = url.length > "${uri.scheme}://${uri.rawAuthority}".length
     return "${uri.scheme}://${uri.host ?: ""}${if (uri.port > 0) ":${uri.port}" else ""}${if (rest) "/$MASK" else ""}"
 }
@@ -52,8 +57,14 @@ private fun secretChanges(old: KovexyConfig, new: KovexyConfig): List<String> = 
         }
     }
     new.dyndnsClients.forEach { client ->
-        val before = old.dyndnsClients.firstOrNull { it.name == client.name }?.passwordHash
-        if (before != null && before != client.passwordHash) add("password of DynDNS client ${client.name}")
+        val oldClient = old.dyndnsClients.firstOrNull { it.name == client.name } ?: return@forEach
+        if (oldClient.passwordHash != client.passwordHash) add("password of DynDNS client ${client.name}")
+        val before = oldClient.request ?: return@forEach
+        val request = client.request ?: return@forEach
+        val where = "of the request of DynDNS client ${client.name}"
+        if (before.token != request.token) add("token $where")
+        if (before.url != request.url) add("URL $where")
+        request.headers.forEach { (name, value) -> if (before.headers[name] != null && before.headers[name] != value) add("header $name $where") }
     }
     new.domains.forEach { domain ->
         val oldDomain = old.domains.firstOrNull { it.name == domain.name } ?: return@forEach

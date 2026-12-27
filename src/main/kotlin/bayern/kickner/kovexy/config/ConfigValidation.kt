@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.config
 
+import bayern.kickner.kovexy.REFUSED_HEADERS
 import bayern.kickner.kovexy.proxy.ADMIN_RELAY_HEADER
 import bayern.kickner.kovexy.proxy.REFUSED_METHODS
 import bayern.kickner.kovexy.proxy.foldName
@@ -7,6 +8,11 @@ import bayern.kickner.kovexy.i18n.LANGUAGES
 import bayern.kickner.kovexy.auth.MAX_HASH_MEMORY_MIB
 import bayern.kickner.kovexy.auth.isValidBcryptHash
 import bayern.kickner.kovexy.auth.isValidPasswordHash
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.net.URI
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -191,6 +197,77 @@ private fun MutableList<String>.validateDyndnsClient(owner: String, client: Dynd
     if (client.passwordHash.matches("[0-9a-f]{64}".toRegex()).not()) add("$owner.passwordHash must be the SHA-256 of the password as 64 lower case hex digits")
     if (client.profiles.isEmpty()) add("$owner needs at least one access profile")
     client.profiles.forEach { if (it !in profiles) add("$owner.profiles \"$it\" is no access profile") }
+    client.request?.let { validateDyndnsRequest("$owner.request", it) }
+}
+
+private val requestPlaceholders = listOf(IPV4_PLACEHOLDER, IPV6_PLACEHOLDER, TOKEN_PLACEHOLDER)
+
+/** [text] with filled placeholders. The samples are as long as the placeholders, so a place in the text stays the same. */
+private fun withSamples(text: String): String = requestPlaceholders.fold(text) { filled, name -> filled.replace(name, "x".repeat(name.length)) }
+
+/** No problem repeats a value: path, query, headers and body can all hold a secret. */
+private fun MutableList<String>.validateDyndnsRequest(owner: String, request: DyndnsRequest) {
+    validateRequestUrl("$owner.url", request.url)
+    request.headers.forEach { (name, value) ->
+        when {
+            headerName.matches(name).not() -> add("$owner has a header without a valid name")
+            name.lowercase() in REFUSED_HEADERS -> add("$owner header $name cannot be set")
+            value.any(Char::isISOControl) -> add("$owner header $name must not contain line breaks or control characters")
+        }
+    }
+    if (request.token.any(Char::isISOControl)) add("$owner.token must not contain line breaks or control characters")
+    validateRequestBody("$owner.body", request)
+
+    val parts = listOf("$owner.url" to request.url, "$owner.body" to request.body) +
+        request.headers.filterKeys(headerName::matches).map { (name, value) -> "$owner header $name" to value }
+    parts.filter { (_, text) -> "{{" in withSamples(text) }.forEach { (part, _) ->
+        add("$part has an unknown placeholder, only $IPV4_PLACEHOLDER, $IPV6_PLACEHOLDER and $TOKEN_PLACEHOLDER exist")
+    }
+    if (parts.none { (_, text) -> IPV4_PLACEHOLDER in text || IPV6_PLACEHOLDER in text }) add("$owner needs $IPV4_PLACEHOLDER or $IPV6_PLACEHOLDER in the url, a header or the body")
+    if (request.token.isEmpty() && parts.any { (_, text) -> TOKEN_PLACEHOLDER in text }) add("$owner.token must not be empty, the request uses $TOKEN_PLACEHOLDER")
+}
+
+private fun MutableList<String>.validateRequestUrl(owner: String, url: String) {
+    val authority = url.substringAfter("://").takeWhile { it !in "/?#" }
+    when {
+        // The reported address must not decide where the token goes
+        "{{" in authority -> add("$owner must not have a placeholder in the host")
+        // Neither is ever sent, the request would only fail without a hint
+        '@' in authority -> add("$owner must not contain a user name or password, use a header")
+        '#' in url -> add("$owner must not contain a #, nothing after it is sent")
+        // The braces of an unknown placeholder are a problem of their own
+        else -> checkAbsoluteUrl(owner, withSamples(url).replace("{{", "").replace("}}", ""))?.let(::add)
+    }
+}
+
+private fun MutableList<String>.validateRequestBody(owner: String, request: DyndnsRequest) {
+    val type = request.headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value ?: "application/json"
+    when {
+        request.body.isEmpty() -> Unit
+        request.method == RequestMethod.GET -> add("$owner must be empty with GET")
+        type.contains("json", ignoreCase = true) -> jsonProblem(request.body)?.let { add("$owner is no valid JSON$it") }
+    }
+}
+
+private val jsonNumber = """-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?""".toRegex()
+private val errorOffset = """at offset (\d+)""".toRegex()
+
+/** Where [body] is no JSON, `null` if it is fine. */
+private fun jsonProblem(body: String): String? {
+    val text = withSamples(body)
+    val bareText = runCatching { Json.parseToJsonElement(text).hasBareText() }.getOrElse { error ->
+        // Only the place, the parser quotes the text
+        val offset = errorOffset.find(error.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: return ""
+        return ", see line ${text.take(offset).count { it == '\n' } + 1}"
+    }
+    return if (bareText) ", text and placeholders need quotes" else null
+}
+
+/** Whether a value is text without quotes, kotlinx.serialization lets it pass. */
+private fun JsonElement.hasBareText(): Boolean = when (this) {
+    is JsonObject -> values.any { it.hasBareText() }
+    is JsonArray -> any { it.hasBareText() }
+    is JsonPrimitive -> isString.not() && content !in setOf("true", "false", "null") && jsonNumber.matches(content).not()
 }
 
 private fun MutableList<String>.validateHeaderRule(owner: String, rule: HeaderRule) {

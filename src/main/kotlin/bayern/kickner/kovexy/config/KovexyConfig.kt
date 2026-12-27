@@ -298,12 +298,46 @@ data class DomainConfig(
  * @property name User name of the client, letters, digits, `.`, `_` and `-`, at most 64 characters.
  * @property passwordHash SHA-256 of the generated password as lower case hex.
  * @property profiles Names of the access profiles that get the reported addresses.
+ * @property request Tells one more place about a new address, for example a DNS provider. One per client is enough
+ *   (decided on 27.12.2026): further names point at the updated one with a CNAME.
  */
 @Serializable
 data class DyndnsClient(
     val name: String,
     val passwordHash: String,
     val profiles: List<String>,
+    val request: DyndnsRequest? = null,
+)
+
+/** How a [DyndnsRequest] is sent. */
+@Serializable
+enum class RequestMethod { GET, POST, PUT, PATCH }
+
+/** Stands for the reported IPv4 address in a [DyndnsRequest], for example `1.2.3.4`. */
+const val IPV4_PLACEHOLDER = "{{ipv4}}"
+
+/** Stands for the reported IPv6 network in a [DyndnsRequest] with its prefix length, for example `2001:db8:1:2::/64`. */
+const val IPV6_PLACEHOLDER = "{{ipv6}}"
+
+/** Stands for [DyndnsRequest.token]. */
+const val TOKEN_PLACEHOLDER = "{{token}}"
+
+/**
+ * A HTTP request after a [DyndnsClient] reported a new address. Kovexy knows no provider, only this request.
+ * [url], the values of [headers] and [body] may contain [IPV4_PLACEHOLDER], [IPV6_PLACEHOLDER] and [TOKEN_PLACEHOLDER].
+ *
+ * @property url `https` URL (`http` only for localhost), without a placeholder in the host.
+ * @property headers Request headers. Without `Content-Type` a [body] is sent as `application/json`.
+ * @property body Empty for none, always empty with `GET`. It is readable in the audit log, a secret belongs into [token].
+ * @property token Secret for the target. It has a field of its own, so the rest of the request can be shown and shared.
+ */
+@Serializable
+data class DyndnsRequest(
+    val method: RequestMethod = RequestMethod.POST,
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val body: String = "",
+    val token: String = "",
 )
 
 /** What answers the requests of a domain. */

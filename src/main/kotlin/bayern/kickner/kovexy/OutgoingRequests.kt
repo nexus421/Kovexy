@@ -42,7 +42,7 @@ private val CONNECT_TIMEOUT = 10.seconds
 private const val MAX_REASON_LENGTH = 200
 
 /** Headers the client sets itself. Ktor would leave most of them out without a word. */
-private val REFUSED_HEADERS = setOf("connection", "content-length", "expect", "host", "upgrade")
+internal val REFUSED_HEADERS = setOf("connection", "content-length", "expect", "host", "upgrade")
 
 private val direct: HttpClient by lazy { outgoingClient(followRedirects = false) }
 private val downloads: HttpClient by lazy { outgoingClient(followRedirects = true) }
