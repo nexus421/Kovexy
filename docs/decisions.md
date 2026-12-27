@@ -31,6 +31,11 @@ backend, a misused admin login, a crafted backup or a local process are named, n
 - **`Expect: 100-continue` goes on to the backend:** one that never answers `100` (an HTTP/1.0 server) leaves the
   request hanging until the client gives up. Browsers do not send it, and dropping it would keep a backend from refusing
   an upload before its body.
+- **One client per job:** Jetty's client for everything towards backends (HTTP, WebSockets, health checks), because it
+  passes frames and headers on untouched and has limits for both. Ktor over the JDK's client for Kovexy's own requests
+  (webhooks, OIDC, update check, country data), because TLS comes with the updates of the JDK and one time limit covers
+  the whole request. Ktor's CIO client only speaks TLS 1.2, checks names even when told not to and has no limit for
+  headers.
 - **WebSocket handshakes are checked as strictly as the standard asks:** a backend with a wrong `Sec-WebSocket-Accept`,
   or a subprotocol or extension nobody asked for, gets 502. Browsers refuse such an answer too.
 - **A visitor who leaves during a WebSocket handshake** is not noticed. The place is taken until the backend answers or
