@@ -16,6 +16,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   - At most 4 calls to the provider at a time, 2 per address, so one visitor cannot block other logins. A login that
     finds them taken, or whose discovery fails, gets 503 and counts as no failure. A failed token exchange counts, also
     when the provider cannot be reached for it (see [Decisions](decisions.md)).
+  - A call ends after 10 seconds, also in the middle of an answer, and reads at most 256 KiB. A provider that hangs
+    cannot block later logins.
   - A login whose token exchange ends after a change of the login mode or the provider creates no session.
   - Restrict the client to a group at the provider. `allowedSubjects` is a second barrier, checked again in the
     password step of mode `both`.

@@ -69,7 +69,7 @@ fun main(args: Array<String>) {
     staticLog(KLogger.Level.INFO, TAG) { "Kovexy $appVersion starting, data in ${dataDir.absolutePath}" }
     ensureAdminPassword(store)
 
-    val kovexy = createKovexy(store, latestRelease = ::fetchLatestRelease)
+    val kovexy = createKovexy(store, latestRelease = { fetchLatestRelease() })
     runCatching { kovexy.start() }.onFailure {
         val bindFailed = generateSequence(it) { e -> e.cause }.any { e -> e is BindException }
         staticLog(KLogger.Level.CRASH, TAG) { "Kovexy could not start: ${if (bindFailed) it.message else it.stackTraceToString()}" }

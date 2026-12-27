@@ -108,7 +108,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
     get("/auth/start") {
         val oidc = kovexy.oidc
         if (kovexy.config.admin.loginMode == LoginMode.PASSWORD || oidc == null) return@get call.respondRedirect("/login")
-        when (val start = withContext(Dispatchers.IO) { oidc.startLogin() }) {
+        when (val start = oidc.startLogin()) {
             is ResultOf2.Success -> {
                 // Lax, so the cookie survives the top-level navigation back from the provider
                 call.response.cookies.append(shortCookie(LOGIN_COOKIE, start.value.cookie, 600, "Lax"))
@@ -142,7 +142,7 @@ fun Route.authRoutes(kovexy: Kovexy) {
         // the SameSite=Lax cookie never goes along with an image or a frame. No failure, no event, no webhook.
         if (loginCookie == null) return@get call.loginPage(kovexy, loginErrorText(LoginError.UnknownAttempt), HttpStatusCode.Forbidden)
         val clientKey = parseIpLiteral(ip)?.let { addressKey(InetAddress.getByAddress(it)) }
-        val result = withContext(Dispatchers.IO) { oidc.finishLogin(loginCookie, q["state"], q["code"], q["error"], q["error_description"], clientKey) }
+        val result = oidc.finishLogin(loginCookie, q["state"], q["code"], q["error"], q["error_description"], clientKey)
         val claims = when (result) {
             is ResultOf2.Success -> result.value
             is ResultOf2.Failure -> {

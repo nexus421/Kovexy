@@ -5,6 +5,7 @@ import bayern.kickner.kovexy.auth.OidcClient
 import bayern.kickner.kovexy.config.OidcConfig
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import kotlin.test.AfterTest
@@ -47,7 +48,7 @@ class OidcTokenResponseTest {
     }
 
     /** Runs a login whose token endpoint answers [response] and returns why it failed. */
-    private fun failedLogin(response: String): LoginError {
+    private suspend fun failedLogin(response: String): LoginError {
         tokenResponse = response
         val client = OidcClient(OidcConfig(issuer = issuer, clientId = "kovexy", clientSecret = "secret"), "https://admin.example.com/auth/callback")
         val start = (client.startLogin() as ResultOf2.Success).value
@@ -57,7 +58,7 @@ class OidcTokenResponseTest {
     }
 
     @Test
-    fun anUnreadableTokenResponseKeepsItsTokensOutOfTheReason(): Unit {
+    fun anUnreadableTokenResponseKeepsItsTokensOutOfTheReason(): Unit = runBlocking {
         listOf(
             """{"access_token":"SECRET-ACCESS-TOKEN","refresh_token":"SECRET-REFRESH-TOKEN","id_token":123}""",
             """{"access_token":"SECRET-ACCESS-TOKEN","refresh_token":"SECRET-REFRESH-TOKEN","id_token":"x""",
@@ -67,5 +68,13 @@ class OidcTokenResponseTest {
             assertEquals(LoginError.InvalidToken("Token response is not valid JSON"), error, "for $response")
             assertTrue("SECRET" !in error.toString(), "No token in the reason: $error")
         }
+    }
+
+    /** A provider that sends without end must not fill the memory. */
+    @Test
+    fun aHugeAnswerIsCut(): Unit = runBlocking {
+        val padding = " ".repeat(OidcClient.MAX_PROVIDER_ANSWER_BYTES)
+        assertEquals(LoginError.InvalidToken("Token response is not valid JSON"), failedLogin("""{"id_token":"x"$padding}"""))
+        assertTrue(failedLogin("""{"id_token":"x"}""") != LoginError.InvalidToken("Token response is not valid JSON"), "the same answer without padding is read")
     }
 }

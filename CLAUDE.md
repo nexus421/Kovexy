@@ -89,6 +89,8 @@ Invariants, keep them when adding code:
 - Kovexy never stays down (docs/deployment.md "Coming back by itself"): nothing outside the proxy ports (admin UI,
   database, webhooks) may stop the proxy from starting, and the systemd unit restarts every end. Keep the watchdog's
   probe port (`ProxyServer.probePort`) answering without a connection limit.
+- One client per job: everything towards backends goes through Jetty (`BackendClients`), Kovexy's own requests to the
+  outside through `OutgoingRequests.kt` (limits for time and size, errors without secrets).
 - The proxy path never waits for SQLite: `AccessLog.record` only queues.
 - Never log passwords, keys, tokens, cookies or query strings. The access log stores the path without query.
 - Config changes go through `call.saveConfig` in the admin UI, so the audit log knows who. Secrets never reach the

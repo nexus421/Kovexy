@@ -170,7 +170,9 @@ Everything lives in `<dataDir>/kovexy.json`. The admin UI writes it, edits by ha
 | `events` | all | `certIssued`, `certFailed`, `backendDown`, `backendUp`, `ipBanned`, `adminLoginFailed`, `configChanged`, `configInvalid`, `databaseReplaced`, `adminUnavailable`, `adminAvailable` |
 | `bundleWindow` | `"60s"` | `ipBanned` and `adminLoginFailed`: the first is sent at once, more within the window as one message |
 
-Delivery is tried three times, with 1 and 3 seconds in between.
+- Delivery is tried three times, with 1 and 3 seconds in between. Only the status of the answer counts, a redirect is a
+  failure.
+- `Host`, `Connection`, `Content-Length`, `Expect` and `Upgrade` cannot be set as header, delivery then fails.
 
 ### `limits`
 

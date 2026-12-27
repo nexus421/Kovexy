@@ -41,6 +41,9 @@ private val CONNECT_TIMEOUT = 10.seconds
 /** Longest reason in an [OutgoingException]. */
 private const val MAX_REASON_LENGTH = 200
 
+/** Headers the client sets itself. Ktor would leave most of them out without a word. */
+private val REFUSED_HEADERS = setOf("connection", "content-length", "expect", "host", "upgrade")
+
 private val direct: HttpClient by lazy { outgoingClient(followRedirects = false) }
 private val downloads: HttpClient by lazy { outgoingClient(followRedirects = true) }
 
@@ -49,6 +52,7 @@ private val downloads: HttpClient by lazy { outgoingClient(followRedirects = tru
  *
  * @property url Absolute `http` or `https` URL.
  * @property headers They replace the defaults, `User-Agent: Kovexy` and for a [body] `Content-Type: application/json`.
+ *   `Host`, `Connection`, `Content-Length`, `Expect` and `Upgrade` are refused.
  */
 class OutgoingRequest(
     val url: String,
@@ -138,6 +142,7 @@ private suspend fun <T : Any> HttpClient.exchange(request: OutgoingRequest, time
     // Ktor would send a text that is no URL to localhost
     if (uri?.host == null || uri.scheme !in setOf("http", "https")) throw OutgoingException("Not a http or https URL")
     val host = if (uri.port < 0) uri.host else "${uri.host}:${uri.port}"
+    request.headers.keys.firstOrNull { it.lowercase() in REFUSED_HEADERS }?.let { throw OutgoingException("$host: header $it cannot be set") }
     val contentType = request.headers.entries.firstOrNull { it.key.equals(HttpHeaders.ContentType, ignoreCase = true) }?.value
     val result = runCatching {
         withTimeoutOrNull(timeout) {

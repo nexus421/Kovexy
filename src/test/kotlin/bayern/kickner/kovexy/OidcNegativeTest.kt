@@ -5,6 +5,7 @@ import bayern.kickner.kovexy.auth.OidcClient
 import bayern.kickner.kovexy.auth.validateIdToken
 import bayern.kickner.kovexy.config.OidcConfig
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.util.Base64
@@ -90,16 +91,16 @@ class OidcNegativeTest {
     @AfterTest
     fun tearDown() = server.stop(0)
 
-    private fun start(): Pair<String, String> {
+    private suspend fun start(): Pair<String, String> {
         val start = (client.startLogin() as ResultOf2.Success).value
         return start.cookie to URLDecoder.decode(start.redirectUrl.substringAfter("state=").substringBefore('&'), Charsets.UTF_8)
     }
 
-    private fun finish(cookie: String?, state: String?, code: String? = "code-1", error: String? = null) =
+    private suspend fun finish(cookie: String?, state: String?, code: String? = "code-1", error: String? = null) =
         (client.finishLogin(cookie, state, code, error, null) as ResultOf2.Failure).value
 
     @Test
-    fun aTamperedCallbackIsRefused(): Unit {
+    fun aTamperedCallbackIsRefused(): Unit = runBlocking {
         val (cookie, state) = start()
         assertEquals(LoginError.StateMismatch, finish(cookie, state + "x"), "another state")
         assertEquals(LoginError.StateMismatch, finish(cookie, null), "no state")
@@ -113,14 +114,14 @@ class OidcNegativeTest {
     }
 
     @Test
-    fun anOldLoginCookieIsRefused(): Unit {
+    fun anOldLoginCookieIsRefused(): Unit = runBlocking {
         val (cookie, state) = start()
         clock += OidcClient.ATTEMPT_TTL.inWholeMilliseconds + 1000
         assertEquals(LoginError.UnknownAttempt, finish(cookie, state))
     }
 
     @Test
-    fun aCookieOfAnotherKovexyIsRefused(): Unit {
+    fun aCookieOfAnotherKovexyIsRefused(): Unit = runBlocking {
         val other = OidcClient(OidcConfig(issuer = "http://localhost:${server.address.port}", clientId = "kovexy", clientSecret = "secret"), "https://admin.example.com/auth/callback", clock = { clock })
         val start = (other.startLogin() as ResultOf2.Success).value
         val state = URLDecoder.decode(start.redirectUrl.substringAfter("state=").substringBefore('&'), Charsets.UTF_8)

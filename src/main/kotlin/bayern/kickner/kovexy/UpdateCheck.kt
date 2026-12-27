@@ -9,13 +9,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.io.InputStream
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
 
 private const val TAG = "UpdateCheck"
 
@@ -37,9 +30,6 @@ const val MAX_RELEASE_ANSWER_BYTES = 1024 * 1024
 private val releaseTag = """v(\d{1,9})\.(\d{1,9})\.(\d{1,9})""".toRegex()
 private val plainVersion = """(\d{1,9})\.(\d{1,9})\.(\d{1,9})""".toRegex()
 private val releaseJson = Json { ignoreUnknownKeys = true }
-
-/** No redirects (the JDK default), a release answer comes straight from the API. */
-private val http: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(10.seconds.toJavaDuration()).build() }
 
 @Serializable
 private data class Release(@SerialName("tag_name") val tagName: String)
@@ -63,36 +53,24 @@ fun isNewerVersion(candidate: String, current: String): Boolean {
     return firstDifference.first > firstDifference.second
 }
 
-/**
- * The release version from GitHub's JSON answer, see [releaseVersion].
- *
- * @param body The answer, `null` if it was too large.
- * @return `null` if the answer has no valid `tag_name`.
- */
-fun latestReleaseOf(body: ByteArray?): String? {
-    if (body == null) return null
-    val release = runCatching { releaseJson.decodeFromString<Release>(body.decodeToString()) }.getOrNull()
+/** The release version from GitHub's JSON answer, see [releaseVersion]. @return `null` if it has no valid `tag_name`. */
+private fun latestReleaseOf(answer: String): String? {
+    val release = runCatching { releaseJson.decodeFromString<Release>(answer) }.getOrNull()
     return release?.let { releaseVersion(it.tagName) }
 }
 
-/** Reads at most [MAX_RELEASE_ANSWER_BYTES] of [answer] and returns its release version, see [latestReleaseOf]. */
-fun readReleaseAnswer(answer: InputStream): String? = answer.use { latestReleaseOf(it.readAtMost(MAX_RELEASE_ANSWER_BYTES)) }
-
 /**
- * Asks GitHub for the newest published release. Blocking, at most 10 seconds to connect and 10 for the answer.
+ * Asks GitHub for the newest published release, at most 10 seconds. An answer over [MAX_RELEASE_ANSWER_BYTES] is cut and
+ * then no valid release.
  *
+ * @param url Only tests change it.
  * @return the version, or `null` if GitHub answered with anything but a valid release (404 without releases, 403
  *   or 429 when the rate limit of 60 requests per hour and address is used up).
- * @throws java.io.IOException if GitHub cannot be reached.
+ * @throws OutgoingException if GitHub cannot be reached.
  */
-fun fetchLatestRelease(): String? {
-    val request = HttpRequest.newBuilder(URI(LATEST_RELEASE_API))
-        .timeout(10.seconds.toJavaDuration())
-        .header("Accept", "application/vnd.github+json")
-        .GET()
-        .build()
-    val response = http.send(request, HttpResponse.BodyHandlers.ofInputStream())
-    return response.body().use { body -> if (response.statusCode() == 200) readReleaseAnswer(body) else null }
+suspend fun fetchLatestRelease(url: String = LATEST_RELEASE_API): String? {
+    val answer = sendOutgoing(OutgoingRequest(url, headers = mapOf("Accept" to "application/vnd.github+json")), MAX_RELEASE_ANSWER_BYTES)
+    return if (answer.status == 200) latestReleaseOf(answer.body) else null
 }
 
 /**
@@ -112,7 +90,7 @@ class UpdateCheck(
     private val enabledSetting: () -> Boolean,
     private val clock: () -> Long,
     private val current: String = BuildConfig.VERSION,
-    private val fetchLatest: () -> String?,
+    private val fetchLatest: suspend () -> String?,
 ) {
     /** Newest release GitHub named, `null` before the first successful answer. */
     @Volatile
@@ -143,7 +121,7 @@ class UpdateCheck(
             lastAttempt = now
         }
         return scope.launch(Dispatchers.IO) {
-            runCatching(fetchLatest)
+            runCatching { fetchLatest() }
                 .onSuccess { version -> if (version != null) latest = version }
                 .onFailure { staticLog(KLogger.Level.DEBUG, TAG) { "Update check failed: ${it.message}" } }
         }

@@ -4,22 +4,21 @@ import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.config.WebhookConfig
 import bayern.kickner.kovexy.config.WebhookEvent
+import bayern.kickner.kovexy.OutgoingRequest
 import bayern.kickner.kovexy.formatTimestamp
+import bayern.kickner.kovexy.sendOutgoing
+import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.future.await
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
 
 private const val TAG = "Webhooks"
 
@@ -34,10 +33,6 @@ private const val MAX_BUNDLE_ITEMS = 50
 
 /** Most items a bundle keeps, further ones are only counted. Anonymous failed logins could otherwise fill the memory. */
 private const val MAX_BUNDLE_KEPT = 100
-
-private val http: HttpClient by lazy {
-    HttpClient.newBuilder().connectTimeout(10.seconds.toJavaDuration()).followRedirects(HttpClient.Redirect.NEVER).build()
-}
 
 /** The placeholder name of an event, its JSON name, e.g. `certIssued`. */
 val WebhookEvent.key: String
@@ -142,6 +137,8 @@ class Webhooks(
     private suspend fun attempt(target: WebhookConfig, body: String, tries: Int = RETRY_DELAYS.size + 1): Boolean {
         repeat(tries) { index ->
             val result = runCatching { send(target, body) }
+            // Kovexy stops, that is no failure of the webhook
+            currentCoroutineContext().ensureActive()
             val status = result.getOrNull()
             if (status != null && status in 200..299) return true
             val reason = status?.let { "status $it" } ?: result.exceptionOrNull()?.let { it.message ?: it::class.simpleName }
@@ -153,11 +150,5 @@ class Webhooks(
 }
 
 /** Sends [body] as `POST` to the webhook, `application/json` unless the target sets its own `Content-Type`. */
-private suspend fun post(target: WebhookConfig, body: String): Int {
-    val builder = HttpRequest.newBuilder(URI(target.url))
-        .timeout(10.seconds.toJavaDuration())
-        .POST(HttpRequest.BodyPublishers.ofString(body))
-    if (target.headers.keys.none { it.equals("Content-Type", ignoreCase = true) }) builder.header("Content-Type", "application/json")
-    target.headers.forEach { (name, value) -> builder.header(name, value) }
-    return http.sendAsync(builder.build(), HttpResponse.BodyHandlers.discarding()).await().statusCode()
-}
+private suspend fun post(target: WebhookConfig, body: String): Int =
+    sendOutgoing(OutgoingRequest(target.url, HttpMethod.Post, target.headers, body), maxBytes = 0).status

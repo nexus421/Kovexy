@@ -1,27 +1,30 @@
 package bayern.kickner.kovexy.auth
 
+import bayern.kickner.kovexy.OutgoingAnswer
+import bayern.kickner.kovexy.OutgoingRequest
 import bayern.kickner.kovexy.cleanText
 import bayern.kickner.kovexy.config.OidcConfig
 import bayern.kickner.kovexy.config.isLoopbackHost
 import bayern.kickner.kovexy.randomToken
 import bayern.kickner.kovexy.secureRandom
+import bayern.kickner.kovexy.sendOutgoing
 import bayern.kickner.kovexy.toBase64Url
 import bayern.kickner.klogger.infoLog
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import bayern.kickner.kovexy.ResultOf2
 import java.net.URI
 import java.net.URLEncoder
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.security.MessageDigest
-import java.time.Duration
 import java.util.*
 import java.util.concurrent.Semaphore
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -94,17 +97,17 @@ private fun Throwable.asLoginError(other: (String) -> LoginError): LoginError =
  * OpenID Connect Authorization Code Flow with PKCE (S256) against any provider with a discovery document, without an
  * OIDC or JWT library.
  *
- * HTTP goes through the JDK's [HttpClient]. All calls are blocking and must run off the request thread.
+ * Requests to the provider go through [sendOutgoing].
  *
  * @property config The `oidc` section of the config.
  * @property redirectUri `publicUrl + "/auth/callback"`, registered as callback URL in the provider.
- * @property http HTTP client for discovery and token exchange.
+ * @property timeout Limit for each request to the provider, up to the last byte of its answer.
  * @property clock Unix milliseconds, injectable for tests.
  */
 class OidcClient(
     private val config: OidcConfig,
     private val redirectUri: String,
-    private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
+    private val timeout: Duration = 10.seconds,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -120,9 +123,8 @@ class OidcClient(
     private var discoveryFailedAt = 0L
 
     /**
-     * Limits blocking calls to the provider. Anonymous requests can trigger them (`/auth/start` before the discovery
-     * is cached, `/auth/callback` with a signed cookie), and with a slow or unreachable provider each one holds an IO
-     * thread for up to ten seconds. Without a limit that starves the admin UI.
+     * Limits calls to the provider. Anonymous requests can trigger them (`/auth/start` before the discovery is cached,
+     * `/auth/callback` with a signed cookie), without a limit anybody could make Kovexy flood the provider.
      */
     private val providerCalls = Semaphore(MAX_CONCURRENT_PROVIDER_CALLS)
 
@@ -139,7 +141,7 @@ class OidcClient(
      * An authorization endpoint may come with a query of its own, RFC 6749 section 3.1 requires keeping it, so the
      * parameters are then appended with `&`.
      */
-    fun startLogin(): ResultOf2<LoginStart, LoginError> {
+    suspend fun startLogin(): ResultOf2<LoginStart, LoginError> {
         val provider = providerMetadata().getOrElse { return ResultOf2.Failure(it.asLoginError { reason -> LoginError.ProviderUnavailable(reason) }) }
         val attempt = LoginAttempt(randomToken(), randomToken(), randomToken(), clock())
 
@@ -168,7 +170,7 @@ class OidcClient(
      *   [MAX_PROVIDER_CALLS_PER_ADDRESS] provider calls at a time, so a single visitor cannot hold every slot that other
      *   logins need. Two leave room for two people behind one router.
      */
-    fun finishLogin(
+    suspend fun finishLogin(
         cookie: String?,
         state: String?,
         code: String?,
@@ -212,37 +214,39 @@ class OidcClient(
      * path is appended, as OpenID Connect Discovery 1.0 section 4 requires. The `iss` check still uses the issuer as
      * configured.
      */
-    private fun providerMetadata(): Result<ProviderMetadata> = metadata?.let { Result.success(it) } ?: runCatching {
+    private suspend fun providerMetadata(): Result<ProviderMetadata> = metadata?.let { Result.success(it) } ?: runCatching {
         val recentlyFailed = clock() - discoveryFailedAt < DISCOVERY_RETRY_AFTER.inWholeMilliseconds
         check(recentlyFailed.not()) { "Provider discovery failed recently, retrying later" }
-        val request = HttpRequest.newBuilder(URI("${config.issuer.removeSuffix("/")}/.well-known/openid-configuration"))
-            .timeout(Duration.ofSeconds(10)).GET().build()
-        val response = limited { http.send(request, HttpResponse.BodyHandlers.ofString()) }
-        check(response.statusCode() == 200) { "Discovery returned HTTP ${response.statusCode()}" }
+        val answer = ask(OutgoingRequest("${config.issuer.removeSuffix("/")}/.well-known/openid-configuration"))
+        check(answer.status == 200) { "Discovery returned HTTP ${answer.status}" }
 
-        val parsed = json.decodeFromString<ProviderMetadata>(response.body())
+        val parsed = json.decodeFromString<ProviderMetadata>(answer.body)
         check(parsed.issuer == config.issuer) { "Discovery issuer \"${parsed.issuer}\" differs from the configured issuer" }
         check(isSecureEndpoint(parsed.tokenEndpoint)) { "Token endpoint must use https" }
         check(isSecureEndpoint(parsed.authorizationEndpoint)) { "Authorization endpoint must use https" }
         infoLog { "Loaded OIDC discovery document of ${parsed.issuer}" }
         parsed.also { metadata = it }
-    }.onFailure { if (it !is ProviderBusy) discoveryFailedAt = clock() }
+    }.onFailure {
+        // A visitor who left says nothing about the provider
+        currentCoroutineContext().ensureActive()
+        if (it !is ProviderBusy) discoveryFailedAt = clock()
+    }
 
     /**
-     * Runs [call] if a provider slot is free right now, fails otherwise. Waiting for a slot would hold an IO thread per
-     * waiting request, and a flood of anonymous callbacks would then starve the admin UI.
+     * Sends [request] to the provider if a slot is free right now, fails otherwise. Waiting for a slot would pile up
+     * the requests of a flood of anonymous callbacks.
      */
-    private fun <T> limited(call: () -> T): T {
+    private suspend fun ask(request: OutgoingRequest): OutgoingAnswer {
         if (providerCalls.tryAcquire().not()) throw ProviderBusy()
         return try {
-            call()
+            sendOutgoing(request, MAX_PROVIDER_ANSWER_BYTES, timeout)
         } finally {
             providerCalls.release()
         }
     }
 
     /** Exchanges the code for tokens and returns the raw ID token. */
-    private fun exchangeCode(provider: ProviderMetadata, code: String, codeVerifier: String): Result<String> = runCatching {
+    private suspend fun exchangeCode(provider: ProviderMetadata, code: String, codeVerifier: String): Result<String> = runCatching {
         val form = formEncode(
             mapOf(
                 "grant_type" to "authorization_code",
@@ -252,20 +256,21 @@ class OidcClient(
                 "code_verifier" to codeVerifier,
             )
         )
-        val request = HttpRequest.newBuilder(URI(provider.tokenEndpoint))
-            .timeout(Duration.ofSeconds(10))
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .header("Accept", "application/json")
-            .header("Authorization", basicAuth(config.clientId, config.clientSecret))
-            .POST(HttpRequest.BodyPublishers.ofString(form))
-            .build()
-        val response = limited { http.send(request, HttpResponse.BodyHandlers.ofString()) }
-        check(response.statusCode() == 200) { "Token endpoint returned HTTP ${response.statusCode()}" }
+        val headers = mapOf(
+            "Content-Type" to "application/x-www-form-urlencoded",
+            "Accept" to "application/json",
+            "Authorization" to basicAuth(config.clientId, config.clientSecret),
+        )
+        val answer = ask(OutgoingRequest(provider.tokenEndpoint, HttpMethod.Post, headers, form))
+        check(answer.status == 200) { "Token endpoint returned HTTP ${answer.status}" }
 
         // The library's message quotes the whole response, access and refresh token included, and the reason goes to
         // the log
-        val body = runCatching { json.decodeFromString<TokenResponse>(response.body()) }.getOrElse { error("Token response is not valid JSON") }
+        val body = runCatching { json.decodeFromString<TokenResponse>(answer.body) }.getOrElse { error("Token response is not valid JSON") }
         body.idToken ?: error("Token response contains no id_token")
+    }.onFailure {
+        // A visitor who left has no failed login
+        currentCoroutineContext().ensureActive()
     }
 
     /** `payload.signature`, both Base64url. The payload fields are Base64url tokens and a number, `|` never occurs in them. */
@@ -301,7 +306,10 @@ class OidcClient(
         /** Pause after a failed discovery fetch before the next one. */
         val DISCOVERY_RETRY_AFTER = 15.seconds
 
-        /** Blocking calls to the provider at the same time, logins of a few people never need more. */
+        /** Most of an answer of the provider that is read. Both answers are a few KiB, what is cut is no valid JSON. */
+        const val MAX_PROVIDER_ANSWER_BYTES = 256 * 1024
+
+        /** Calls to the provider at the same time, logins of a few people never need more. */
         const val MAX_CONCURRENT_PROVIDER_CALLS = 4
 
         /** Token exchanges one address may run at the same time. */

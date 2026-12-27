@@ -47,7 +47,6 @@ backend, a misused admin login, a crafted backup or a local process are named, n
   that make a session permanent, a session reaches the same data anyway.
 - **Backends and access profiles with `/`, `\` or `%` in their name, or named `new`,** cannot be opened in the admin UI
   afterwards, only in `kovexy.json`. Refusing such names would refuse configs that have them.
-- **OIDC answers are read without a size limit:** the provider is chosen and trusted by the admin.
 - **The OIDC step of mode `both` survives a change of the provider** for its 5 minutes.
 - **Failed OIDC callbacks with a login cookie count for the lockout,** provider mishaps included. Callbacks without the
   cookie count nothing.

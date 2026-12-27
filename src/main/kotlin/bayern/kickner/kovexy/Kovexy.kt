@@ -349,10 +349,10 @@ fun createKovexy(
     configStore: ConfigStore,
     ports: Ports = Ports(),
     issuer: ((CertStore, ChallengeStore, () -> String) -> CertificateIssuer)? = null,
-    latestRelease: () -> String? = { null },
+    latestRelease: suspend () -> String? = { null },
     clock: () -> Long = System::currentTimeMillis,
     adminRetryInterval: kotlin.time.Duration = ADMIN_RETRY_INTERVAL,
-    geoFetch: (url: String, target: File) -> Int = ::download,
+    geoFetch: suspend (url: String, target: File) -> Int = ::download,
 ): Kovexy {
     val dataDir = configStore.dataDir
     prepareDataDir(dataDir)

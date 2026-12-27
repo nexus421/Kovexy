@@ -106,7 +106,7 @@ class AccessUnitTest {
     }
 
     @Test
-    fun countryDataIsCheckedAndOnlyDownloadedWhenChanged() {
+    fun countryDataIsCheckedAndOnlyDownloadedWhenChanged(): Unit = runBlocking {
         val dir = Files.createTempDirectory("kovexy-geo").toFile()
         val v4 = "1.0.0.0,1.0.0.255,AU\n5.0.0.0,5.255.255.255,DE\n"
         val v6 = "2001:db8::,2001:db8:ffff:ffff:ffff:ffff:ffff:ffff,NL\n"
@@ -143,7 +143,7 @@ class AccessUnitTest {
 
     /** Data gone or unreadable at the start: checked at once, the last check on disk does not delay it a week. */
     @Test
-    fun missingCountryDataIsFetchedAtTheStart() {
+    fun missingCountryDataIsFetchedAtTheStart(): Unit = runBlocking {
         val dir = Files.createTempDirectory("kovexy-geo").toFile()
         val files = mapOf("user-country-ipv4.csv" to "5.0.0.0,5.255.255.255,DE\n", "user-country-ipv6.csv" to "2001:db8::,2001:db8::ffff,NL\n")
         val fetch = { url: String, target: java.io.File ->
@@ -164,7 +164,7 @@ class AccessUnitTest {
 
     /** Weekly with jitter, a restart does not check again, "Update now" checks at once. */
     @Test
-    fun countryDataIsCheckedWeeklyAcrossRestarts() {
+    fun countryDataIsCheckedWeeklyAcrossRestarts(): Unit = runBlocking {
         val dir = Files.createTempDirectory("kovexy-geo").toFile()
         val files = mapOf("user-country-ipv4.csv" to "5.0.0.0,5.255.255.255,DE\n", "user-country-ipv6.csv" to "2001:db8::,2001:db8::ffff,NL\n")
         var checks = 0

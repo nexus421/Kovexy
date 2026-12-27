@@ -1,7 +1,6 @@
 package bayern.kickner.kovexy
 
 import java.io.File
-import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
@@ -80,17 +79,6 @@ fun ensurePrivateDir(dir: File): File {
 /** Sets POSIX permissions, ignored on file systems without them. */
 fun setPermissions(path: Path, permissions: Set<PosixFilePermission>) {
     runCatching { Files.setPosixFilePermissions(path, permissions) }
-}
-
-/**
- * Reads the stream up to its end, but at most [max] bytes. Everything a remote server sends is untrusted, a
- * compromised server could otherwise stream until the heap is gone.
- *
- * @return the bytes, or `null` if the stream holds more than [max] bytes.
- */
-fun InputStream.readAtMost(max: Int): ByteArray? {
-    val bytes = readNBytes(max + 1)
-    return if (bytes.size > max) null else bytes
 }
 
 private val whitespace = "\\s+".toRegex()

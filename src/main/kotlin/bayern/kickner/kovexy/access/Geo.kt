@@ -5,6 +5,7 @@ import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.config.parseIpLiteral
 import bayern.kickner.kovexy.config.writeAtomically
 import bayern.kickner.kovexy.OWNER_ONLY_FILE
+import bayern.kickner.kovexy.downloadOutgoing
 import bayern.kickner.kovexy.ensurePrivateDir
 import bayern.kickner.kovexy.setPermissions
 import kotlinx.coroutines.CoroutineScope
@@ -12,15 +13,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import java.io.File
 import java.net.InetAddress
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -29,8 +28,6 @@ import kotlin.random.Random
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
 
 private const val TAG = "Geo"
 
@@ -232,7 +229,7 @@ data class GeoStatus(val loaded: Boolean, val rows: Int, val updatedAt: Long?, v
  */
 class Geo(
     private val dir: File,
-    private val fetch: (url: String, target: File) -> Int = ::download,
+    private val fetch: suspend (url: String, target: File) -> Int = ::download,
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: Random = Random.Default,
 ) {
@@ -283,6 +280,7 @@ class Geo(
     fun start(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
         while (true) {
             runCatching { round() }.onFailure {
+                ensureActive()
                 lastError = it.message ?: it.toString()
                 staticLog(KLogger.Level.ERROR, TAG) { "Country data round failed: ${it.stackTraceToString()}" }
             }
@@ -307,7 +305,7 @@ class Geo(
      * unreadable) the first round checks at once, the stored last check would otherwise delay it up to a week, a failed
      * check is then repeated after [GEO_RETRY_INTERVAL].
      */
-    fun round() {
+    suspend fun round() {
         loadStored()
         val now = clock()
         val next = nextCheck ?: storedLastCheck()?.let { it + plannedWait() } ?: now
@@ -324,7 +322,7 @@ class Geo(
 
     private fun storedLastCheck(): Long? = runCatching { File(dir, LAST_CHECK_FILE).readText().trim().toLong() }.getOrNull()
 
-    private fun update(now: Long) {
+    private suspend fun update(now: Long) {
         lastCheck = now
         ensurePrivateDir(dir)
         var changed = false
@@ -359,6 +357,8 @@ class Geo(
                 downloads.values.forEach { it.first.delete() }
             }
         }
+        // Kovexy stops, that is no failed check
+        currentCoroutineContext().ensureActive()
         result.onSuccess {
             lastError = null
             nextCheck = now + plannedWait()
@@ -372,7 +372,7 @@ class Geo(
         }
     }
 
-    private fun remoteChecksum(name: String): String {
+    private suspend fun remoteChecksum(name: String): String {
         val temp = File(dir, ".$name.sha256.download")
         try {
             val status = fetch("$GEO_DOWNLOAD_BASE/checksum/$name.sha256", temp)
@@ -412,29 +412,5 @@ private fun fileSha256(file: File): String {
     return HexFormat.of().formatHex(digest.digest())
 }
 
-/** GitHub release downloads redirect to its storage, only https targets are followed. */
-private val geoHttp: HttpClient by lazy {
-    HttpClient.newBuilder().connectTimeout(15.seconds.toJavaDuration()).followRedirects(HttpClient.Redirect.NORMAL).build()
-}
-
-/** Downloads [url] into [target], at most [MAX_GEO_FILE_BYTES]. */
-internal fun download(url: String, target: File): Int {
-    val request = HttpRequest.newBuilder(URI(url)).timeout(5.minutes.toJavaDuration()).GET().build()
-    val response = geoHttp.send(request, HttpResponse.BodyHandlers.ofInputStream())
-    check(response.uri().scheme == "https") { "Redirected to a non https address" }
-    response.body().use { input ->
-        if (response.statusCode() != 200) return response.statusCode()
-        target.outputStream().use { out ->
-            val buffer = ByteArray(64 * 1024)
-            var total = 0L
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                total += n
-                check(total <= MAX_GEO_FILE_BYTES) { "File larger than ${MAX_GEO_FILE_BYTES / 1024 / 1024} MB" }
-                out.write(buffer, 0, n)
-            }
-        }
-    }
-    return 200
-}
+/** Downloads [url] into [target], at most [MAX_GEO_FILE_BYTES]. GitHub redirects release downloads to its storage. */
+internal suspend fun download(url: String, target: File): Int = downloadOutgoing(url, target, MAX_GEO_FILE_BYTES, 5.minutes)
