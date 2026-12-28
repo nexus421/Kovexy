@@ -100,16 +100,13 @@ class HeaderList(entries: List<Pair<String, String>> = emptyList()) {
 
     /**
      * Removes the hop-by-hop headers and every header the `Connection` header names.
-     *
-     * @param keepUpgrade Keeps `Upgrade` and `Connection` for a WebSocket handshake.
      */
-    fun removeHopByHop(keepUpgrade: Boolean = false) {
+    fun removeHopByHop() {
         val named = all("Connection").flatMap { it.split(',') }.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
-        val keep = if (keepUpgrade) setOf("upgrade", "connection") else emptySet()
         var i = items.size - 1
         while (i >= 0) {
             val lower = items[i].first.lowercase()
-            if (lower !in keep && (lower in HOP_BY_HOP_HEADERS || lower in named)) {
+            if (lower in HOP_BY_HOP_HEADERS || lower in named) {
                 items.removeAt(i)
                 folds.removeAt(i)
             }

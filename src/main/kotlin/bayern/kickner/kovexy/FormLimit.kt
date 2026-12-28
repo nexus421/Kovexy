@@ -14,8 +14,8 @@ const val MAX_FORM_BYTES = 1L shl 20
  * Reads a form (`application/x-www-form-urlencoded`) with a size limit, unlike Ktor's `receiveParameters`, which
  * reads any body into memory. A bigger body counts as an empty form, so the form is refused like any incomplete one.
  */
-suspend fun ApplicationCall.receiveForm(maxBytes: Long = MAX_FORM_BYTES): Parameters {
-    val bytes = receiveChannel().readBuffer(maxBytes + 1).readByteArray()
-    if (bytes.size > maxBytes) return Parameters.Empty
+suspend fun ApplicationCall.receiveForm(): Parameters {
+    val bytes = receiveChannel().readBuffer(MAX_FORM_BYTES + 1).readByteArray()
+    if (bytes.size > MAX_FORM_BYTES) return Parameters.Empty
     return parseQueryString(bytes.decodeToString())
 }

@@ -101,12 +101,10 @@ class HeaderHandlingTest {
                     1 -> withoutName(before, name) + (name to value).also { list.set(name, value) }
                     2 -> withoutName(before, name).also { list.remove(name) }
                     3 -> {
-                        val keepUpgrade = random.nextBoolean()
                         val named = before.filter { it.first.equals("Connection", ignoreCase = true) }
                             .flatMap { it.second.split(',') }.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
-                        val kept = if (keepUpgrade) setOf("upgrade", "connection") else emptySet()
-                        list.removeHopByHop(keepUpgrade)
-                        before.filter { val lower = it.first.lowercase(); lower in kept || (lower !in HOP_BY_HOP_HEADERS && lower !in named) }
+                        list.removeHopByHop()
+                        before.filter { val lower = it.first.lowercase(); lower !in HOP_BY_HOP_HEADERS && lower !in named }
                     }
                     4 -> {
                         val cookies = before.filter { it.first.equals("Cookie", ignoreCase = true) }.map { it.second }

@@ -147,7 +147,7 @@ class BanStore(
     /** Lifts the ban of [key] before it expires. @return whether there was one. */
     fun lift(key: String): Boolean {
         val ban = active.remove(key) ?: return false
-        writes.launch { runCatching { storage.tx { BanTable.deleteWhere { BanTable.key eq key } } } }
+        delete(key)
         security.record(SecurityEventType.BAN_ENDED, key, ban.domain, "lifted by hand")
         return true
     }
@@ -166,9 +166,17 @@ class BanStore(
         storage.tx { BanTable.deleteWhere { expiresAt less now } }
     }
 
+    /** Without this row gone, a ban lifted by hand comes back with the next start. */
+    private fun delete(key: String) {
+        writes.launch {
+            runCatching { storage.tx { BanTable.deleteWhere { BanTable.key eq key } } }
+                .onFailure { staticLog(KLogger.Level.ERROR, TAG) { "Cannot remove the ban of $key from the database: ${it.message}" } }
+        }
+    }
+
     private fun expire(ban: Ban) {
         if (active.remove(ban.key, ban).not()) return
-        writes.launch { runCatching { storage.tx { BanTable.deleteWhere { BanTable.key eq ban.key } } } }
+        delete(ban.key)
         security.record(SecurityEventType.BAN_ENDED, ban.key, ban.domain, "expired")
     }
 }

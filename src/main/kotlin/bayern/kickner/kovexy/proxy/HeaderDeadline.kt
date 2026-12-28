@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.proxy
 
+import bayern.kickner.kovexy.quietly
 import org.eclipse.jetty.alpn.server.ALPNServerConnection
 import org.eclipse.jetty.io.Connection
 import org.eclipse.jetty.server.Handler
@@ -85,7 +86,7 @@ class HeaderDeadline : Connection.Listener {
         watched.forEach { (connection, state) ->
             if (state.running.get() == 0 && now > state.deadline) {
                 watched.remove(connection)
-                runCatching { connection.close() }
+                quietly { connection.close() }
             }
         }
     }

@@ -56,7 +56,7 @@ class SmugglingTest {
             it.outputStream.write(raw.toByteArray(Charsets.ISO_8859_1))
             it.outputStream.flush()
             val out = ByteArrayOutputStream()
-            runCatching { it.inputStream.copyTo(out) }
+            quietly { it.inputStream.copyTo(out) }
             out.toString(Charsets.ISO_8859_1)
         }
     }
@@ -139,7 +139,7 @@ class SmugglingTest {
             thread(isDaemon = true) {
                 while (server.isClosed.not()) {
                     val socket = runCatching { server.accept() }.getOrNull() ?: break
-                    thread(isDaemon = true) { socket.use { runCatching { serve(it) } } }
+                    thread(isDaemon = true) { socket.use { quietly { serve(it) } } }
                 }
             }
         }

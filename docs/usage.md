@@ -9,7 +9,7 @@
 
 | Page | What it does |
 |---|---|
-| Status | Is everything fine? Four colored tiles with the reason, below domains (certificate, valid until, requests in and forwarded to a backend in the last 24 hours), backends, blocked requests and errors of today. Updates live |
+| Status | Is everything fine? Four colored tiles with the reason, below domains (certificate, valid until, requests in and forwarded to a backend in the last 24 hours), backends, blocked requests and errors of today. Reload it for current values |
 | Statistics | Requests, blocked requests, errors and response times per domain, charts for 24 hours up to 365 days, top lists |
 | Access log | The latest requests, filtered by domain, status or text. Blocked requests show why |
 | Domains | Domains with their target (backend, static files or redirect), access profile and headers |
@@ -70,8 +70,8 @@ In this order:
 - No response headers within `limits.backendResponseTimeout` (10 minutes): the visitor gets 504. The time starts once
   the request body is sent. A running download or stream has no limit.
 - A visitor who leaves early is logged as 499 `client gone`, not as a backend error.
-- A broken or cut off request body is logged as 400 `bad request body`, an upload below 512 bytes per second as 408
-  `upload too slow`.
+- A broken or cut off request body is logged as 400 `bad request body`, an upload that stalls for `clientIdleTimeout` as
+  408 `upload too slow`.
 - A backend that breaks off in the middle of an answer is logged as `backend aborted`. The answer breaks off at the
   visitor too, so half a download never looks complete. Before the first byte of the body the visitor gets 502.
 - Up and down go to the webhook events `backendDown` and `backendUp`.

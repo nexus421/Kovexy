@@ -49,22 +49,18 @@ val MAX_RETRY_DURATION = 30.days
  * State of one domain's certificate, for the admin UI.
  *
  * @property domain The domain.
- * @property notBefore Start of validity of the installed certificate, Unix milliseconds, `null` without one.
- * @property notAfter End of validity, Unix milliseconds.
+ * @property notAfter End of validity, Unix milliseconds, `null` without a certificate.
  * @property issuer Issuer of the installed certificate.
  * @property lastError Message of the last failed attempt, `null` after a success.
- * @property failingSince Unix milliseconds of the first failure in a row.
  * @property nextAttempt Unix milliseconds of the next attempt after a failure.
  * @property gaveUp Retried for [MAX_RETRY_DURATION] without success, no further attempts.
  * @property wanted Whether a domain still uses the domain. Unused certificates are kept but not renewed.
  */
 data class CertificateStatus(
     val domain: String,
-    val notBefore: Long?,
     val notAfter: Long?,
     val issuer: String?,
     val lastError: String?,
-    val failingSince: Long?,
     val nextAttempt: Long?,
     val gaveUp: Boolean,
     val wanted: Boolean,
@@ -252,11 +248,9 @@ class CertificateManager(
             val failure = failures[domain]
             CertificateStatus(
                 domain = domain,
-                notBefore = cert?.notBefore?.time,
                 notAfter = cert?.notAfter?.time,
                 issuer = cert?.issuerX500Principal?.name,
                 lastError = failure?.lastError,
-                failingSince = failure?.since,
                 nextAttempt = failure?.nextAttempt?.takeIf { failure.gaveUp.not() },
                 gaveUp = failure?.gaveUp == true,
                 wanted = domain in wanted,

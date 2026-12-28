@@ -106,6 +106,28 @@ class BackupFailureTest {
         assertEquals(2, downloads())
     }
 
+    /** Whatever lies in the data directory, a backup Kovexy hands out can be restored. */
+    @Test
+    fun everyBackupCanBeRestored(): Unit = runBlocking {
+        val cookie = login()
+        certificateFile()
+        // Left there by certbot, and a file the admin just broke by hand
+        File(harness.kovexy.certStore.dir, "zzz.test/chain.pem").writeText("chain")
+        harness.kovexy.configStore.update { it.copy(trustedProxies = listOf("10.0.0.0/8")) }
+        val good = harness.store.file.readText()
+        harness.store.file.writeText(good.replaceFirst("{", "{ \"typo\": 1,"))
+        harness.store.reloadFromDisk()
+        val zip = File.createTempFile("backup", ".zip").apply { writeBytes(post("/settings/backup", form(), cookie).body) }
+        try {
+            assertEquals(setOf("kovexy.json", "certs/zzz.test/privkey.pem"), names(zip.readBytes()).filterNot { it.startsWith("certs/fallback/") || it.startsWith("certs/acme/") }.toSet())
+            assertNull(harness.kovexy.restoreBackup(zip))
+            assertEquals(good, harness.store.file.readText())
+            assertNull(harness.kovexy.restoreBackup(restorePoints().single()), "The restore point too")
+        } finally {
+            zip.delete()
+        }
+    }
+
     /** Without a complete restore point nothing is replaced. */
     @Test
     fun aRestoreWithoutARestorePointChangesNothing(): Unit = runBlocking {

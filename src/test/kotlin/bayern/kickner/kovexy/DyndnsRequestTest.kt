@@ -61,6 +61,8 @@ class DyndnsRequestTest {
         for (url in listOf("http://example.com/{{ipv4}}", "ftp://example.com/{{ipv4}}", "example.com/{{ipv4}}", "https://example.com/a b/{{ipv4}}", "https:///{{ipv4}}", "")) {
             assertTrue(problems(example.copy(url = url)).any { it.startsWith("url must be an absolute https URL") }, "$url: ${problems(example.copy(url = url))}")
         }
+        // A typo, the braces would go out with the token next to them
+        for (url in listOf("https://example.com/{{ipv4}}}}", "https://example.com/{{ipv4}}?k={{token}}}}", "https://example.com/}}{{ipv4}}")) assertProblem("url must be an absolute https URL", example.copy(url = url))
         // Whoever fakes a report must not choose where the token goes
         assertProblem("url must not have a placeholder in the host", example.copy(url = "https://{{ipv4}}.example.com/"))
         assertProblem("url must not have a placeholder in the host", example.copy(url = "https://example.com:{{ipv4}}?a"))

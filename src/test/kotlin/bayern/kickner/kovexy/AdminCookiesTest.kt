@@ -11,7 +11,6 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.io.File
 import java.net.URLEncoder
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -32,7 +32,7 @@ class ForwardedCountTest {
         routing {
             webSocket("/ws") {
                 wsSeen.incrementAndGet()
-                for (frame in incoming) Unit
+                for (frame in incoming) { }
             }
             get("/slow") {
                 httpSeen.incrementAndGet()

@@ -30,10 +30,8 @@ import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
 import kotlinx.html.InputType
 import kotlinx.html.a
-import kotlinx.html.checkBoxInput
 import kotlinx.html.div
 import kotlinx.html.form
-import kotlinx.html.input
 import kotlinx.html.p
 import kotlinx.html.span
 import kotlinx.html.table
@@ -73,15 +71,13 @@ fun Route.backendRoutes(kovexy: Kovexy) {
                         tbody {
                             backends.forEach { backend ->
                                 tr {
-                                    td { attributes["data-label"] = t("Backend"); a(href = "/backends/${urlPart(backend.name)}") { +backend.name } }
-                                    td {
-                                        attributes["data-label"] = t("Address")
+                                    cell("Backend") { a(href = "/backends/${urlPart(backend.name)}") { +backend.name } }
+                                    cell("Address") {
                                         if (backend.healthy) pill("ok", "up") else pill("error", "down")
                                         +" ${backend.address}"
                                         if (backend.config.tls) span("muted small") { +", https" }
                                     }
-                                    td {
-                                        attributes["data-label"] = t("Health check")
+                                    cell("Health check") {
                                         val check = backend.config.healthCheck
                                         +(if (check.path.isEmpty()) t("passive only") else t("GET {0} every {1}", check.path, check.interval))
                                     }
@@ -259,8 +255,8 @@ private fun FlowContent.listeningPorts(ports: ResultOf2<List<PortRow>, String>, 
                     tbody {
                         ports.value.forEach { row ->
                             tr {
-                                td { attributes["data-label"] = t("Address"); +row.target }
-                                td { attributes["data-label"] = t("User"); +row.user }
+                                cell("Address") { +row.target }
+                                cell("User") { +row.user }
                                 td {
                                     if (row.usedBy != null) span("muted") { +t("in backend {0}", row.usedBy) }
                                     else button(type = ButtonType.submit, classes = "btn sm") {

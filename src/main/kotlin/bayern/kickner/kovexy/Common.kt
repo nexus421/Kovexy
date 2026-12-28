@@ -54,9 +54,6 @@ fun sha256Hex(text: String): String = sha256Hex(text.toByteArray())
 fun sha256Hex(bytes: ByteArray): String =
     HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
-/** Overwrites the array with zeros. Best effort only: the JVM may have copied the contents before. */
-fun CharArray.wipe() = fill('\u0000')
-
 /** `rw-------`, for every file Kovexy writes that may hold a secret. */
 val OWNER_ONLY_FILE: Set<PosixFilePermission> = PosixFilePermissions.fromString("rw-------")
 
@@ -77,17 +74,15 @@ fun ensurePrivateDir(dir: File): File {
 }
 
 /** Sets POSIX permissions, ignored on file systems without them. */
-fun setPermissions(path: Path, permissions: Set<PosixFilePermission>) {
-    runCatching { Files.setPosixFilePermissions(path, permissions) }
+fun setPermissions(path: Path, permissions: Set<PosixFilePermission>) = quietly { Files.setPosixFilePermissions(path, permissions) }
+
+/**
+ * Runs [block] and drops a failure, for cleaning up and for answers to a visitor who may be gone. Only where nobody can
+ * or has to do anything about it. A failure the admin should know about gets `runCatching` with `onFailure` and a log line.
+ */
+inline fun quietly(block: () -> Any?) {
+    val _ = runCatching(block)
 }
-
-private val whitespace = "\\s+".toRegex()
-
-/** Control characters such as line breaks and tabs, they become a space so the words around them stay apart. */
-private val controlChar = "\\p{Cc}".toRegex()
-
-/** Invisible formatting characters such as U+202E, which turns the text after it around on screen. */
-private val formatChar = "\\p{Cf}".toRegex()
 
 /**
  * Untrusted text as it may be shown and logged: no control or formatting characters (which could hide or reorder

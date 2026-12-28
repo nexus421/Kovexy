@@ -40,7 +40,7 @@ class WebSocketEndTest {
         thread(isDaemon = true) {
             while (server.isClosed.not()) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
-                runCatching {
+                quietly {
                     val key = Regex("sec-websocket-key: (\\S+)", RegexOption.IGNORE_CASE).find(head(socket))!!.groupValues[1]
                     val accept = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()))
                     socket.outputStream.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n".toByteArray())

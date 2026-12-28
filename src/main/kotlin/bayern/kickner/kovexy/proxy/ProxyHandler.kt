@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.proxy
 
+import bayern.kickner.kovexy.quietly
 import bayern.kickner.kovexy.config.ADMIN_HOST
 import bayern.kickner.kovexy.config.plainAddress
 import bayern.kickner.kovexy.access.addressKey
@@ -51,7 +52,6 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.readAvailable
@@ -115,6 +115,8 @@ private val NO_BODY_STATUSES = setOf(204, 304)
  * Everything collected while a request runs, written to the access log at the end.
  */
 private class Trace(val start: Long, val clientIp: String, val method: String, val host: String, val path: String, val userAgent: String) {
+    /** [clientIp] as address, `null` if it is none. */
+    val address: InetAddress? = parseIpLiteral(clientIp)?.let(InetAddress::getByAddress)
     var status = 0
     val bytesIn = AtomicLong()
     val bytesOut = AtomicLong()
@@ -207,7 +209,7 @@ class ProxyHandler(
             if (call.response.isCommitted.not()) {
                 trace.status = 502
                 trace.reason = "internal error"
-                runCatching { call.respondText(badGatewayPage(), ContentType.Text.Html.withCharset(Charsets.UTF_8), HttpStatusCode.BadGateway) }
+                quietly { call.respondText(badGatewayPage(), ContentType.Text.Html.withCharset(Charsets.UTF_8), HttpStatusCode.BadGateway) }
             }
         } finally {
             accessLog.record(
@@ -217,7 +219,7 @@ class ProxyHandler(
                     durationMs = clock() - trace.start, domain = trace.domain, backend = trace.backend,
                     userAgent = trace.userAgent, reason = trace.reason, block = trace.block?.name.orEmpty(), logged = trace.logged,
                     referer = refererWithoutQuery(call.request.headers[HttpHeaders.Referrer]),
-                    country = parseIpLiteral(trace.clientIp)?.let { runCatching { geo.country(InetAddress.getByAddress(it)) }.getOrNull() }.orEmpty(),
+                    country = trace.address?.let { runCatching { geo.country(it) }.getOrNull() }.orEmpty(),
                 )
             )
         }
@@ -269,13 +271,13 @@ class ProxyHandler(
         }
 
         // 2. Banned addresses
-        val address = parseIpLiteral(trace.clientIp)?.let { InetAddress.getByAddress(it) }
+        val address = trace.address
         // A ban is global, but an address that the profile of this very domain names in its allow list passes
         // (decided on 20.11.2026). Without a profile (unknown domain, fallback) every ban holds
         if (address != null) bans.banOf(address)?.takeIf { table.profileFor(trace.host)?.allowsIp(address) != true }?.let {
             trace.reason = "banned"
             trace.block = BlockKind.BANNED
-            respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
+            respondNeutral(call, trace, HttpStatusCode.Forbidden, "Access to this address is not allowed.")
             return
         }
 
@@ -335,7 +337,7 @@ class ProxyHandler(
         ) {
             trace.reason = "rate limit"
             trace.block = BlockKind.RATE_LIMIT
-            respondText(call, trace, neutralPage(429, "Too Many Requests", "Too many requests, please try again in a moment."), ContentType.Text.Html, HttpStatusCode.TooManyRequests)
+            respondNeutral(call, trace, HttpStatusCode.TooManyRequests, "Too many requests, please try again in a moment.")
             return
         }
         trace.reason = "unknown reserved path"
@@ -356,7 +358,7 @@ class ProxyHandler(
         if (profile != null && address == null) {
             trace.reason = "unknown address"
             trace.block = BlockKind.IP_RULES
-            respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
+            respondNeutral(call, trace, HttpStatusCode.Forbidden, "Access to this address is not allowed.")
             return Gate.STOP
         }
         if (profile != null && address != null) {
@@ -369,7 +371,7 @@ class ProxyHandler(
             if (isWebSocket && profile.admitsByVisitor && origin != null && originHost(origin) != trace.host) {
                 trace.reason = "websocket from another origin"
                 trace.block = BlockKind.ORIGIN
-                respondText(call, trace, neutralPage(403, "Forbidden", "Access to this address is not allowed."), ContentType.Text.Html, HttpStatusCode.Forbidden)
+                respondNeutral(call, trace, HttpStatusCode.Forbidden, "Access to this address is not allowed.")
                 return Gate.STOP
             }
             val request = AccessRequest(
@@ -382,7 +384,6 @@ class ProxyHandler(
                 authorization = call.request.headers[HttpHeaders.Authorization],
                 foreignInitiated = isForeignInitiated(
                     trace.host, call.request.headers["Sec-Fetch-Site"], call.request.headers[HttpHeaders.Origin], call.request.headers[HttpHeaders.Referrer],
-                    https = call.request.local.scheme == "https", accept = call.request.headers[HttpHeaders.Accept],
                 ),
             )
             when (val result = access.check(profile, request)) {
@@ -398,7 +399,7 @@ class ProxyHandler(
                     } else {
                         result.allow?.let { call.response.headers.append(HttpHeaders.Allow, it) }
                         val status = HttpStatusCode.fromValue(result.status)
-                        respondText(call, trace, neutralPage(status.value, status.description, "Access to this address is not allowed."), ContentType.Text.Html, status)
+                        respondNeutral(call, trace, status, "Access to this address is not allowed.")
                     }
                     return Gate.STOP
                 }
@@ -407,7 +408,7 @@ class ProxyHandler(
                     trace.reason = result.reason
                     if (result.failed) trace.block = BlockKind.BASIC_AUTH
                     call.response.headers.append(HttpHeaders.WWWAuthenticate, "Basic realm=\"${result.realm}\", charset=\"UTF-8\"")
-                    respondText(call, trace, neutralPage(401, "Unauthorized", "This address needs a login."), ContentType.Text.Html, HttpStatusCode.Unauthorized)
+                    respondNeutral(call, trace, HttpStatusCode.Unauthorized, "This address needs a login.")
                     return Gate.STOP
                 }
             }
@@ -525,7 +526,7 @@ class ProxyHandler(
                     // followed the redirect and came back to this address, so 421 (misdirected) and no server error
                     trace.reason = "redirect loop"
                     trace.block = BlockKind.MISDIRECTED
-                    respondText(call, trace, neutralPage(421, "Misdirected Request", "This address is not served here."), ContentType.Text.Html, HttpStatusCode(421, "Misdirected Request"))
+                    respondNeutral(call, trace, HttpStatusCode(421, "Misdirected Request"), "This address is not served here.")
                     return
                 }
                 val rest = if (fallback.keepPath && path != "/") encodePath(path) else ""
@@ -570,15 +571,15 @@ class ProxyHandler(
         if (dropAuthorization) headers.remove(HttpHeaders.Authorization)
         val path = rawPath
         val query = rawUri.substringAfter('?', "").let { if (it.isEmpty()) "" else "?${encodeRefusedByUri(it)}" }
-        val clientKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it)) }
+        val clientKey = trace.address?.let { addressKey(it) }
         val tag = WebSocketTag(clientKey)
         if (isWebSocket) {
             // Each WebSocket can make Kovexy hold one visitor frame, the number of them bounds the memory
-            val webSocketKey = parseIpLiteral(trace.clientIp)?.let { addressKey(InetAddress.getByAddress(it), WEBSOCKET_IPV6_PREFIX) }
+            val webSocketKey = trace.address?.let { addressKey(it, WEBSOCKET_IPV6_PREFIX) }
             if (webSockets.reserve(webSocketKey).not()) {
                 trace.reason = "too many websockets"
                 trace.block = BlockKind.RATE_LIMIT
-                respondText(call, trace, neutralPage(503, "Service Unavailable", "Too many open connections, please try again later."), ContentType.Text.Html, HttpStatusCode.ServiceUnavailable)
+                respondNeutral(call, trace, HttpStatusCode.ServiceUnavailable, "Too many open connections, please try again later.")
                 return
             }
             // Only now the request goes to the backend, the statistics count it as forwarded
@@ -594,7 +595,7 @@ class ProxyHandler(
                 throw e
             } catch (e: WebSocketRefusedException) {
                 trace.reason = "websocket refused by backend"
-                respondText(call, trace, neutralPage(e.status.value, e.status.description, "The service refused the connection."), ContentType.Text.Html, e.status)
+                respondNeutral(call, trace, e.status, "The service refused the connection.")
             } catch (e: TimeoutException) {
                 backendTimedOut(call, server, timeout, trace)
             } catch (e: Throwable) {
@@ -607,12 +608,11 @@ class ProxyHandler(
             return
         }
         // Each forward can hold a response the visitor does not read, the number in total and per address bounds it
-        val forwardKey = parseIpLiteral(trace.clientIp)?.let { InetAddress.getByAddress(it) }
-            ?.takeUnless { exemptLoopback && it.isLoopbackAddress }?.let { addressKey(it, WEBSOCKET_IPV6_PREFIX) }
+        val forwardKey = trace.address?.takeUnless { exemptLoopback && it.isLoopbackAddress }?.let { addressKey(it, WEBSOCKET_IPV6_PREFIX) }
         if (forwards.reserve(forwardKey).not()) {
             trace.reason = "too many requests at once"
             trace.block = BlockKind.RATE_LIMIT
-            respondText(call, trace, neutralPage(503, "Service Unavailable", "Too many requests at once, please try again later."), ContentType.Text.Html, HttpStatusCode.ServiceUnavailable)
+            respondNeutral(call, trace, HttpStatusCode.ServiceUnavailable, "Too many requests at once, please try again later.")
             return
         }
         trace.backend = server.name
@@ -722,7 +722,7 @@ class ProxyHandler(
                         val buffer = ByteArray(COPY_BUFFER)
                         try {
                             while (true) {
-                                val read = visitorSide(true) {
+                                val read = visitorSide {
                                     source.readAvailable(buffer).also { n ->
                                         // Ktor also returns -1 for a channel that failed before this call, a cut off
                                         // body must not reach the backend as a complete one
@@ -770,13 +770,13 @@ class ProxyHandler(
             return
         }
         if (error.isVisitorGone()) {
-            // A request body that broke off or arrived too slowly is answered while nothing was sent yet, it is no
-            // visitor who left, Jetty would send an empty 200
+            // A request body that broke off or stalled is answered while nothing was sent yet, it is no visitor who
+            // left, Jetty would send an empty 200
             if (trace.status == 0) when (error.requestBodyFailure()) {
                 // Jetty reports a body that broke off and a visitor who reset the connection the same way: only an
                 // answer that reaches the visitor makes it a 400, otherwise the visitor is gone
                 RequestBodyFailure.BROKEN -> {
-                    val answered = runCatching { respondText(call, trace, neutralPage(400, "Bad Request", "The request could not be read."), ContentType.Text.Html, HttpStatusCode.BadRequest) }
+                    val answered = runCatching { respondNeutral(call, trace, HttpStatusCode.BadRequest, "The request could not be read.") }
                     if (answered.isSuccess) {
                         trace.reason = "bad request body"
                         trace.block = BlockKind.MALFORMED
@@ -786,7 +786,7 @@ class ProxyHandler(
                 }
 
                 RequestBodyFailure.TOO_SLOW -> {
-                    val answered = runCatching { respondText(call, trace, neutralPage(408, "Request Timeout", "The upload was too slow."), ContentType.Text.Html, HttpStatusCode.RequestTimeout) }
+                    val answered = runCatching { respondNeutral(call, trace, HttpStatusCode.RequestTimeout, "The upload was too slow.") }
                     if (answered.isSuccess) {
                         trace.reason = "upload too slow"
                         return
@@ -860,7 +860,7 @@ class ProxyHandler(
                             val buffer = chunk.byteBuffer
                             val n = buffer.remaining()
                             try {
-                                if (n > 0) visitorSide(true) {
+                                if (n > 0) visitorSide {
                                     channel.writeByteBuffer(buffer)
                                     channel.flush()
                                 }
@@ -893,7 +893,7 @@ class ProxyHandler(
     private suspend fun backendTimedOut(call: ApplicationCall, server: Backend, timeout: Duration, trace: Trace) {
         trace.reason = "backend timeout"
         staticLog(KLogger.Level.DEBUG, TAG) { "Backend ${server.address} sent no answer within $timeout" }
-        runCatching { respondText(call, trace, neutralPage(504, "Gateway Timeout", "The service did not answer in time."), ContentType.Text.Html, HttpStatusCode.GatewayTimeout) }
+        quietly { respondNeutral(call, trace, HttpStatusCode.GatewayTimeout, "The service did not answer in time.") }
     }
 
     /** Answers 502 and marks the server down on a connection error (passive health check, Zoraxy). */
@@ -917,7 +917,7 @@ class ProxyHandler(
         } else {
             staticLog(KLogger.Level.DEBUG, TAG) { "Backend ${server.address} failed: ${error.reason()}" }
         }
-        runCatching { respondText(call, trace, badGatewayPage(), ContentType.Text.Html, HttpStatusCode.BadGateway) }
+        quietly { respondText(call, trace, badGatewayPage(), ContentType.Text.Html, HttpStatusCode.BadGateway) }
     }
 
     /**
@@ -930,6 +930,10 @@ class ProxyHandler(
             call.response.headers.append(rule.name, rule.value, safeOnly = false)
         }
     }
+
+    /** Answers with a neutral page for [status] and one sentence. */
+    private suspend fun respondNeutral(call: ApplicationCall, trace: Trace, status: HttpStatusCode, text: String) =
+        respondText(call, trace, neutralPage(status.value, status.description, text), ContentType.Text.Html, status)
 
     private suspend fun respondText(call: ApplicationCall, trace: Trace, text: String, type: ContentType, status: HttpStatusCode) {
         trace.status = status.value
@@ -970,13 +974,13 @@ private enum class RequestBodyFailure {
     /** Jetty could not parse the body or it ended early, Jetty itself rates that as a client error with 400. */
     BROKEN,
 
-    /** The body arrived slower than [MIN_UPLOAD_BYTES_PER_SECOND] or stalled past the idle timeout. */
+    /** The body stalled past the idle timeout. */
     TOO_SLOW,
 }
 
 /**
  * The [RequestBodyFailure] behind [this], `null` for a visitor who went away (connection reset or closed). Jetty
- * reports a broken chunked body as `Early EOF`, an `HttpException` with code 400, and a too slow body as
+ * reports a broken chunked body as `Early EOF`, an `HttpException` with code 400, and a stalled body as
  * `TimeoutException`.
  */
 private fun Throwable.requestBodyFailure(): RequestBodyFailure? {
@@ -991,13 +995,13 @@ private fun Throwable.requestBodyFailure(): RequestBodyFailure? {
 /** Whether [this] was caused by the visitor going away, see [visitorSide]. */
 private fun Throwable.isVisitorGone(): Boolean = generateSequence(this) { it.cause }.any { it is VisitorGoneException }
 
-/** Runs [block] and marks its failure as the visitor's if [isVisitor]. Cancellation passes unchanged. */
-private inline fun <T> visitorSide(isVisitor: Boolean, block: () -> T): T = try {
+/** Runs [block] and marks its failure as the visitor's. Cancellation passes unchanged. */
+private inline fun <T> visitorSide(block: () -> T): T = try {
     block()
 } catch (e: CancellationException) {
     throw e
 } catch (e: Throwable) {
-    throw if (isVisitor && e !is VisitorGoneException) VisitorGoneException(e) else e
+    throw e as? VisitorGoneException ?: VisitorGoneException(e)
 }
 
 /** The `Referer` without query and fragment, at most 512 characters, empty if none. Queries never reach the statistics. */
@@ -1051,6 +1055,9 @@ val ADMIN_RELAY_SECRET: String = randomToken()
  */
 fun reachesAdmin(host: String, port: Int, adminPort: Int): Boolean = adminPort >= 0 && port == adminPort && host == ADMIN_HOST
 
-/** Whether [host] is a loopback address or `localhost`. */
-internal fun isLoopbackHost(host: String): Boolean =
-    host == "localhost" || parseIpLiteral(host)?.let { InetAddress.getByAddress(it).isLoopbackAddress } == true
+/**
+ * Whether [peer] connected from this machine: any loopback address or `localhost`. Not for host names of a URL, that is
+ * [bayern.kickner.kovexy.config.isLoopbackHost].
+ */
+internal fun isLoopbackPeer(peer: String): Boolean =
+    peer == "localhost" || parseIpLiteral(peer)?.let { InetAddress.getByAddress(it).isLoopbackAddress } == true

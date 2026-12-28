@@ -35,7 +35,7 @@ class WebSocketTimeoutTest {
             webSocket("/stream") {
                 val chunk = ByteArray(64 * 1024)
                 repeat(512) { send(Frame.Binary(true, chunk)) }
-                for (frame in incoming) Unit
+                for (frame in incoming) { }
             }
         }
     }.start(wait = false)

@@ -318,7 +318,7 @@ class OutgoingRequestsTest {
     fun aServerThatDoesNotAcceptIsNotCalledRefused(): Unit = runBlocking {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { full ->
             val waiting = List(4) { Socket() }
-            waiting.forEach { runCatching { it.connect(full.localSocketAddress, 200) } }
+            waiting.forEach { quietly { it.connect(full.localSocketAddress, 200) } }
             outgoingClient(followRedirects = true, connectTimeout = 1.seconds).use { client ->
                 val error = assertFailsWith<OutgoingException> {
                     downloadOutgoing("http://127.0.0.1:${full.localPort}/GEHEIM", File(dir, "f"), 1000, 20.seconds, client)

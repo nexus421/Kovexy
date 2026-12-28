@@ -22,9 +22,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Visitors who send their request slowly on purpose (Slowloris) cannot hold a connection open for ever: the request
- * header must be complete within the header deadline, a request body must arrive at a minimum rate. The idle timeout
- * alone would not do, every single byte resets it.
+ * Visitors who send their request header slowly on purpose (Slowloris) cannot hold a connection open for ever: it must be
+ * complete within the header deadline. The idle timeout alone would not do, every single byte resets it. A body may
+ * take its time, see "No minimum rate for uploads" in docs/decisions.md.
  */
 class SlowClientTest {
     private lateinit var backend: TestBackend
@@ -59,7 +59,7 @@ class SlowClientTest {
         backend.close()
     }
 
-    private fun open(): SSLSocket = (trustAllContext.socketFactory.createSocket(Socket("127.0.0.1", harness.ports.https), "a.test", harness.ports.https, true) as SSLSocket).apply {
+    private fun open(port: Int = harness.ports.https): SSLSocket = (trustAllContext.socketFactory.createSocket(Socket("127.0.0.1", port), "a.test", port, true) as SSLSocket).apply {
         sslParameters = sslParameters.apply { serverNames = listOf(SNIHostName("a.test")) }
         startHandshake()
         soTimeout = 15_000
@@ -107,12 +107,19 @@ class SlowClientTest {
         }
     }
 
+    /** An upload over a bad connection, longer than the deadline of the header. */
     @Test
-    fun aBodyBelowTheMinimumRateIsCut(): Unit {
+    fun aSlowBodyIsNotCut(): Unit {
         open().use { socket ->
-            socket.outputStream.write("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: 1000000\r\n\r\n".toByteArray())
-            val took = millisUntilClosed(socket, 12_000) { socket.outputStream.write(1) }
-            assertTrue(took < 8_000, "One byte per second must not keep the connection, it lasted $took ms")
+            val body = "slow bytes".toByteArray()
+            socket.outputStream.write("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray())
+            body.forEach {
+                socket.outputStream.write(it.toInt())
+                socket.outputStream.flush()
+                Thread.sleep(400)
+            }
+            val status = readLine(socket.inputStream)
+            assertTrue(status.contains(" 200 "), status)
         }
     }
 
@@ -130,7 +137,7 @@ class SlowClientTest {
         // An answer that takes longer than the deadline, a running body is never cut
         val drip = harness.https("a.test", "/drip/4000")
         assertEquals("first second", drip.text)
-        // A steady upload above the minimum rate: 64 KB in 2 KB parts every 50 ms (about 40 KB/s)
+        // A steady upload: 64 KB in 2 KB parts every 50 ms (about 40 KB/s)
         open().use { socket ->
             val data = testBytes(64 * 1024)
             socket.outputStream.write("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: ${data.size}\r\n\r\n".toByteArray())
@@ -141,6 +148,27 @@ class SlowClientTest {
             }
             val status = readLine(socket.inputStream)
             assertTrue(status.contains(" 200 "), status)
+        }
+    }
+
+    /**
+     * An upload that stands still gets 408 after `clientIdleTimeout`, on HTTP/1.1 too (HTTP/2 is in [StalledHttp2Test]).
+     * The limit is above the 30 seconds after which Ktor by default drops an upload without that answer.
+     */
+    @Test
+    fun aStalledUploadGets408() {
+        Harness("""{ "admin": { "port": ADMIN_PORT }, "limits": { "clientIdleTimeout": "33s" }, "backends": [ { "name": "app", "address": "127.0.0.1:${backend.port}" } ],
+            "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ] }""").use { h ->
+            repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) Thread.sleep(50) }
+            open(h.ports.https).use { socket ->
+                socket.soTimeout = 45_000
+                val start = System.currentTimeMillis()
+                socket.outputStream.write("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: 10\r\n\r\nabc".toByteArray())
+                val status = readLine(socket.inputStream)
+                val after = System.currentTimeMillis() - start
+                assertTrue(status.contains(" 408 "), "$status after $after ms")
+                assertTrue(after in 32_000..40_000, "ended after about clientIdleTimeout, not after $after ms")
+            }
         }
     }
 

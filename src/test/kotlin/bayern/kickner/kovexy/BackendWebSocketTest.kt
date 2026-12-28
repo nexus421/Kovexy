@@ -388,7 +388,7 @@ class BackendWebSocketTest {
             val (visitor2, app2) = open()
             visitor2.send(close(code).bytes(mask = true))
             val there2 = app2.readFrame(masked = true) == close(code)
-            runCatching { app2.send(close(code).bytes(mask = false)) }
+            quietly { app2.send(close(code).bytes(mask = false)) }
             val back2 = runCatching { visitor2.readFrame(masked = false) == close(code) }.getOrDefault(false)
             "app closes $there, visitor answers $back, visitor closes $there2, app answers $back2, ${visitor.end()}, ${visitor2.end()}"
         }
@@ -429,7 +429,7 @@ class BackendWebSocketTest {
         harness.kovexy.webSockets.writeTimeoutForTests(1.seconds)
         val (visitor, app) = open()
         val frame = header(0x82, 512 * 1024, mask = true) + ByteArray(512 * 1024)
-        val sender = kotlin.concurrent.thread(isDaemon = true) { runCatching { repeat(200) { visitor.send(frame) } } }
+        val sender = kotlin.concurrent.thread(isDaemon = true) { quietly { repeat(200) { visitor.send(frame) } } }
         assertNothingHeld()
         sender.join(10_000)
         assertEquals("closed", visitor.end())

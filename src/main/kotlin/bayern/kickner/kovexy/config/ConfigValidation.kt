@@ -235,8 +235,8 @@ private fun MutableList<String>.validateRequestUrl(owner: String, url: String) {
         // Neither is ever sent, the request would only fail without a hint
         '@' in authority -> add("$owner must not contain a user name or password, use a header")
         '#' in url -> add("$owner must not contain a #, nothing after it is sent")
-        // The braces of an unknown placeholder are a problem of their own
-        else -> checkAbsoluteUrl(owner, withSamples(url).replace("{{", "").replace("}}", ""))?.let(::add)
+        // The braces of an unknown placeholder are a problem of their own, a loose }} is a broken URL
+        else -> checkAbsoluteUrl(owner, withSamples(url).let { if ("{{" in it) it.replace("{{", "").replace("}}", "") else it })?.let(::add)
     }
 }
 

@@ -14,30 +14,24 @@ import bayern.kickner.kovexy.stats.statistics
 import bayern.kickner.kovexy.stats.trafficSince
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
-import io.ktor.server.sse.sse
-import io.ktor.sse.ServerSentEvent
-import kotlinx.coroutines.delay
 import kotlinx.html.FlowContent
 import kotlinx.html.a
 import kotlinx.html.div
 import kotlinx.html.p
 import kotlinx.html.span
-import kotlinx.html.stream.createHTML
 import kotlinx.html.table
 import kotlinx.html.tbody
 import kotlinx.html.td
 import kotlinx.html.th
 import kotlinx.html.thead
 import kotlinx.html.tr
+import org.jetbrains.exposed.v1.core.intLiteral
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.greaterEq
+import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.seconds
-
-/** Interval of the live updates of the status page. */
-private val LIVE_INTERVAL = 5.seconds
 
 /** The domain card counts the current hour and this many full hours before it, so about the last 24 hours. */
 private val TRAFFIC_HOURS_BACK = 23.hours
@@ -45,34 +39,17 @@ private val TRAFFIC_HOURS_BACK = 23.hours
 /** Certificates that expire within this time are shown as warning. */
 private val EXPIRY_WARNING = 14.days
 
-/** The status page with live updates over SSE. */
+/** The status page. It is rendered once per visit and does not update itself, the header says from when it is. */
 fun Route.statusRoutes(kovexy: Kovexy) {
     get("/") {
-        call.page("Status", call.session, Nav.STATUS, htmx = true) {
-            pageHeader("Status", t("Overview of domains, backends and certificates. Updates every {0} seconds.", LIVE_INTERVAL.inWholeSeconds))
-            div {
-                attributes["hx-ext"] = "sse"
-                attributes["sse-connect"] = "/status/events"
-                attributes["sse-swap"] = "status"
-                attributes["hx-swap"] = "innerHTML"
-                statusContent(kovexy)
-            }
-        }
-    }
-
-    sse("/status/events") {
-        val token = call.attributes[SessionTokenKey]
-        // Logout, expiry or "end all other sessions" also end an open stream
-        while (true) {
-            delay(LIVE_INTERVAL)
-            if (kovexy.sessions.get(token, touch = false) == null) break
-            val html = createHTML(prettyPrint = false).div { statusContent(kovexy) }
-            send(ServerSentEvent(data = html, event = "status"))
+        call.page("Status", call.session, Nav.STATUS) {
+            pageHeader("Status", t("Overview of domains, backends and certificates. As of {0}.", formatTimestamp(kovexy.clock())))
+            statusContent(kovexy)
         }
     }
 }
 
-/** Everything the status page shows, rendered for the page and for every live update. */
+/** Everything the status page shows below its header. */
 private fun FlowContent.statusContent(kovexy: Kovexy) {
     val config = kovexy.config
     val now = kovexy.clock()
@@ -116,14 +93,13 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
                         val cert = certByDomain[domain.name]
                         val counts = traffic[domain.name]
                         tr {
-                            td { attributes["data-label"] = t("Domain"); a(href = "/domains/$i") { +domain.name } }
-                            td {
-                                attributes["data-label"] = t("Certificate")
+                            cell("Domain") { a(href = "/domains/$i") { +domain.name } }
+                            cell("Certificate") {
                                 if (cert == null) +"-" else certificatePill(cert, now)
                             }
-                            td("nowrap") { attributes["data-label"] = t("Valid until"); +(cert?.notAfter?.let(::formatDate) ?: "-") }
-                            td("num") { attributes["data-label"] = t("Incoming (24 h)"); +(counts?.requests ?: 0).toString() }
-                            td("num") { attributes["data-label"] = t("Forwarded (24 h)"); +(counts?.forwarded ?: 0).toString() }
+                            cell("Valid until", "nowrap") { +(cert?.notAfter?.let(::formatDate) ?: "-") }
+                            cell("Incoming (24 h)", "num") { +(counts?.requests ?: 0).toString() }
+                            cell("Forwarded (24 h)", "num") { +(counts?.forwarded ?: 0).toString() }
                         }
                     }
                 }
@@ -139,10 +115,9 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
                 tbody {
                     backends.forEach { backend ->
                         tr {
-                            td { attributes["data-label"] = t("Backend"); a(href = "/backends/${urlPart(backend.name)}") { +backend.name } }
-                            td { attributes["data-label"] = t("Address"); +backend.address.toString() }
-                            td {
-                                attributes["data-label"] = t("State")
+                            cell("Backend") { a(href = "/backends/${urlPart(backend.name)}") { +backend.name } }
+                            cell("Address") { +backend.address.toString() }
+                            cell("State") {
                                 if (backend.healthy) pill("ok", "up") else pill("error", "down")
                                 backend.lastError?.let { span("muted small") { +" $it" } }
                             }
@@ -159,7 +134,7 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
         }
     }
     card("Blocked today", "gap-top") {
-        val reasons = kovexy.storage.topLists(today, null, 20)[TopKind.BLOCK_KIND].orEmpty()
+        val reasons = kovexy.storage.topLists(today, null, 20, listOf(TopKind.BLOCK_KIND))[TopKind.BLOCK_KIND].orEmpty()
         if (reasons.isEmpty()) p("muted") { +t("Nothing was blocked today.") }
         else table("top-list") {
             tbody {
@@ -179,9 +154,7 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
 
     card("Latest errors", "gap-top") {
         val latest = kovexy.storage.tx {
-            AccessLogTable.selectAll().where { AccessLogTable.status greaterEq 500 }
-                .orderBy(AccessLogTable.id, SortOrder.DESC).limit(8)
-                .map { Triple(it[AccessLogTable.time], "${it[AccessLogTable.status]} ${it[AccessLogTable.method]} ${it[AccessLogTable.host]}${it[AccessLogTable.path]}", it[AccessLogTable.reason]) }
+            latestErrorsQuery().map { Triple(it[AccessLogTable.time], "${it[AccessLogTable.status]} ${it[AccessLogTable.method]} ${it[AccessLogTable.host]}${it[AccessLogTable.path]}", it[AccessLogTable.reason]) }
         }
         if (latest.isEmpty()) p("muted") { +t("No 5xx answers in the access log.") }
         else div("table-wrap") {
@@ -190,9 +163,9 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
                 tbody {
                     latest.forEach { (time, request, reason) ->
                         tr {
-                            td("nowrap") { attributes["data-label"] = t("Time"); +formatTimestamp(time) }
-                            td { attributes["data-label"] = t("Request"); span("break") { +request } }
-                            td { attributes["data-label"] = t("Reason"); +reason }
+                            cell("Time", "nowrap") { +formatTimestamp(time) }
+                            cell("Request") { span("break") { +request } }
+                            cell("Reason") { +reason }
                         }
                     }
                 }
@@ -207,6 +180,10 @@ private fun FlowContent.statusContent(kovexy: Kovexy) {
         lostNote(kovexy.security.failed.get(), " 1 security event was lost because writing to the database failed.", " {0} security events were lost because writing to the database failed.")
     }
 }
+
+/** The latest answers with a 5xx status. A literal, no parameter: SQLite takes the partial index only if it sees the number. */
+internal fun latestErrorsQuery(): Query = AccessLogTable.selectAll().where { AccessLogTable.status greaterEq intLiteral(500) }
+    .orderBy(AccessLogTable.id, SortOrder.DESC).limit(8)
 
 /** Appends [one] or [many] when [count] entries were lost since the start, nothing when none were. */
 private fun FlowContent.lostNote(count: Long, one: String, many: String) {

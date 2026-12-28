@@ -44,10 +44,10 @@ fun Route.securityRoutes(kovexy: Kovexy) {
                         tbody {
                             bans.forEach { ban ->
                                 tr {
-                                    td { attributes["data-label"] = t("Address"); +ban.key }
-                                    td { attributes["data-label"] = t("Reason"); +ban.reason }
-                                    td { attributes["data-label"] = t("Domain"); +ban.domain }
-                                    td("nowrap") { attributes["data-label"] = t("Until"); +formatTimestamp(ban.expiresAt) }
+                                    cell("Address") { +ban.key }
+                                    cell("Reason") { +ban.reason }
+                                    cell("Domain") { +ban.domain }
+                                    cell("Until", "nowrap") { +formatTimestamp(ban.expiresAt) }
                                     td("actions") { postButton("/security/lift", "Lift", "sm", confirm = t("Lift the ban of {0}?", ban.key), hidden = mapOf("key" to ban.key)) }
                                 }
                             }
@@ -67,11 +67,11 @@ fun Route.securityRoutes(kovexy: Kovexy) {
                         tbody {
                             events.forEach { e ->
                                 tr {
-                                    td("nowrap") { attributes["data-label"] = t("Time"); +formatTimestamp(e.time) }
-                                    td { attributes["data-label"] = t("Kind"); +t(e.type.label) }
-                                    td { attributes["data-label"] = t("Address"); +e.ip }
-                                    td { attributes["data-label"] = t("Domain"); +e.domain }
-                                    td { attributes["data-label"] = t("Detail"); span("small break") { +e.detail } }
+                                    cell("Time", "nowrap") { +formatTimestamp(e.time) }
+                                    cell("Kind") { +t(e.type.label) }
+                                    cell("Address") { +e.ip }
+                                    cell("Domain") { +e.domain }
+                                    cell("Detail") { span("small break") { +e.detail } }
                                 }
                             }
                         }
@@ -106,15 +106,13 @@ fun Route.securityRoutes(kovexy: Kovexy) {
                         tbody {
                             entries.forEach { e ->
                                 tr {
-                                    td("nowrap") { attributes["data-label"] = t("Time"); +formatTimestamp(e.time) }
-                                    td {
-                                        attributes["data-label"] = t("Who")
+                                    cell("Time", "nowrap") { +formatTimestamp(e.time) }
+                                    cell("Who") {
                                         +e.actor.name
                                         if (e.actor.ip.isNotEmpty()) span("muted small") { +" ${e.actor.ip}" }
                                     }
-                                    td { attributes["data-label"] = t("Action"); +t(e.action.label); if (e.target.isNotEmpty()) span("muted small") { +" ${e.target}" } }
-                                    td {
-                                        attributes["data-label"] = t("Detail")
+                                    cell("Action") { +t(e.action.label); if (e.target.isNotEmpty()) span("muted small") { +" ${e.target}" } }
+                                    cell("Detail") {
                                         if (e.detail.contains('\n')) pre("diff") { +e.detail } else span("small break") { +e.detail }
                                     }
                                 }

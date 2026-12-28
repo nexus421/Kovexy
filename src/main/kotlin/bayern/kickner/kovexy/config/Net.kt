@@ -174,3 +174,38 @@ fun checkAbsoluteUrl(name: String, value: String, allowHttp: (host: String) -> B
     val shown = if (uri?.scheme != null && host != null) "${uri.scheme}://$host/..." else "not a URL"
     return if (valid) null else "$name must be an absolute https URL${if (allowHttp("example.com")) " or http URL" else " (http only for localhost)"}, is $shown"
 }
+
+/** The address with only its first [prefix] bits, the rest is zero. */
+fun maskAddress(bytes: ByteArray, prefix: Int): ByteArray {
+    val out = bytes.copyOf()
+    for (i in out.indices) {
+        val keep = (prefix - i * 8).coerceIn(0, 8)
+        out[i] = (out[i].toInt() and (0xFF shl (8 - keep)) and 0xFF).toByte()
+    }
+    return out
+}
+
+/** IPv4 dotted, IPv6 in the compressed form of RFC 5952 (the JDK writes it uncompressed, one spelling keeps entries comparable). */
+fun formatAddress(bytes: ByteArray): String {
+    if (bytes.size == 4) return bytes.joinToString(".") { (it.toInt() and 0xFF).toString() }
+    val groups = IntArray(8) { ((bytes[it * 2].toInt() and 0xFF) shl 8) or (bytes[it * 2 + 1].toInt() and 0xFF) }
+    var bestStart = -1
+    var bestLength = 0
+    var i = 0
+    while (i < 8) {
+        if (groups[i] != 0) {
+            i++
+            continue
+        }
+        var j = i
+        while (j < 8 && groups[j] == 0) j++
+        if (j - i > bestLength && j - i >= 2) {
+            bestStart = i
+            bestLength = j - i
+        }
+        i = j
+    }
+    val hex = groups.map { Integer.toHexString(it) }
+    if (bestStart < 0) return hex.joinToString(":")
+    return hex.subList(0, bestStart).joinToString(":") + "::" + hex.subList(bestStart + bestLength, 8).joinToString(":")
+}

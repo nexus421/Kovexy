@@ -52,15 +52,13 @@ data class AccessRequest(
 /**
  * Whether a browser may have sent a request because another site told it to (an image, a script, a form or a link on
  * a foreign page): `Sec-Fetch-Site` other than `none` and `same-origin`, or an `Origin` or `Referer` with another host
- * than [domain]. Browsers send `Sec-Fetch-Site` only over HTTPS and a page can suppress the `Referer`, so over plain
- * HTTP a browser like `Accept` (pages or images) counts too.
+ * than [domain].
  *
  * This is best effort for trap paths: such a request is only refused, never banned. A scanner that sends these
  * headers avoids the ban, the trap still refuses it.
  */
-fun isForeignInitiated(domain: String, secFetchSite: String?, origin: String?, referer: String?, https: Boolean = true, accept: String? = null): Boolean {
+fun isForeignInitiated(domain: String, secFetchSite: String?, origin: String?, referer: String?): Boolean {
     if (secFetchSite != null && secFetchSite.lowercase() !in setOf("none", "same-origin")) return true
-    if (https.not() && accept != null && ("text/html" in accept || "image/" in accept)) return true
     fun foreign(url: String?): Boolean {
         if (url.isNullOrBlank() || url == "null") return url == "null"
         val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return true

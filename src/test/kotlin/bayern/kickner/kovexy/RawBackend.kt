@@ -54,7 +54,7 @@ class RawBackend(
         thread(isDaemon = true) {
             while (server.isClosed.not()) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
-                thread(isDaemon = true) { runCatching { socket.use(::serve) } }
+                thread(isDaemon = true) { quietly { socket.use(::serve) } }
             }
         }
     }

@@ -46,9 +46,9 @@ fun Route.webhookRoutes(kovexy: Kovexy) {
                         tbody {
                             hooks.forEach { hook ->
                                 tr {
-                                    td { attributes["data-label"] = t("Name"); a(href = "/webhooks/${urlPart(hook.name)}") { +hook.name } }
-                                    td { attributes["data-label"] = t("URL"); +hook.url }
-                                    td { attributes["data-label"] = t("Events"); +t("{0} of {1}", hook.events.size, WebhookEvent.entries.size) }
+                                    cell("Name") { a(href = "/webhooks/${urlPart(hook.name)}") { +hook.name } }
+                                    cell("URL") { +hook.url }
+                                    cell("Events") { +t("{0} of {1}", hook.events.size, WebhookEvent.entries.size) }
                                     td("actions") {
                                         postButton("/webhooks/${urlPart(hook.name)}/test", "Send test", "sm", icon = Icon.SEND)
                                         linkButton("/webhooks/${urlPart(hook.name)}", "Edit", "sm", icon = Icon.EDIT)

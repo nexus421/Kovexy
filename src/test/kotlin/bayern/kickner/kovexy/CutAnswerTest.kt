@@ -50,7 +50,7 @@ class CutAnswerTest {
             thread(isDaemon = true) {
                 while (server.isClosed.not()) {
                     val socket = runCatching { server.accept() }.getOrNull() ?: break
-                    thread(isDaemon = true) { runCatching { socket.use(::serve) } }
+                    thread(isDaemon = true) { quietly { socket.use(::serve) } }
                 }
             }
         }
@@ -196,7 +196,7 @@ class CutAnswerTest {
         val v1 = HttpClient.Version.HTTP_1_1
         val running = client.sendAsync(request("/gated", v1).build(), HttpResponse.BodyHandlers.ofString())
         repeat(100) { if (backend.heads.none { "/gated" in it }) delay(20) }
-        for (id in 0..200) if (id % 20 == 0) runCatching { send(request("/cut-late", v1).apply { for (guess in id until id + 20) header("X-Kovexy-Answer", "$guess") }) }
+        for (id in 0..200) if (id % 20 == 0) quietly { send(request("/cut-late", v1).apply { for (guess in id until id + 20) header("X-Kovexy-Answer", "$guess") }) }
         backend.gate.countDown()
         assertEquals(PART + PART, running.get(10, TimeUnit.SECONDS).body())
         assertTrue(backend.heads.none { "x-kovexy-answer" in it.lowercase() }, "The id must not reach a backend")
@@ -205,7 +205,7 @@ class CutAnswerTest {
     @Test
     fun endedAnswersAreForgotten(): Unit = runBlocking {
         val before = CutAnswers.runningCount
-        for (path in listOf("/full", "/empty", "/cut", "/cut-early", "/reset")) for (version in HttpClient.Version.entries) runCatching { send(request(path, version)) }
+        for (path in listOf("/full", "/empty", "/cut", "/cut-early", "/reset")) for (version in HttpClient.Version.entries) quietly { send(request(path, version)) }
         repeat(100) { if (CutAnswers.runningCount > before) delay(50) }
         assertTrue(CutAnswers.runningCount <= before, "${CutAnswers.runningCount} answers still held, $before before")
     }

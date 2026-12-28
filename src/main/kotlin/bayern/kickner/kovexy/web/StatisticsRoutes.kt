@@ -78,16 +78,16 @@ fun Route.statisticsRoutes(kovexy: Kovexy) {
                             perDomain.entries.sortedByDescending { e -> e.value.sumOf { it.requests } }.forEach { (key, list) ->
                                 val requests = list.sumOf { it.requests }
                                 tr {
-                                    td { attributes["data-label"] = t("Domain"); +domainLabel(key) }
-                                    td("num") { attributes["data-label"] = t("Requests"); +requests.toString() }
-                                    td("num") { attributes["data-label"] = t("2xx"); +list.sumOf { it.status2xx }.toString() }
-                                    td("num") { attributes["data-label"] = t("3xx"); +list.sumOf { it.status3xx }.toString() }
-                                    td("num") { attributes["data-label"] = t("4xx"); +list.sumOf { it.status4xx }.toString() }
-                                    td("num") { attributes["data-label"] = t("5xx"); +list.sumOf { it.status5xx }.toString() }
-                                    td("num") { attributes["data-label"] = t("Blocked"); +list.sumOf { it.blocked }.toString() }
-                                    td("num") { attributes["data-label"] = t("Sent"); +bytes(list.sumOf { it.bytesOut }) }
-                                    td("num") { attributes["data-label"] = t("Mean"); +t("{0} ms", if (requests == 0L) 0 else list.sumOf { it.durationSum } / requests) }
-                                    td("num") { attributes["data-label"] = t("Max"); +t("{0} ms", list.maxOfOrNull { it.durationMax } ?: 0) }
+                                    cell("Domain") { +domainLabel(key) }
+                                    cell("Requests", "num") { +requests.toString() }
+                                    cell("2xx", "num") { +list.sumOf { it.status2xx }.toString() }
+                                    cell("3xx", "num") { +list.sumOf { it.status3xx }.toString() }
+                                    cell("4xx", "num") { +list.sumOf { it.status4xx }.toString() }
+                                    cell("5xx", "num") { +list.sumOf { it.status5xx }.toString() }
+                                    cell("Blocked", "num") { +list.sumOf { it.blocked }.toString() }
+                                    cell("Sent", "num") { +bytes(list.sumOf { it.bytesOut }) }
+                                    cell("Mean", "num") { +t("{0} ms", if (requests == 0L) 0 else list.sumOf { it.durationSum } / requests) }
+                                    cell("Max", "num") { +t("{0} ms", list.maxOfOrNull { it.durationMax } ?: 0) }
                                 }
                             }
                         }

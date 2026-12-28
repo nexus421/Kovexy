@@ -152,7 +152,7 @@ class BackendPassThroughTest {
             while (server.isClosed.not()) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
                 thread(isDaemon = true) {
-                    runCatching {
+                    quietly {
                         socket.use { s ->
                             // The whole request header first, closing on an unread request would reset the connection
                             val input = s.getInputStream()
@@ -179,6 +179,30 @@ class BackendPassThroughTest {
             }
         } finally {
             server.close()
+        }
+    }
+
+    /** What the limits of Kovexy allow reaches the other side, in both directions. Browsers with many cookies need it. */
+    @Test
+    fun headersWithinTheLimitsPass(): Unit = runBlocking {
+        RawBackend { head ->
+            val size = head.first().substringAfter("/answer/", "").substringBefore(' ').toIntOrNull() ?: 0
+            send("HTTP/1.1 200 OK\r\n" + (1..size).joinToString("") { "X-Line-$it: ${"y".repeat(1000)}\r\n" } + "Content-Length: 2\r\nConnection: close\r\n\r\nok")
+        }.use { backend ->
+            Harness("""{ "admin": { "port": ADMIN_PORT }, "backends": [ { "name": "app", "address": "${backend.address}" } ], "domains": [ { "name": "a.test", "target": { "type": "backend", "backend": "app" } } ] }""").use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                fun cookies(count: Int) = listOf("Cookie" to (1..count).joinToString("; ") { "c$it=${"a".repeat(1000)}" })
+                assertEquals(200, h.https("a.test", "/", headers = cookies(15)).status)
+                assertEquals(1, backend.heads.last().count { it.startsWith("Cookie: ") && it.length > 15_000 })
+                assertEquals(431, h.https("a.test", "/", headers = cookies(20)).status)
+                h.kovexy.configStore.update { it.copy(limits = it.limits.copy(maxRequestHeaderBytes = 64 * 1024)) }
+                assertEquals(200, h.https("a.test", "/", headers = cookies(50)).status, "A raised limit counts for the backend too")
+
+                val answer = h.https("a.test", "/answer/60")
+                assertEquals(200, answer.status)
+                assertEquals(1000, answer.header("X-Line-60")?.length)
+                assertEquals(502, h.https("a.test", "/answer/70").status)
+            }
         }
     }
 }

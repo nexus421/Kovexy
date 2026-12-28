@@ -44,14 +44,12 @@ class Backend(val address: HostPort, config: BackendConfig) {
 
     /**
      * Records a health result. A change of state is logged and reported as webhook event.
-     *
-     * @return whether the state changed.
      */
-    fun markHealth(up: Boolean, reason: String?, now: Long, events: EventSink): Boolean {
+    fun markHealth(up: Boolean, reason: String?, now: Long, events: EventSink) {
         synchronized(this) {
             if (up == healthy) {
                 if (up.not()) lastError = reason
-                return false
+                return
             }
             healthy = up
             changedAt = now
@@ -64,7 +62,6 @@ class Backend(val address: HostPort, config: BackendConfig) {
             staticLog(KLogger.Level.WARN, TAG) { "Backend \"$name\" ($address) is down: $reason" }
             events.emit(Event(WebhookEvent.BACKEND_DOWN, "Backend \"$name\" is down", "Backend \"$name\" ($address) is down: $reason", time = now, item = name))
         }
-        return true
     }
 }
 

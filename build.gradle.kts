@@ -4,7 +4,6 @@ plugins {
     kotlin("jvm") version "2.5.0"
     kotlin("plugin.serialization") version "2.5.0"
     id("com.gradleup.shadow") version "9.6.1"
-    application
 }
 
 group = "bayern.kickner"
@@ -27,6 +26,12 @@ dependencyLocking {
     lockAllConfigurations()
 }
 
+// Ktor's engine talks to Jetty's core, but brings Jetty's servlet layer along. No class Kovexy reaches uses it
+configurations.configureEach {
+    listOf("org.eclipse.jetty.ee10", "org.eclipse.jetty.ee10.websocket", "jakarta.servlet").forEach { exclude(group = it) }
+    exclude(group = "io.ktor", module = "ktor-server-servlet-jakarta")
+}
+
 dependencies {
     implementation("bayern.kickner:Klogger:0.5.0")
 
@@ -37,8 +42,6 @@ dependencies {
     implementation("org.eclipse.jetty.websocket:jetty-websocket-core-client:12.1.16")
     implementation("io.ktor:ktor-server-websockets:$ktorVersion")
     implementation("io.ktor:ktor-server-html-builder:$ktorVersion")
-    implementation("io.ktor:ktor-server-status-pages:$ktorVersion")
-    implementation("io.ktor:ktor-server-sse:$ktorVersion")
     // Kovexy's own requests to the outside, over the JDK's client, see OutgoingRequests.kt
     implementation("io.ktor:ktor-client-core:$ktorVersion")
     implementation("io.ktor:ktor-client-java:$ktorVersion")
@@ -83,12 +86,10 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(21)
 }
 
-application {
-    mainClass.set("bayern.kickner.kovexy.MainKt")
-}
-
 tasks.shadowJar {
     archiveFileName.set("kovexy.jar")
+    // Kovexy runs on Linux, SQLite brings libraries for every system
+    exclude("org/sqlite/native/Windows/**", "org/sqlite/native/Mac/**", "org/sqlite/native/FreeBSD/**", "org/sqlite/native/Linux-Android/**")
     // Shadow's default EXCLUDE drops duplicates before the transformers see them: the service files for
     // mergeServiceFiles() and the Kotlin module files for Shadow's KotlinModuleMetadataTransformer
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
@@ -97,7 +98,8 @@ tasks.shadowJar {
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
     manifest {
-        attributes("Main-Class" to "bayern.kickner.kovexy.MainKt")
+        // SQLite loads a native library, from Java 24 on that prints a warning without this permission
+        attributes("Main-Class" to "bayern.kickner.kovexy.MainKt", "Enable-Native-Access" to "ALL-UNNAMED")
     }
 }
 

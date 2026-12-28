@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.proxy
 
+import bayern.kickner.kovexy.quietly
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import io.ktor.http.RequestConnectionPoint
@@ -253,7 +254,7 @@ private suspend fun ApplicationCall.upgrade(backend: BackendWebSocket, registry:
                 // backend is gone, one that reads nothing would keep its connection, the frames buffered for it and its
                 // place until Jetty's idle timeout of 60 minutes
                 registry.closeConnection(request.local)
-                runCatching { visitor.outgoing.close() }
+                quietly { visitor.outgoing.close() }
                 backend.abort()
             }
         }

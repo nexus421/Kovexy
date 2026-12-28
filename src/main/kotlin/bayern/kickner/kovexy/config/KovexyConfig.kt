@@ -527,8 +527,8 @@ data class WebhookConfig(
 )
 
 /**
- * Timeouts and size limits. Not listed and therefore unlimited: waiting for the response headers of a backend,
- * the request body and the lifetime of a WebSocket.
+ * Timeouts and size limits. Not listed and therefore unlimited: the length of a request body and the lifetime of a
+ * WebSocket.
  *
  * @property backendConnectTimeout Time to connect to a backend.
  * @property backendKeepAlive Time an idle connection to a backend stays open for reuse.

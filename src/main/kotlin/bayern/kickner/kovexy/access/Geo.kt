@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.access
 
+import bayern.kickner.kovexy.quietly
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.config.parseIpLiteral
@@ -297,9 +298,6 @@ class Geo(
         wakeUp.trySend(Unit)
     }
 
-    /** Unix milliseconds of the next planned check, `null` before the first round. */
-    val nextCheckAt: Long? get() = nextCheck
-
     /**
      * One round: load from disk, check GitHub when due or asked for. Public for tests. Without data on disk (deleted or
      * unreadable) the first round checks at once, the stored last check would otherwise delay it up to a week, a failed
@@ -362,7 +360,7 @@ class Geo(
         result.onSuccess {
             lastError = null
             nextCheck = now + plannedWait()
-            runCatching { writeAtomically(File(dir, LAST_CHECK_FILE), now.toString()) }
+            quietly { writeAtomically(File(dir, LAST_CHECK_FILE), now.toString()) }
             if (changed.not() && database == null) loadFromDisk()
             if (changed) staticLog(KLogger.Level.INFO, TAG) { "Country data updated: ${database?.rows} ranges" }
         }.onFailure {

@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.web
 
+import bayern.kickner.kovexy.quietly
 import bayern.kickner.kovexy.i18n.t
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
@@ -26,7 +27,6 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
-import io.ktor.server.sse.SSE
 import io.ktor.server.websocket.WebSockets
 import io.ktor.util.AttributeKey
 import kotlinx.coroutines.CancellationException
@@ -55,7 +55,6 @@ fun Application.kovexyModule(kovexy: Kovexy) {
             outgoing = bounded(WEBSOCKET_QUEUE_FRAMES, ChannelOverflow.SUSPEND)
         }
     }
-    install(SSE)
     intercept(ApplicationCallPipeline.Setup) {
         // The systemd watchdog's question, nothing else is served there and nothing is logged
         if (call.request.local.localPort == kovexy.server.probePort) {
@@ -82,13 +81,13 @@ fun Application.kovexyModule(kovexy: Kovexy) {
         } catch (e: ContentTransformationException) {
             call.errorPage(HttpStatusCode.BadRequest, "Bad request", "The request was malformed.")
         } catch (e: Throwable) {
-            // A closed browser tab ends the live stream of the status page this way, nobody is left to answer
+            // A closed browser tab ends the download of a backup this way, nobody is left to answer
             if (e.isVisitorDisconnect()) {
                 staticLog(KLogger.Level.DEBUG, TAG) { "Request ${call.request.path()} ended, the visitor left" }
                 return@intercept
             }
             staticLog(KLogger.Level.ERROR, TAG) { "Request ${call.request.path()} failed: ${e.stackTraceToString()}" }
-            runCatching { call.errorPage(HttpStatusCode.InternalServerError, "Something went wrong", "The error was logged. Try again, or check the log on the server.") }
+            quietly { call.errorPage(HttpStatusCode.InternalServerError, "Something went wrong", "The error was logged. Try again, or check the log on the server.") }
         }
     }
 

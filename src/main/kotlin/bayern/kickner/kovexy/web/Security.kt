@@ -4,7 +4,7 @@ import bayern.kickner.kovexy.config.parseIpLiteral
 import bayern.kickner.kovexy.config.plainAddress
 import bayern.kickner.kovexy.proxy.ADMIN_RELAY_HEADER
 import bayern.kickner.kovexy.proxy.ADMIN_RELAY_SECRET
-import bayern.kickner.kovexy.proxy.isLoopbackHost
+import bayern.kickner.kovexy.proxy.isLoopbackPeer
 import bayern.kickner.kovexy.Kovexy
 import bayern.kickner.kovexy.auth.Session
 import bayern.kickner.kovexy.config.AdminConfig
@@ -25,10 +25,10 @@ const val SESSION_COOKIE = "__Host-kovexy-session"
 
 /**
  * Content Security Policy for every admin response: no inline scripts, no inline styles, no `eval`, nothing from
- * other origins. htmx is configured not to inject styles (see `Layout.kt`).
+ * other origins, no requests by scripts.
  */
 const val CONTENT_SECURITY_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
-    "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    "font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 /**
  * Paths reachable without a session, matched exactly. Everything else requires a login, so a new route is protected
@@ -71,7 +71,7 @@ val ApplicationCall.adminClientIp: String
  * peer is loopback, the secret matches and the rest is an IP address, else [peer].
  */
 fun relayedClientIp(peer: String, relay: String?): String {
-    if (relay == null || isLoopbackHost(peer).not()) return peer
+    if (relay == null || isLoopbackPeer(peer).not()) return peer
     if (relay.substringBefore(' ') != ADMIN_RELAY_SECRET) return peer
     return relay.substringAfter(' ', "").takeIf { parseIpLiteral(it) != null } ?: peer
 }
@@ -81,7 +81,7 @@ fun relayedClientIp(peer: String, relay: String?): String {
  * tunnel): then every local process would look like the admin.
  */
 val ApplicationCall.ownAddress: ByteArray?
-    get() = adminClientIp.takeIf { isLoopbackHost(it).not() }?.let(::parseIpLiteral)
+    get() = adminClientIp.takeIf { isLoopbackPeer(it).not() }?.let(::parseIpLiteral)
 
 /** Whether [ip] is [own], the address of the admin who looks at the page. */
 fun isOwnAddress(own: ByteArray?, ip: String): Boolean = own != null && parseIpLiteral(ip)?.contentEquals(own) == true

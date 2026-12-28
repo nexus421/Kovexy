@@ -14,8 +14,11 @@ import bayern.kickner.kovexy.ensurePrivateDir
 import bayern.kickner.kovexy.setPermissions
 import bayern.kickner.kovexy.stats.DATABASE_FILE_NAME
 import bayern.kickner.kovexy.ResultOf2
+import bayern.kickner.kovexy.audit.Actor
+import bayern.kickner.kovexy.config.encodeConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -73,21 +76,23 @@ private val restorePointFormat = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SS
 fun backupFileName(now: Long): String = "kovexy-backup-${stampFormat.format(Instant.ofEpochMilli(now))}.zip"
 
 /**
- * Writes a backup ZIP like Zoraxy's: `kovexy.json`, every file below `certs/` and, if [includeDatabase], a consistent
- * copy of `kovexy.db`. Not encrypted, it holds the private keys of the certificates. Every file is streamed, the
- * database can be larger than the heap.
+ * Writes a backup ZIP like Zoraxy's: `kovexy.json`, the certificates and keys below `certs/` and, if [includeDatabase],
+ * a consistent copy of `kovexy.db`. Not encrypted, it holds the private keys of the certificates. Every file is
+ * streamed, the database can be larger than the heap.
  */
 fun Kovexy.writeBackup(out: OutputStream, includeDatabase: Boolean) {
     ZipOutputStream(out).use { zip ->
-        if (configStore.file.isFile) zip.add(CONFIG_FILE_NAME, configStore.file)
-        certStore.dir.walkTopDown().filter { it.isFile && it.name.endsWith(".pem") }.forEach { file ->
-            zip.add("certs/" + file.relativeTo(certStore.dir).invariantSeparatorsPath, file)
-        }
+        // A file that was broken by hand would make the whole backup useless, the running config is the good one
+        if (configStore.rejectedOnDisk != null) zip.add(CONFIG_FILE_NAME, encodeConfig(config).byteInputStream())
+        else if (configStore.file.isFile) zip.add(CONFIG_FILE_NAME, configStore.file.inputStream())
+        // Only what a restore takes: one more file, like the chain.pem of certbot, and it refuses the whole backup
+        certStore.dir.walkTopDown().filter { it.isFile }.map { "certs/" + it.relativeTo(certStore.dir).invariantSeparatorsPath to it }
+            .filter { (name, _) -> certEntry.matches(name) }.forEach { (name, file) -> zip.add(name, file.inputStream()) }
         if (includeDatabase) {
             val copy = File(dataDir, ".backup-${System.nanoTime()}.db")
             try {
                 storage.copyTo(copy)
-                zip.add(DATABASE_FILE_NAME, copy)
+                zip.add(DATABASE_FILE_NAME, copy.inputStream())
             } finally {
                 copy.delete()
             }
@@ -115,9 +120,9 @@ fun Kovexy.createBackupFile(includeDatabase: Boolean): File {
     }
 }
 
-private fun ZipOutputStream.add(name: String, file: File) {
+private fun ZipOutputStream.add(name: String, content: InputStream) {
     putNextEntry(ZipEntry(name))
-    file.inputStream().use { it.copyTo(this) }
+    content.use { it.copyTo(this) }
     closeEntry()
 }
 
@@ -129,9 +134,10 @@ private fun ZipOutputStream.add(name: String, file: File) {
  * logs in again.
  *
  * @param zip The uploaded backup on disk.
+ * @param actor Who restores it, for the audit log.
  * @return `null` on success, else why nothing was restored.
  */
-suspend fun Kovexy.restoreBackup(zip: File): String? {
+suspend fun Kovexy.restoreBackup(zip: File, actor: Actor = Actor.SYSTEM): String? {
     val database = File(dataDir, ".restore-${System.nanoTime()}.db")
     try {
         val entries = runCatching { readEntries(zip, database) }.getOrElse { return it.message ?: "Not a valid backup ZIP" }
@@ -160,7 +166,7 @@ suspend fun Kovexy.restoreBackup(zip: File): String? {
             sessions.removeAll()
         }
         certificates.loadStored()
-        return when (val result = configStore.update(null) { config }) {
+        return when (val result = configStore.update(null, actor) { config }) {
             is ResultOf2.Success -> {
                 staticLog(KLogger.Level.INFO, TAG) { "Backup restored" }
                 null

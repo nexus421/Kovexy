@@ -23,23 +23,6 @@
     });
   });
 
-  // Command templates filled from inputs: <pre id="x" data-template="... {domain} ... {port}"> and
-  // <input data-fills="x" data-key="domain" data-allowed="a-z0-9.,-">. Characters outside data-allowed are dropped,
-  // so a field can never add a second shell argument.
-  document.querySelectorAll('input[data-fills]').forEach(function (input) {
-    input.addEventListener('input', function () {
-      const target = document.getElementById(input.dataset.fills);
-      if (!target || !target.dataset.template) return;
-      let text = target.dataset.template;
-      document.querySelectorAll('input[data-fills="' + input.dataset.fills + '"]').forEach(function (field) {
-        const allowed = new RegExp('[^' + (field.dataset.allowed || 'a-z0-9') + ']', 'g');
-        const value = field.value.toLowerCase().replace(allowed, '') || field.placeholder;
-        text = text.split('{' + field.dataset.key + '}').join(value);
-      });
-      target.textContent = text;
-    });
-  });
-
   // Country pickers: a filter for the checkbox list and a summary of the picked countries
   document.querySelectorAll('[data-country-picker]').forEach(function (picker) {
     const summary = picker.querySelector('summary');

@@ -102,7 +102,7 @@ class ListeningPortsWebTest {
     fun takeRefusesAPortThatIsNotListed(): Unit {
         val accepted = AtomicInteger()
         ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { server ->
-            thread(isDaemon = true) { while (true) { runCatching { server.accept().close() }.getOrNull() ?: break; accepted.incrementAndGet() } }
+            thread(isDaemon = true) { while (runCatching { server.accept().close() }.isSuccess) accepted.incrementAndGet() }
             listeningSource = { ResultOf2.Success(emptyList()) }
             val refused = take(login(), "127.0.0.1:${server.localPort}")
             assertEquals(400, refused.status)

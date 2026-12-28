@@ -65,7 +65,7 @@
 - Admin login with password, OIDC or both.
 
 **Operations**
-- Admin UI with live status, statistics as charts with percentiles and top lists, access log, audit log and security
+- Admin UI with status page, statistics as charts with percentiles and top lists, access log, audit log and security
   events. Light and dark mode, English and German.
 - Webhooks with a ready preset for [KNot](https://github.com/nexus421/KNot), backup and restore.
 - Watchdog through systemd, a broken database is put aside, the proxy starts even when the admin UI cannot.

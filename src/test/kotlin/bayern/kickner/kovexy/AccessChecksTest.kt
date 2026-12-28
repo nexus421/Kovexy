@@ -20,11 +20,6 @@ class AccessChecksTest {
         assertTrue(isForeignInitiated("a.test", null, null, "https://evil.example/page"))
         assertTrue(isForeignInitiated("a.test", null, "null", null), "Opaque origin, e.g. a sandboxed frame")
         assertTrue(isForeignInitiated("a.test", null, null, "::garbage::"))
-        // Over plain HTTP browsers send no Sec-Fetch headers and a page can suppress the Referer
-        assertTrue(isForeignInitiated("a.test", null, null, null, https = false, accept = "image/avif,image/webp,*/*"))
-        assertTrue(isForeignInitiated("a.test", null, null, null, https = false, accept = "text/html,application/xhtml+xml"))
-        assertFalse(isForeignInitiated("a.test", null, null, null, https = false, accept = "*/*"), "curl and scanners")
-        assertFalse(isForeignInitiated("a.test", null, null, null, https = true, accept = "text/html"), "Over HTTPS the fetch headers decide")
     }
 
     @Test

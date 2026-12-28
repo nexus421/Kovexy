@@ -1,5 +1,7 @@
 package bayern.kickner.kovexy.dyndns
 
+import bayern.kickner.kovexy.config.maskAddress
+import bayern.kickner.kovexy.config.formatAddress
 import bayern.kickner.kovexy.ResultOf2
 import bayern.kickner.kovexy.config.parseIpLiteral
 
@@ -41,7 +43,7 @@ fun parseReported(raw: String): ResultOf2<ReportedAddress, String> {
     if ('%' in text) return ResultOf2.Failure("scoped addresses are not allowed")
     val addressPart = text.substringBefore('/')
     val prefixPart = text.substringAfter('/', "")
-    // ofLiteral also accepts legacy forms like "1.2.3", only plain dotted quads are allowed
+    // parseIpLiteral also takes brackets, for IPv4 only the plain form is allowed
     if (':' !in addressPart && dottedQuad.matches(addressPart).not()) return ResultOf2.Failure("not an IP literal: $addressPart")
     val address = parseIpLiteral(addressPart) ?: return ResultOf2.Failure("not an IP literal: $addressPart")
     val v4 = address.size == 4
@@ -49,8 +51,8 @@ fun parseReported(raw: String): ResultOf2<ReportedAddress, String> {
     if (v4 && prefix != 32) return ResultOf2.Failure("IPv4 must be a single address (/32)")
     if (v4.not() && prefix !in MIN_REPORTED_V6_PREFIX..128) return ResultOf2.Failure("IPv6 prefix must be /$MIN_REPORTED_V6_PREFIX to /128")
     if (isPublic(address).not()) return ResultOf2.Failure("not a publicly routable address: $addressPart")
-    val bytes = mask(address, prefix)
-    val plain = format(bytes)
+    val bytes = maskAddress(address, prefix)
+    val plain = formatAddress(bytes)
     return ResultOf2.Success(ReportedAddress("$plain/$prefix", v4, if (prefix == bytes.size * 8) plain else "$plain/$prefix"))
 }
 
@@ -83,44 +85,10 @@ fun addressesFromQuery(query: Map<String, String>): ResultOf2<List<ReportedAddre
     return ResultOf2.Success(addresses.sortedBy { if (it.isV4) 0 else 1 })
 }
 
-private fun mask(bytes: ByteArray, prefix: Int): ByteArray {
-    val out = bytes.copyOf()
-    for (i in out.indices) {
-        val keep = (prefix - i * 8).coerceIn(0, 8)
-        out[i] = (out[i].toInt() and (0xFF shl (8 - keep)) and 0xFF).toByte()
-    }
-    return out
-}
-
 private fun isPublic(bytes: ByteArray): Boolean {
     if (bytes.size == 4) return blockedV4.none { inRange(bytes, it) }
     // Only global unicast 2000::/3, minus the documentation range
     return (bytes[0].toInt() and 0xE0) == 0x20 && inRange(bytes, documentationV6).not()
 }
 
-private fun inRange(bytes: ByteArray, network: Pair<ByteArray, Int>): Boolean = mask(bytes, network.second).contentEquals(network.first)
-
-/** IPv4 dotted, IPv6 in the compressed form of RFC 5952 (the JDK writes it uncompressed, one spelling keeps entries comparable). */
-private fun format(bytes: ByteArray): String {
-    if (bytes.size == 4) return bytes.joinToString(".") { (it.toInt() and 0xFF).toString() }
-    val groups = IntArray(8) { ((bytes[it * 2].toInt() and 0xFF) shl 8) or (bytes[it * 2 + 1].toInt() and 0xFF) }
-    var bestStart = -1
-    var bestLength = 0
-    var i = 0
-    while (i < 8) {
-        if (groups[i] != 0) {
-            i++
-            continue
-        }
-        var j = i
-        while (j < 8 && groups[j] == 0) j++
-        if (j - i > bestLength && j - i >= 2) {
-            bestStart = i
-            bestLength = j - i
-        }
-        i = j
-    }
-    val hex = groups.map { Integer.toHexString(it) }
-    if (bestStart < 0) return hex.joinToString(":")
-    return hex.subList(0, bestStart).joinToString(":") + "::" + hex.subList(bestStart + bestLength, 8).joinToString(":")
-}
+private fun inRange(bytes: ByteArray, network: Pair<ByteArray, Int>): Boolean = maskAddress(bytes, network.second).contentEquals(network.first)

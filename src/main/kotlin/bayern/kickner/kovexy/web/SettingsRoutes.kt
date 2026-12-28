@@ -59,7 +59,6 @@ import kotlinx.html.radioInput
 import kotlinx.html.span
 import kotlinx.html.table
 import kotlinx.html.tbody
-import kotlinx.html.td
 import kotlinx.html.th
 import kotlinx.html.thead
 import kotlinx.html.tr
@@ -138,7 +137,9 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
             if (modeChanged) kovexy.sessions.removeAllExcept(call.attributes[SessionTokenKey])
             return@post call.respondRedirect("/settings?done=settings-saved")
         }
-        call.settingsPage(kovexy, problems, params["version"], params)
+        // Else saving the corrected form would keep the old secret without a word
+        val again = if (params["clientSecret"].isNullOrEmpty()) emptyList() else listOf(t("Enter the client secret again, it is never sent back to this page."))
+        call.settingsPage(kovexy, problems + again, params["version"], params)
     }
 
     post("/settings/password") {
@@ -207,7 +208,7 @@ fun Route.settingsRoutes(kovexy: Kovexy) {
             }
             if (tooLarge) return@post call.settingsPage(kovexy, listOf("Not restored: the file is larger than ${MAX_BACKUP_BYTES / 1024 / 1024} MB"), null)
             if (upload.isFile.not() || upload.length() == 0L) return@post call.settingsPage(kovexy, listOf("Choose a backup file first"), null)
-            val error = withContext(Dispatchers.IO) { kovexy.restoreBackup(upload) }
+            val error = withContext(Dispatchers.IO) { kovexy.restoreBackup(upload, call.actor) }
             if (error != null) return@post call.settingsPage(kovexy, listOf("Not restored: $error"), null)
         } finally {
             upload.delete()
@@ -270,7 +271,7 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                     val oidcState = oidc?.issuer?.let { runCatching { java.net.URI(it).host }.getOrNull() ?: it } ?: "not set up"
                     div("oidc-fields") { fold("OIDC provider", oidcState, open = oidc == null || (problems.isNotEmpty() && form?.contains("issuer") == true)) {
                         textField("Issuer", "issuer", v("issuer", oidc?.issuer.orEmpty()), required = false, placeholder = "https://id.example.com",
-                            hint = t("Exactly as the provider reports it. Callback URL to register: {0}/auth/callback", config.admin.publicUrl.ifEmpty { "<public URL>" }))
+                            hint = t("Exactly as the provider reports it. Callback URL to register: {0}/auth/callback", config.admin.publicUrl.ifEmpty { "<${t("Public URL")}>" }))
                         div("grid-2") {
                             textField("Client ID", "clientId", v("clientId", oidc?.clientId.orEmpty()), required = false)
                             label("field") {
@@ -307,9 +308,9 @@ private suspend fun ApplicationCall.settingsPage(kovexy: Kovexy, problems: List<
                         tbody {
                             sessions.forEach { s ->
                                 tr {
-                                    td("nowrap") { attributes["data-label"] = t("Since"); +formatTimestamp(s.createdAt) }
-                                    td { attributes["data-label"] = t("From"); +s.ip; if (s.id == session.id) span("muted small") { +t(" (this one)") } }
-                                    td { attributes["data-label"] = t("Browser"); span("small break") { attributes["title"] = s.userAgent; +shortUserAgent(s.userAgent) } }
+                                    cell("Since", "nowrap") { +formatTimestamp(s.createdAt) }
+                                    cell("From") { +s.ip; if (s.id == session.id) span("muted small") { +t(" (this one)") } }
+                                    cell("Browser") { span("small break") { attributes["title"] = s.userAgent; +shortUserAgent(s.userAgent) } }
                                 }
                             }
                         }

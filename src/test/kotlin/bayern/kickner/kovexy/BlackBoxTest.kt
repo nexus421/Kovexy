@@ -86,7 +86,7 @@ class BlackBoxTest {
             it.outputStream.write(raw.toByteArray(Charsets.ISO_8859_1))
             it.outputStream.flush()
             val out = ByteArrayOutputStream()
-            runCatching { it.inputStream.copyTo(out) }
+            quietly { it.inputStream.copyTo(out) }
             out.toString(Charsets.ISO_8859_1)
         }
     }

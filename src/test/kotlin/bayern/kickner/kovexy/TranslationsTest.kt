@@ -45,7 +45,7 @@ class TranslationsTest {
             // Traffic for the statistics and the access log: an unreachable backend, a domain without target, a trap
             // path, no user agent and an address without country, so top lists, charts and reasons have values to show
             repeat(100) { if (harness.kovexy.keyManager.certificateOf("a.test") == null) Thread.sleep(50) }
-            listOf("a.test" to "/", "quiet.test" to "/no", "a.test" to "/wp-login.php").forEach { (host, path) -> runCatching { harness.https(host, path) } }
+            listOf("a.test" to "/", "quiet.test" to "/no", "a.test" to "/wp-login.php").forEach { (host, path) -> quietly { harness.https(host, path) } }
             // The writer holds a batch for up to a second
             repeat(50) { if (harness.kovexy.accessLog.latest().size < 3) Thread.sleep(100) }
             val origin = "http://127.0.0.1:${harness.adminPort}"

@@ -4,7 +4,6 @@ import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.restrictToOwner
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
@@ -228,7 +227,18 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
         }
         // Journal mode and VACUUM cannot run inside a transaction, Exposed always opens one
         rawSql("PRAGMA journal_mode = WAL")
-        transaction(db) { SchemaUtils.create(*ALL_TABLES) }
+        createSchema()
+    }
+
+    /**
+     * Creates missing tables and the two indexes the status page needs, without them it reads a year of top lists and
+     * the whole access log. Exposed creates an index only together with its table, plain SQL reaches an existing
+     * database too.
+     */
+    private fun createSchema() = tx {
+        SchemaUtils.create(*ALL_TABLES)
+        exec("CREATE INDEX IF NOT EXISTS stats_top_kind_day ON stats_top (kind, day)")
+        exec("CREATE INDEX IF NOT EXISTS access_log_errors ON access_log (id) WHERE status >= 500")
     }
 
     /** Moves the database and its `-wal` and `-shm` files to `<name>.broken-<time>`, they keep their suffixes. */
@@ -265,7 +275,7 @@ class Storage(val file: File, clock: () -> Long = System::currentTimeMillis) {
      */
     fun restoreFrom(source: File) {
         rawSql("restore from '${source.absolutePath.replace("'", "''")}'")
-        tx { SchemaUtils.create(*ALL_TABLES) }
+        createSchema()
     }
 }
 

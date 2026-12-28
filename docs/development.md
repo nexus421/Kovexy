@@ -3,6 +3,8 @@
 - Kotlin 2.5.0 on the JVM, Gradle wrapper.
 - Toolchain Amazon Corretto 25, bytecode 21, so the JAR also runs on the OpenJDK 21 of Debian 13.
 - Code, KDoc and docs are English. The German concept lives outside the repository.
+- The build has no compiler warnings. Look at every new one: fix the cause or, if it is wrong, change that one place, no
+  switch for all of them. `quietly { }` is for failures nobody can do anything about.
 
 ## Build and test
 
@@ -133,9 +135,6 @@ Trusted without a sum (`<trusted-artifacts>`):
 - `org.gradle:github-dependency-graph-gradle-plugin`, loaded by the pinned action `dependency-submission`. A sum would
   break that job on every update of the action.
 
-htmx and its SSE extension are vendored under `src/main/resources/static/vendor/htmx`. Update them from the npm
-tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
-
 ## Project layout
 
 | Package | Content |
@@ -161,7 +160,7 @@ tarballs, check the `integrity` value of the registry and update `SHA256SUMS`.
 |---|---|
 | `GET /login`, `POST /login`, `POST /logout` | Login |
 | `GET /auth/start`, `GET /auth/callback` | OIDC login, public |
-| `GET /`, `GET /status/events` | Status page and its live stream |
+| `GET /` | Status page |
 | `/statistics`, `/statistics/chart.svg` | Statistics and charts |
 | `/access-log` | Access log |
 | `/domains`, `/domains/{i}` | Domains with their target |

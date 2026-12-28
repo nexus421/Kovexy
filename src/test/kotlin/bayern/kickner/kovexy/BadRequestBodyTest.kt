@@ -6,11 +6,11 @@ import kotlinx.coroutines.runBlocking
 import java.net.Socket
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
-import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A request body that cannot be read is answered, not taken for a visitor who left. Otherwise a broken chunked body
@@ -93,18 +93,18 @@ class BadRequestBodyTest {
         assertEquals(mapOf("HTTP/1.1 400 Bad Request" to 50), answers)
     }
 
+    /**
+     * Nothing more comes, but the connection stays: a phone that lost its network. It must never read a 200 for a file that
+     * did not arrive. The limit counts live and has nothing to do with the uploads before.
+     */
     @Test
-    fun anUploadBelowTheMinimumRateGets408(): Unit = runBlocking {
-        val status = open().use { socket ->
-            socket.outputStream.write("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: 1000000\r\n\r\n".toByteArray())
-            socket.outputStream.flush()
-            val sender = thread(isDaemon = true) {
-                runCatching { repeat(10) { socket.outputStream.write(1); socket.outputStream.flush(); Thread.sleep(1000) } }
-            }
-            socket.inputStream.bufferedReader(Charsets.ISO_8859_1).readLine().orEmpty().also { sender.interrupt() }
-        }
+    fun aStalledUploadGets408(): Unit = runBlocking {
+        val whole = "a".repeat(2_000_000)
+        assertEquals("HTTP/1.1 200 OK", statusLine("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: ${whole.length}\r\nConnection: close\r\n\r\n$whole"))
+        harness.kovexy.configStore.update { it.copy(limits = it.limits.copy(clientIdleTimeout = 2.seconds)) }
+        val status = statusLine("POST /upload HTTP/1.1\r\nHost: a.test\r\nContent-Length: 1000000\r\n\r\nabc")
         assertEquals("HTTP/1.1 408 Request Timeout", status)
-        val record = latestUpload(1)
+        val record = latestUpload(2)
         assertEquals(408, record.status)
         assertEquals("upload too slow", record.reason)
     }

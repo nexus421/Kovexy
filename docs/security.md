@@ -46,8 +46,7 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 - **Sessions end:**
   - every other session after a change of the password or the login mode in the admin UI, also through a restore,
   - every session after such a change in `kovexy.json` (also `reset-password` and `login-mode=password`),
-  - sessions of subjects removed from `allowedSubjects` at once,
-  - the live status stream when its session ends.
+  - sessions of subjects removed from `allowedSubjects` at once.
 - **Admin UI behind a domain:** a domain has exactly one target, so no app or static page shares the admin UI's origin
   and calls it with the admin's cookie.
   - The admin UI listens on `127.0.0.1` only, it is never reachable from the network directly.
@@ -72,7 +71,7 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
   `/static/`.
 - CSRF: every request other than GET and HEAD needs an `Origin` of the admin UI itself (loopback names included when
   it listens on loopback) or of `publicUrl`, together with `SameSite=Strict`.
-- Strict CSP: scripts and styles only from the admin UI, no inline code, no `eval`. htmx runs with `allowEval` off.
+- Strict CSP: scripts and styles only from the admin UI, no inline code, no `eval`, no requests by scripts.
 - Headers: `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `Permissions-Policy`,
   `Cache-Control: no-store`, HSTS when `publicUrl` is HTTPS.
 - kotlinx.html escapes all text, no raw HTML, no `innerHTML`. Messages after a redirect come from fixed keys.
@@ -113,7 +112,8 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 - Removed headers are also caught in spellings with `_`, `.` or another character instead of `-`, which CGI servers
   read as the same header (`X_Real_IP`).
 - The query reaches the backend byte for byte. Only what is not valid in a URL (`|`, `{`, `}`, `^`, a backtick, a loose
-  `%`), which browsers send raw, is percent-encoded.
+  `%`), which browsers send raw, is percent-encoded. Letters like `ä` arrive changed when they are sent raw. Browsers
+  percent-encode them, a script has to do it too.
 - Several `Cookie` headers, one per cookie over HTTP/2, reach the backend joined into one (RFC 9113, 8.2.3).
 - Hop-by-hop headers (`Connection` and every header it names, `Keep-Alive`, `Proxy-*`, `Te`, `Trailer`,
   `Transfer-Encoding`, `Upgrade`) are never forwarded.
@@ -140,11 +140,11 @@ What Kovexy protects and how. Known limits are named at the end of a section, po
 
 ### Slow and broken requests
 
-- A request header must be complete within 60 seconds, a request body must arrive at 512 bytes per second at least
-  (see [Configuration](configuration.md#limits)). Without that, a trickle of bytes could hold connections open until
-  `maxConnections` is full.
-- A broken or cut off body gets 400 `bad request body`, a too slow upload 408 `upload too slow`. The access log only
-  says 499 `client gone` when that answer no longer reaches the visitor.
+- A request header must be complete within 60 seconds (see [Configuration](configuration.md#limits)). Without that, a
+  trickle of bytes could hold connections open until `maxConnections` is full. A request body has no minimum rate (see
+  [Decisions](decisions.md)).
+- A broken or cut off body gets 400 `bad request body`, one that stalls for `limits.clientIdleTimeout` 408
+  `upload too slow`. The access log only says 499 `client gone` when that answer no longer reaches the visitor.
 
 ### Connections and WebSockets
 
@@ -328,7 +328,8 @@ can do one thing: add reported addresses to the allow lists of the profiles of t
 - A profile with clients fails closed: without a reported address and without `allowIps` nobody gets in by IP.
 - **The request after an address change** ([Usage](usage.md#update-a-dns-record)):
   - The token has a field of its own. After saving it never leaves the server except in the request: not on a page, in
-    the log, in the audit log, in a webhook or in the shown answer of the target.
+    the log, in the audit log or in a webhook. If the target quotes it, the shown answer has `***` instead, unless the
+    target writes it in another encoding than Kovexy sends (`\/` for `/`, as PHP does in JSON).
   - A URL with another scheme, host or port needs the token again. Else a stolen admin session could have it sent to a
     server of its own.
   - No placeholder in the host, a reported address never decides where the token goes. Redirects are not followed.

@@ -7,7 +7,7 @@ import bayern.kickner.kovexy.auth.RECOMMENDED_PASSWORD_LENGTH
 import bayern.kickner.kovexy.auth.hashBcrypt
 import bayern.kickner.kovexy.config.AccessProfile
 import bayern.kickner.kovexy.access.matchAiBot
-import bayern.kickner.kovexy.access.shippedAiBotNames
+import bayern.kickner.kovexy.access.AI_BOT_NAMES
 import bayern.kickner.kovexy.stats.TOP_KEY_NO_USER_AGENT
 import bayern.kickner.kovexy.stats.TopKind
 import bayern.kickner.kovexy.stats.topLists
@@ -40,15 +40,11 @@ import kotlinx.html.checkBoxInput
 import kotlinx.html.div
 import kotlinx.html.summary
 import kotlinx.html.details
-import kotlinx.html.fieldSet
 import kotlinx.html.form
 import kotlinx.html.hiddenInput
 import kotlinx.html.input
 import kotlinx.html.label
-import kotlinx.html.legend
-import kotlinx.html.option
 import kotlinx.html.p
-import kotlinx.html.select
 import kotlinx.html.span
 import kotlinx.html.table
 import kotlinx.html.tbody
@@ -67,6 +63,9 @@ private const val EMPTY_USER_ROWS = 1
 
 /** HTTP methods offered as checkboxes. */
 private val METHODS = listOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
+/** [METHODS] plus those only `kovexy.json` names, for example `PROPFIND` for CalDAV. Without them saving would drop them. */
+private fun offeredMethods(stored: List<String>): List<String> = (METHODS + stored).distinct()
 
 /**
  * Every ISO country with its name in the language of the admin UI, sorted by name the way that language sorts (Österreich
@@ -104,7 +103,7 @@ fun Route.accessRoutes(kovexy: Kovexy) {
         val (profile, parseProblems) = profileFromForm(params, null)
         val problems = parseProblems.ifEmpty { call.saveConfig(params["version"]) { it.copy(accessProfiles = it.accessProfiles + profile) } }
         if (problems == null) return@post call.respondRedirect("/access?done=${savedKey(params)}")
-        call.profileForm(kovexy, null, profile, problems, params["version"])
+        call.profileForm(kovexy, null, profile, problems + passwordHint(params), params["version"])
     }
 
     get("/access/{name}") {
@@ -121,7 +120,7 @@ fun Route.accessRoutes(kovexy: Kovexy) {
             call.saveConfig(params["version"]) { c -> c.copy(accessProfiles = c.accessProfiles.map { if (it.name == name) profile else it }).renameProfile(name, profile.name) }
         }
         if (problems == null) return@post call.respondRedirect("/access?done=${savedKey(params)}")
-        call.profileForm(kovexy, name, profile, problems, params["version"])
+        call.profileForm(kovexy, name, profile, problems + passwordHint(params), params["version"])
     }
 
     post("/access/{name}/delete") {
@@ -135,6 +134,11 @@ fun Route.accessRoutes(kovexy: Kovexy) {
 }
 
 private suspend fun ApplicationCall.notFoundProfile() = errorPage(HttpStatusCode.NotFound, "Access profile not found", "This access profile does not exist (any more).")
+
+/** After a refused save: a typed password is not in the shown form, saving that would keep the old one without a word. */
+private fun passwordHint(params: Parameters): List<String> =
+    if (params.entries().none { (name, values) -> name.matches("u\\d+\\.password".toRegex()) && values.any { it.isNotEmpty() } }) emptyList()
+    else listOf(t("Enter the new password again, it is never sent back to this page."))
 
 /** The success message after saving, with a hint when a new Basic Auth password is short. */
 private fun savedKey(params: Parameters): String {
@@ -160,9 +164,9 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
                     tbody {
                         config.accessProfiles.forEach { profile ->
                             tr {
-                                td { attributes["data-label"] = t("Profile"); a(href = "/access/${urlPart(profile.name)}") { +profile.name } }
-                                td { attributes["data-label"] = t("Rules"); +profileSummary(profile) }
-                                td { attributes["data-label"] = t("Used by"); +usedBy(config, profile.name).ifEmpty { listOf(t("nothing")) }.joinToString(", ") }
+                                cell("Profile") { a(href = "/access/${urlPart(profile.name)}") { +profile.name } }
+                                cell("Rules") { +profileSummary(profile) }
+                                cell("Used by") { +usedBy(config, profile.name).ifEmpty { listOf(t("nothing")) }.joinToString(", ") }
                                 td("actions") { linkButton("/access/${urlPart(profile.name)}", "Edit", "sm", icon = Icon.EDIT) }
                             }
                         }
@@ -173,7 +177,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
         card("Country data", "gap-top") {
             when {
                 geo.loaded -> p { +t("{0} IP ranges loaded, data from {1}. Checked weekly against sapics/ip-location-db (user-country, PDDL).", geo.rows, geo.updatedAt?.let(::formatTimestamp) ?: "-") }
-                else -> notice("warn", t("No country data is loaded: blocked countries block nobody, allowed countries let nobody in. {0}", geo.lastError ?: "The download is running."))
+                else -> notice("warn", t("No country data is loaded: blocked countries block nobody, allowed countries let nobody in. {0}", geo.lastError ?: t("The download is running.")))
             }
             geo.lastError?.takeIf { geo.loaded }?.let { p("muted small") { +t("Last check failed: {0}. The old data stays in use.", it) } }
             p("muted small") {
@@ -182,7 +186,7 @@ private suspend fun ApplicationCall.accessPage(kovexy: Kovexy, problems: List<St
             postButton("/access/geo-check", "Update now", "sm", icon = Icon.REFRESH)
         }
         card("AI crawlers", "gap-top") {
-            val shipped = shippedAiBotNames
+            val shipped = AI_BOT_NAMES
             p("muted small") {
                 +t("Profiles with \"Block AI crawlers\" use the list of ai.robots.txt ({0} names, updated with every Kovexy release) and these changes. A name counts when it appears anywhere in the user agent, upper or lower case does not matter.", shipped.size)
             }
@@ -294,9 +298,9 @@ private suspend fun profileFromForm(params: Parameters, existing: AccessProfile?
         ),
         trapPaths = TrapPathsConfig(params["trapsEnabled"] != null, params["trapPaths"].orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }, banDuration),
         rateLimit = rateLimit,
-        allowedMethods = METHODS.filter { params["method.$it"] != null }.let {
+        allowedMethods = offeredMethods(existing?.allowedMethods.orEmpty()).filter { params["method.$it"] != null }.let {
             if (it.isEmpty()) problems += "Tick at least one method"
-            if (it.size == METHODS.size) emptyList() else it
+            if (it == METHODS) emptyList() else it
         },
         basicAuth = basicAuth,
     )
@@ -377,7 +381,7 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                 fold("Allowed methods", if (profile.allowedMethods.isEmpty()) "all" else profile.allowedMethods.joinToString(", "), open = problems.isNotEmpty()) {
                     p("muted small") { +t("All ticked means all methods are allowed. Others get 405.") }
                     div("btn-row") {
-                        METHODS.forEach { method -> checkField(method, "method.$method", profile.allowedMethods.isEmpty() || method in profile.allowedMethods) }
+                        offeredMethods(profile.allowedMethods).forEach { method -> checkField(method, "method.$method", profile.allowedMethods.isEmpty() || method in profile.allowedMethods) }
                     }
                 }
                 fold("Basic Auth", if (profile.basicAuth == null) "off" else t("on, {0} users", users.size), open = problems.isNotEmpty()) {
@@ -390,20 +394,18 @@ private suspend fun ApplicationCall.profileForm(kovexy: Kovexy, name: String?, p
                             tbody {
                                 (users.map { it.name } + List(EMPTY_USER_ROWS) { "" }).forEachIndexed { k, user ->
                                     tr {
-                                        td {
-                                            attributes["data-label"] = t("User")
+                                        cell("User") {
                                             hiddenInput(name = "u$k.previous") { value = user }
                                             input(InputType.text, name = "u$k.name") { value = user; attributes["aria-label"] = t("User name"); attributes["autocomplete"] = "off" }
                                         }
-                                        td {
-                                            attributes["data-label"] = t("Password")
+                                        cell("Password") {
                                             input(InputType.password, name = "u$k.password") {
                                                 attributes["aria-label"] = t("Password")
                                                 attributes["autocomplete"] = "new-password"
                                                 placeholder = if (user.isEmpty() || user in newUsers) t("new password") else t("unchanged")
                                             }
                                         }
-                                        td { attributes["data-label"] = t("Remove"); if (user.isNotEmpty()) checkBoxInput(name = "u$k.delete") { attributes["aria-label"] = t("Remove user") } }
+                                        cell("Remove") { if (user.isNotEmpty()) checkBoxInput(name = "u$k.delete") { attributes["aria-label"] = t("Remove user") } }
                                     }
                                 }
                             }
@@ -475,7 +477,7 @@ private fun FlowContent.frequentUserAgents(kovexy: Kovexy) {
     val now = kovexy.clock()
     val from = kovexy.accessLog.dayStart(now - (FREQUENT_USER_AGENT_DAYS - 1) * 86_400_000L)
     // One more than shown, requests without user agent may take a place before they are left out
-    val agents = kovexy.storage.topLists(from, null, FREQUENT_USER_AGENTS + 1)[TopKind.USER_AGENT].orEmpty()
+    val agents = kovexy.storage.topLists(from, null, FREQUENT_USER_AGENTS + 1, listOf(TopKind.USER_AGENT))[TopKind.USER_AGENT].orEmpty()
         .filter { it.first != TOP_KEY_NO_USER_AGENT }.take(FREQUENT_USER_AGENTS)
     details("gap-top") {
         summary { +t("Most frequent user agents, last {0} days ({1})", FREQUENT_USER_AGENT_DAYS, agents.size) }

@@ -11,8 +11,6 @@ import bayern.kickner.kovexy.config.ChangeSource
 import bayern.kickner.kovexy.config.ConfigStore
 import bayern.kickner.kovexy.config.KovexyConfig
 import bayern.kickner.kovexy.config.LETS_ENCRYPT_STAGING
-import bayern.kickner.kovexy.config.LISTENER_HTTP
-import bayern.kickner.kovexy.config.LISTENER_HTTPS
 import bayern.kickner.kovexy.config.LoginMode
 import bayern.kickner.kovexy.config.WebhookEvent
 import bayern.kickner.kovexy.notify.Event
@@ -256,7 +254,7 @@ class Kovexy internal constructor(
         scope.launch {
             while (true) {
                 delay(1.minutes)
-                runCatching { bans.purgeExpired() }
+                runCatching { bans.purgeExpired() }.onFailure { staticLog(KLogger.Level.ERROR, TAG) { "Removing expired bans failed: ${it.message}" } }
             }
         }
         server.start(config.admin, config.limits)?.let(::retryAdmin)
@@ -288,9 +286,9 @@ class Kovexy internal constructor(
     /** Stops the server and background work. */
     fun stop() {
         configStore.stopWatching()
-        runCatching { server.stop() }
+        quietly { server.stop() }
         // Access log and security events still queued or held by their writers are written before the scope ends
-        runBlocking { runCatching { accessLog.close() }; runCatching { security.close() } }
+        runBlocking { quietly { accessLog.close() }; quietly { security.close() } }
         scope.cancel()
         clients.close()
     }

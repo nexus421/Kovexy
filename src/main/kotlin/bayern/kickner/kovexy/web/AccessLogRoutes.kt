@@ -17,7 +17,6 @@ import kotlinx.html.p
 import kotlinx.html.span
 import kotlinx.html.table
 import kotlinx.html.tbody
-import kotlinx.html.td
 import kotlinx.html.th
 import kotlinx.html.thead
 import kotlinx.html.tr
@@ -69,27 +68,24 @@ fun Route.accessLogRoutes(kovexy: Kovexy) {
                         tbody {
                             entries.forEach { e ->
                                 tr {
-                                    td("nowrap") { attributes["data-label"] = t("Time"); +formatTimestamp(e.time) }
-                                    td {
-                                        attributes["data-label"] = t("Client")
+                                    cell("Time", "nowrap") { +formatTimestamp(e.time) }
+                                    cell("Client") {
                                         +e.clientIp
                                         if (isOwnAddress(own, e.clientIp)) pill("me", "you")
                                     }
-                                    td {
-                                        attributes["data-label"] = t("Request")
+                                    cell("Request") {
                                         span("break") { +"${e.method} ${e.host}${e.path}" }
                                         if (e.block.isNotEmpty()) pill("warn", blockLabel(e.block))
                                         if (e.reason.isNotEmpty()) span("muted small") { +" (${e.reason})" }
                                         if (e.userAgent.isNotEmpty()) div("muted small break") { +e.userAgent }
                                     }
-                                    td("num") {
-                                        attributes["data-label"] = t("Status")
+                                    cell("Status", "num") {
                                         val kind = when (e.status / 100) { 2, 3, 1 -> "ok"; 4 -> "warn"; else -> "error" }
                                         pill(kind, e.status.toString())
                                     }
-                                    td("num") { attributes["data-label"] = t("Sent"); +bytes(e.bytesOut) }
-                                    td("num") { attributes["data-label"] = t("Duration"); +t("{0} ms", e.durationMs) }
-                                    td { attributes["data-label"] = t("Backend"); +e.backend }
+                                    cell("Sent", "num") { +bytes(e.bytesOut) }
+                                    cell("Duration", "num") { +t("{0} ms", e.durationMs) }
+                                    cell("Backend") { +e.backend }
                                 }
                             }
                         }

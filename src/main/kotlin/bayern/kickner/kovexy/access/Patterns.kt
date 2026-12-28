@@ -1,5 +1,7 @@
 package bayern.kickner.kovexy.access
 
+import bayern.kickner.kovexy.config.maskAddress
+import bayern.kickner.kovexy.config.formatAddress
 import bayern.kickner.kovexy.config.AiCrawlersConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -92,9 +94,6 @@ val AI_BOT_NAMES: List<String> by lazy {
     Json.parseToJsonElement(text).jsonObject.keys.filter { it.startsWith("__").not() && it.isNotBlank() }.map { it.lowercase() }
 }
 
-/** The shipped crawler names, lower case, for the admin UI. */
-val shippedAiBotNames: List<String> get() = AI_BOT_NAMES
-
 @Volatile
 private var effective: Pair<AiCrawlersConfig, List<String>>? = null
 
@@ -128,30 +127,5 @@ fun isLocalAddress(address: InetAddress): Boolean {
 fun addressKey(address: InetAddress, ipv6Prefix: Int = 64): String {
     val bytes = address.address
     if (bytes.size == 4) return address.hostAddress
-    val masked = bytes.copyOf()
-    for (bit in ipv6Prefix until 128) masked[bit / 8] = (masked[bit / 8].toInt() and (0x80 ushr (bit % 8)).inv()).toByte()
-    return InetAddress.getByAddress(masked).hostAddress.let { normalizeV6(it) } + "/$ipv6Prefix"
-}
-
-/** Java prints IPv6 without shortening, this gives the usual short form for display. */
-private fun normalizeV6(text: String): String {
-    val groups = text.split(':').map { it.trimStart('0').ifEmpty { "0" } }
-    var bestStart = -1
-    var bestLength = 0
-    var i = 0
-    while (i < groups.size) {
-        if (groups[i] == "0") {
-            var j = i
-            while (j < groups.size && groups[j] == "0") j++
-            if (j - i > bestLength && j - i > 1) {
-                bestStart = i
-                bestLength = j - i
-            }
-            i = j
-        } else i++
-    }
-    if (bestStart < 0) return groups.joinToString(":")
-    val head = groups.subList(0, bestStart).joinToString(":")
-    val tail = groups.subList(bestStart + bestLength, groups.size).joinToString(":")
-    return "$head::$tail"
+    return formatAddress(maskAddress(bytes, ipv6Prefix)) + "/$ipv6Prefix"
 }

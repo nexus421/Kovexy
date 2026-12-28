@@ -53,7 +53,7 @@ class HttpsBackendTest {
             while (server.isClosed.not()) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
                 thread(isDaemon = true) {
-                    runCatching {
+                    quietly {
                         socket.use { s ->
                             val input = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
                             val head = generateSequence { input.readLine()?.takeIf { it.isNotEmpty() } }.joinToString("\n")

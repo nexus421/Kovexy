@@ -4,11 +4,14 @@ import bayern.kickner.klogger.KLogger
 import bayern.kickner.kovexy.auth.hashPassword
 import bayern.kickner.kovexy.proxy.STATUS_CLIENT_GONE
 import bayern.kickner.kovexy.stats.AccessRecord
+import bayern.kickner.kovexy.stats.SecurityEventTable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.exposed.v1.jdbc.batchInsert
 import java.io.File
 import java.net.Socket
 import java.net.URLEncoder
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
@@ -20,7 +23,7 @@ import kotlin.test.assertTrue
 
 /**
  * A visitor who closes the connection while Kovexy still writes is no error of Kovexy. It must not end up in the
- * journal as ERROR with a stack trace (seen on 21.11.2026: "Broken pipe" from the status page and from downloads).
+ * journal as ERROR with a stack trace (seen on 21.11.2026: "Broken pipe" from downloads).
  */
 class VisitorGoneTest {
     private val logs = CopyOnWriteArrayList<Triple<KLogger.Level, String, String>>()
@@ -79,25 +82,30 @@ class VisitorGoneTest {
     }
 
     @Test
-    fun leavingTheStatusPageIsNoError(): Unit = runBlocking {
+    fun leavingABackupDownloadIsNoError(): Unit = runBlocking {
         Harness("""{ "admin": { "port": ADMIN_PORT, "passwordHash": "${hashPassword(password)}" } }""").use { h ->
-            val body = "password=" + URLEncoder.encode(password, Charsets.UTF_8)
-            val cookie = rawRequest(
-                h.adminPort, "127.0.0.1:${h.adminPort}", "/login", method = "POST", body = body.toByteArray(),
-                headers = listOf("Content-Type" to "application/x-www-form-urlencoded", "Origin" to "http://127.0.0.1:${h.adminPort}"),
-            ).headerAll("Set-Cookie").first { it.startsWith("__Host-kovexy-session=") }.substringBefore(';')
-            leaveEarly(
-                Socket("127.0.0.1", h.adminPort),
-                "GET /status/events HTTP/1.1\r\nHost: 127.0.0.1:${h.adminPort}\r\nAccept: text/event-stream\r\nCookie: $cookie\r\n\r\n",
-            )
-            // The stream notices the closed connection at its next update (every 5 seconds)
-            repeat(200) {
-                if (logs.any { "/status/events" in it.third }) return@repeat
-                delay(100)
+            // Random text, so the ZIP stays far larger than what the sockets buffer
+            val random = java.util.Random(1)
+            fun text(length: Int) = Base64.getEncoder().encodeToString(ByteArray(length).also(random::nextBytes)).take(length)
+            h.kovexy.storage.tx {
+                SecurityEventTable.batchInsert(0 until 60_000) {
+                    this[SecurityEventTable.time] = System.currentTimeMillis()
+                    this[SecurityEventTable.type] = "TEST"
+                    this[SecurityEventTable.ip] = "192.0.2.1"
+                    this[SecurityEventTable.domain] = "a.test"
+                    this[SecurityEventTable.detail] = text(500)
+                }
             }
-            delay(500)
-            assertTrue(logs.any { "/status/events" in it.third }, "The ended stream is logged")
-            assertEquals(emptyList(), errors("/status/events"), "A visitor who leaves the status page is no error")
+            val host = "127.0.0.1:${h.adminPort}"
+            val form = "Content-Type: application/x-www-form-urlencoded\r\nOrigin: http://$host\r\n"
+            val cookie = rawRequest(
+                h.adminPort, host, "/login", method = "POST", body = ("password=" + URLEncoder.encode(password, Charsets.UTF_8)).toByteArray(),
+                headers = listOf("Content-Type" to "application/x-www-form-urlencoded", "Origin" to "http://$host"),
+            ).headerAll("Set-Cookie").first { it.startsWith("__Host-kovexy-session=") }.substringBefore(';')
+            leaveEarly(Socket("127.0.0.1", h.adminPort), "POST /settings/backup HTTP/1.1\r\nHost: $host\r\n${form}Cookie: $cookie\r\nContent-Length: 11\r\n\r\ndatabase=on")
+            repeat(100) { if (logs.none { "/settings/backup" in it.third }) delay(100) }
+            assertTrue(logs.any { "/settings/backup" in it.third && "the visitor left" in it.third }, "The ended download is logged")
+            assertEquals(emptyList(), errors("/settings/backup"), "A visitor who leaves a download is no error")
         }
     }
 }

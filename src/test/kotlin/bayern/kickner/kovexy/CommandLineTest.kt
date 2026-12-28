@@ -49,7 +49,7 @@ class CommandLineTest {
                 fun plant(dir: File, name: String, victim: File) {
                     if (seen.add(name).not()) return
                     val path = File(dir, name).toPath()
-                    runCatching { Files.delete(path); Files.createSymbolicLink(path, victim.toPath()) }
+                    quietly { Files.delete(path); Files.createSymbolicLink(path, victim.toPath()) }
                 }
                 while (stop.get().not()) {
                     backups.list()?.filter { it.startsWith("kovexy-") }?.forEach { plant(backups, it, victimMode) }

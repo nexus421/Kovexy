@@ -75,7 +75,9 @@ class Acme4jIssuer(
         // An existing account comes back unchanged, a new e-mail address has to be sent on its own
         val contact = email().takeIf { it.isNotBlank() }?.let { java.net.URI("mailto:$it") }
         if (contact != null && account.contacts != listOf(contact)) {
+            // The certificate matters more than the contact address, the next order tries it again
             runCatching { account.modify().apply { contacts.clear(); addEmail(email()) }.commit() }
+                .onFailure { staticLog(KLogger.Level.WARN, TAG) { "The CA did not take the new contact address: ${it.message}" } }
         }
 
         val order = account.newOrder().domain(domain).create()

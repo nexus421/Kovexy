@@ -71,7 +71,7 @@ h1 { font-size: 24px; font-weight: 650; }
 h2 { font-size: 16px; font-weight: 650; }
 h3 { font-size: 14px; font-weight: 600; }
 p { margin: 0 0 12px; }
-code, pre, .mono { font-family: var(--mono); font-size: 13px; }
+code, pre { font-family: var(--mono); font-size: 13px; }
 
 /* Shell: a fixed sidebar with the grouped navigation on the left, the page on the right. On phones a top bar
    with a menu that opens the same list (details/summary, no JavaScript). */
@@ -175,7 +175,6 @@ footer { flex-shrink: 0; text-align: center; color: var(--muted); font-size: 12p
   min-width: 0;
 }
 .card > h2 { margin-bottom: 12px; }
-.card .card-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .card.danger { border-color: color-mix(in srgb, var(--error) 35%, var(--border)); }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -330,10 +329,6 @@ td.actions > * + * { margin-left: 6px; }
 .code .btn { position: absolute; top: 7px; right: 7px; }
 code.inline { background: var(--code); padding: 2px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 
-/* Group headings */
-.group-title { margin: 10px 2px 0; font-size: 14px; color: var(--muted); }
-.group-title .muted { font-weight: 400; }
-
 /* Disclosure */
 details { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 14px; }
 details summary { cursor: pointer; color: var(--muted); font-weight: 550; margin-bottom: 12px; }
@@ -398,7 +393,6 @@ a.stat:hover .label { color: var(--fg); }
 .filters .field { flex: 1 1 160px; }
 fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px 14px; margin: 0; display: grid; gap: 12px; }
 legend { padding: 0 6px; color: var(--muted); font-weight: 600; font-size: 13px; }
-.server-table input[type=text], .server-table input[type=number] { min-width: 90px; }
 .problems { margin: 0; padding-left: 20px; }
 /* Only the fields of the chosen target type, without JavaScript */
 .target-fields { display: none; }

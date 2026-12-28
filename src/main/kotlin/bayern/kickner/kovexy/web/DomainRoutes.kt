@@ -84,9 +84,9 @@ fun Route.domainRoutes(kovexy: Kovexy) {
                         tbody {
                             config.domains.forEachIndexed { i, domain ->
                                 tr {
-                                    td { attributes["data-label"] = t("Domain"); a(href = "/domains/$i") { +domain.name } }
-                                    td { attributes["data-label"] = t("Target"); +targetLabel(domain) }
-                                    td { attributes["data-label"] = t("State"); if (domain.enabled) pill("ok", "enabled") else pill("", "disabled") }
+                                    cell("Domain") { a(href = "/domains/$i") { +domain.name } }
+                                    cell("Target") { +targetLabel(domain) }
+                                    cell("State") { if (domain.enabled) pill("ok", "enabled") else pill("", "disabled") }
                                     td("actions") { linkButton("/domains/$i", "Edit", "sm", icon = Icon.EDIT) }
                                 }
                             }

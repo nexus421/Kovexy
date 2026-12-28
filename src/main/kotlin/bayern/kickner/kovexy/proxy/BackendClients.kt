@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.proxy
 
+import bayern.kickner.kovexy.quietly
 import bayern.kickner.kovexy.config.LimitsConfig
 import org.eclipse.jetty.client.ContinueProtocolHandler
 import org.eclipse.jetty.client.EarlyHintsProtocolHandler
@@ -102,8 +103,8 @@ class BackendClients private constructor(val limits: LimitsConfig) {
         val webSocket = WebSocketCoreClient(http, webSockets).apply { start() }
 
         fun stopQuietly() {
-            runCatching { webSocket.stop() }
-            runCatching { http.stop() }
+            quietly { webSocket.stop() }
+            quietly { http.stop() }
         }
     }
 
@@ -146,9 +147,9 @@ class BackendClients private constructor(val limits: LimitsConfig) {
         closed = true
         if (insecure.isInitialized()) insecure.value.stopQuietly()
         strict.values.forEach { it.stopQuietly() }
-        runCatching { webSockets.stop() }
-        runCatching { scheduler.stop() }
-        runCatching { threads.stop() }
+        quietly { webSockets.stop() }
+        quietly { scheduler.stop() }
+        quietly { threads.stop() }
     }
 
     /** A started Jetty client, [host] `null` builds the one that accepts every certificate. */
@@ -182,6 +183,8 @@ class BackendClients private constructor(val limits: LimitsConfig) {
             connectTimeout = limits.backendConnectTimeout.inWholeMilliseconds
             // Unlimited by default: a backend sending endless header lines filled the heap
             maxResponseHeadersSize = MAX_BACKEND_RESPONSE_HEADER_BYTES
+            // Jetty's 8 KiB would refuse requests the proxy ports already let in, large cookies for example
+            maxRequestHeadersSize = limits.maxRequestHeaderBytes + OWN_HEADER_BYTES
             // Jetty keeps cookies by default and sent one visitor's Set-Cookie along with every later request to the
             // backend, also other visitors'. Same as Jetty's own ProxyHandler
             httpCookieStore = HttpCookieStore.Empty()
@@ -228,7 +231,9 @@ class BackendClientHolder(limits: LimitsConfig, private val scope: CoroutineScop
     /** Rebuilds the clients if [limits] changed. */
     fun update(limits: LimitsConfig) {
         val old = current
-        if (old.limits.backendConnectTimeout == limits.backendConnectTimeout && old.limits.backendKeepAlive == limits.backendKeepAlive) return
+        if (old.limits.backendConnectTimeout == limits.backendConnectTimeout && old.limits.backendKeepAlive == limits.backendKeepAlive &&
+            old.limits.maxRequestHeaderBytes == limits.maxRequestHeaderBytes
+        ) return
         current = BackendClients.create(limits)
         scope.launch {
             delay(1.hours)

@@ -12,11 +12,8 @@ import java.util.*
  * @property sub Stable user ID at the provider, checked against `oidc.allowedSubjects`.
  * @property name Display name: `name`, falling back to `preferred_username`, both cleaned with [cleanText]. If neither
  *   is left after cleaning, the raw `sub`, uncleaned.
- * @property email The `email` claim, cleaned, `null` if missing or not confirmed by `email_verified` (true or "true"):
- *   an unconfirmed address is whatever the user typed in (decided on 19.11.2026).
- * @property preferredUsername The `preferred_username` claim, cleaned, `null` if missing.
  */
-data class IdTokenClaims(val sub: String, val name: String, val email: String? = null, val preferredUsername: String? = null)
+data class IdTokenClaims(val sub: String, val name: String)
 
 /**
  * Longest display name Kovexy keeps. Users choose their name at the provider, so it is cut and stripped of control and
@@ -84,10 +81,7 @@ fun validateIdToken(
     if (sub.isNullOrBlank()) return ResultOf2.Failure("ID token has no sub")
 
     val name = listOf("name", "preferred_username").firstNotNullOfOrNull { claim -> payload.string(claim)?.let { cleanText(it, MAX_NAME_LENGTH) } } ?: sub
-    val verified = (payload["email_verified"] as? JsonPrimitive)?.content?.equals("true", ignoreCase = true) == true
-    val email = payload.string("email")?.takeIf { verified }?.let { cleanText(it, MAX_NAME_LENGTH * 2) }
-    val preferred = payload.string("preferred_username")?.let { cleanText(it, MAX_NAME_LENGTH) }
-    return ResultOf2.Success(IdTokenClaims(sub, name, email, preferred))
+    return ResultOf2.Success(IdTokenClaims(sub, name))
 }
 
 /** Compares two strings without leaking the position of the first difference through timing. */

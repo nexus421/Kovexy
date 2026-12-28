@@ -10,6 +10,9 @@ import bayern.kickner.kovexy.auth.Session
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.html.respondHtml
+import kotlinx.html.td
+import kotlinx.html.TR
+import kotlinx.html.TD
 import kotlinx.html.ButtonType
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
@@ -152,9 +155,6 @@ internal val flashMessages = mapOf(
     "ban-lifted" to "Ban lifted.",
 )
 
-/** The HTMX config: no inline styles, no eval, so the strict CSP holds. */
-private const val HTMX_CONFIG = """{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true}"""
-
 /**
  * Renders a full page in the common layout. All text goes through kotlinx.html, which escapes it.
  *
@@ -162,7 +162,6 @@ private const val HTMX_CONFIG = """{"includeIndicatorStyles":false,"allowEval":f
  * @param session The logged-in admin, `null` on the login page.
  * @param nav The highlighted navigation entry.
  * @param frame Page framing.
- * @param htmx Loads htmx and its SSE extension, for pages with live updates.
  * @param refresh Content of a `<meta http-equiv="refresh">`, e.g. `0; url=/` to continue to another page.
  * @param status HTTP status of the response.
  * @param content The page body.
@@ -172,7 +171,6 @@ suspend fun ApplicationCall.page(
     session: Session?,
     nav: Nav? = null,
     frame: PageFrame = PageFrame.APP,
-    htmx: Boolean = false,
     refresh: String? = null,
     status: HttpStatusCode = HttpStatusCode.OK,
     content: FlowContent.() -> Unit,
@@ -190,7 +188,6 @@ suspend fun ApplicationCall.page(
             meta(name = "color-scheme", content = "light dark")
             meta(name = "theme-color", content = "#f4f5f7") { attributes["media"] = "(prefers-color-scheme: light)" }
             meta(name = "theme-color", content = "#0f1115") { attributes["media"] = "(prefers-color-scheme: dark)" }
-            if (htmx) meta(name = "htmx-config", content = HTMX_CONFIG)
             if (refresh != null) meta { httpEquiv = "refresh"; this.content = refresh }
             title("${t(title)} | Kovexy")
             link(rel = "icon", href = "/static/favicon.svg") { attributes["type"] = "image/svg+xml" }
@@ -242,10 +239,6 @@ suspend fun ApplicationCall.page(
                 }
             }
             script(src = "/static/app.js") {}
-            if (htmx) {
-                script(src = "/static/vendor/htmx/htmx.min.js") {}
-                script(src = "/static/vendor/htmx/sse.min.js") {}
-            }
         }
     }
 }
@@ -325,15 +318,11 @@ fun FlowContent.postButton(
 
 private val elementCounter = java.util.concurrent.atomic.AtomicLong()
 
-/**
- * Text in a code block with a copy button (Dirl's `copyBlock`). With [template] `app.js` rewrites the text from inputs
- * whose `data-fills` is [commandId], `{key}` in the template stands for the input with that `data-key`.
- */
-fun FlowContent.copyBlock(text: String, commandId: String? = null, template: String? = null) = div("code") {
-    val elementId = commandId ?: "copy-${elementCounter.incrementAndGet()}"
+/** Text in a code block with a copy button (Dirl's `copyBlock`). */
+fun FlowContent.copyBlock(text: String) = div("code") {
+    val elementId = "copy-${elementCounter.incrementAndGet()}"
     pre {
         id = elementId
-        if (template != null) attributes["data-template"] = template
         +text
     }
     button(type = ButtonType.button, classes = "btn sm") {
@@ -343,8 +332,11 @@ fun FlowContent.copyBlock(text: String, commandId: String? = null, template: Str
     }
 }
 
-/** A unique element ID for this page render. */
-fun nextElementId(prefix: String): String = "$prefix-${elementCounter.incrementAndGet()}"
+/** A table cell that carries its column's [label], shown in front of the value where the table is stacked on a phone. */
+fun TR.cell(label: String, classes: String? = null, block: TD.() -> Unit) = td(classes) {
+    attributes["data-label"] = t(label)
+    block()
+}
 
 /** A definition list of label and value pairs. */
 fun FlowContent.keyValues(vararg rows: Pair<String, String>) = dl("kv") {

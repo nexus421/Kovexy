@@ -466,6 +466,17 @@ class DyndnsRequestsTest {
         assertNull(requests.lastAnswer("home"))
     }
 
+    /** The config refuses such a URL. If one gets here anyway the round ends like any other and nothing quotes it. */
+    @Test
+    fun aBrokenUrlIsAFailureLikeAnyOther(): Unit = runBlocking {
+        config = config(request.copy(url = "https://dns.example.com/{{token}}}}"))
+        answer = { sendRequest(it) }
+        report("1.2.3.4")
+        waitFor(RequestStatus.FAILED)
+        assertEquals(WebhookEvent.DYNDNS_REQUEST_FAILED, events.single().type)
+        assertTrue((logs + events.map { "${it.subject} ${it.body}" } + store.requestState("home")!!.detail).none { "GEHEIM" in it })
+    }
+
     /** Several clients have rounds of their own. */
     @Test
     fun clientsDoNotWaitForEachOther(): Unit = runBlocking {

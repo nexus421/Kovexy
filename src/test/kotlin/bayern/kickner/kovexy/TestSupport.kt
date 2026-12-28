@@ -266,7 +266,7 @@ class TestBackend(val port: Int = freePort(), val name: String = "backend") : Au
             webSocket("/ws-frames/{size}") {
                 send(Frame.Text("hello ä"))
                 send(Frame.Binary(true, testBytes(call.parameters["size"]!!.toInt())))
-                for (frame in incoming) Unit
+                for (frame in incoming) { }
             }
             // The Cookie headers of the handshake, as the backend got them
             webSocket("/ws-cookies") {

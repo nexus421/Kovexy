@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.config
 
+import bayern.kickner.kovexy.quietly
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.OWNER_ONLY_FILE
@@ -27,7 +28,6 @@ import java.nio.file.attribute.PosixFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import bayern.kickner.kovexy.randomToken
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
@@ -66,10 +66,10 @@ data class LoadedConfig(val config: KovexyConfig, val version: String)
 
 /** Where a config change came from. */
 enum class ChangeSource {
-    /** Saved by the admin UI or a command line action. */
+    /** Saved by the admin UI, a restored backup or a command line action. */
     SAVE,
 
-    /** The file was edited by hand or restored from a backup. */
+    /** The file was edited by hand. */
     FILE,
 }
 
@@ -302,7 +302,7 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
 
     /** Stops watching the file. */
     fun stopWatching() {
-        runCatching { watcher?.close() }
+        quietly { watcher?.close() }
     }
 
     /**
@@ -340,7 +340,7 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
             if (current != null && current.isRegularFile) {
                 openBackupDir(dir, owner).use { backups ->
                     val name = Path.of(backupFileName())
-                    runCatching { backups.deleteFile(name) }
+                    quietly { backups.deleteFile(name) }
                     dir.newByteChannel(config, setOf(StandardOpenOption.READ, noFollow)).use { input ->
                         backups.newByteChannel(name, setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, noFollow), privateFile).use { output ->
                             val buffer = ByteBuffer.allocate(64 * 1024)
@@ -353,7 +353,7 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
                     }
                     setOwner(backups.getFileAttributeView(name, PosixFileAttributeView::class.java, noFollow), owner)
                     backups.map { it.fileName.toString() }.filter { it.startsWith("kovexy-") && it.endsWith(".json") }
-                        .sortedDescending().drop(CONFIG_BACKUPS_KEPT).forEach { runCatching { backups.deleteFile(Path.of(it)) } }
+                        .sortedDescending().drop(CONFIG_BACKUPS_KEPT).forEach { quietly { backups.deleteFile(Path.of(it)) } }
                 }
             }
             val temp = Path.of(".$CONFIG_FILE_NAME.${randomToken(9)}.tmp")
@@ -368,7 +368,7 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
                 setOwner(dir.getFileAttributeView(temp, PosixFileAttributeView::class.java, noFollow), current?.takeIf { it.isRegularFile } ?: owner)
                 dir.move(temp, dir, config)
             } finally {
-                runCatching { dir.deleteFile(temp) }
+                quietly { dir.deleteFile(temp) }
             }
         }
     }
@@ -382,14 +382,14 @@ class ConfigStore(val dataDir: File, private val followLinks: Boolean = true) {
         // Fails on a link that was swapped in after the check
         val backups = dir.newDirectoryStream(name, LinkOption.NOFOLLOW_LINKS)
         val view = backups.getFileAttributeView(PosixFileAttributeView::class.java)
-        runCatching { view.setPermissions(bayern.kickner.kovexy.OWNER_ONLY_DIR) }
+        quietly { view.setPermissions(bayern.kickner.kovexy.OWNER_ONLY_DIR) }
         if (existing == null) setOwner(view, owner)
         return backups
     }
 
     /** Gives the file of [view] the owner and group of [like] if they differ. Only root may, otherwise nothing happens. */
     private fun setOwner(view: PosixFileAttributeView, like: PosixFileAttributes) {
-        runCatching {
+        quietly {
             val now = view.readAttributes()
             if (now.owner() != like.owner()) view.setOwner(like.owner())
             if (now.group() != like.group()) view.setGroup(like.group())
@@ -449,7 +449,7 @@ fun writeAtomically(target: File, bytes: ByteArray) {
 
 /** Gives [to] the numeric owner and group of [from] if they differ. Only root may do that, otherwise nothing happens. */
 fun copyOwner(from: File, to: File) {
-    runCatching {
+    quietly {
         val uid = Files.getAttribute(from.toPath(), "unix:uid") as Int
         val gid = Files.getAttribute(from.toPath(), "unix:gid") as Int
         if (Files.getAttribute(to.toPath(), "unix:uid") != uid) Files.setAttribute(to.toPath(), "unix:uid", uid)

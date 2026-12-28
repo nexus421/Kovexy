@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project state
 
 Kovexy, a reverse proxy in Kotlin (Ktor with the Jetty engine, Jetty's HTTP and WebSocket client towards backends, acme4j,
-Exposed with SQLite, kotlinx.html with htmx). All three phases are implemented, not yet run in real operation. The German
+Exposed with SQLite, kotlinx.html). All three phases are implemented, not yet run in real operation. The German
 concept and the phase specifications live outside the repository in `../kotlin-reverse-proxy/` (`KONZEPT.md`, `SPEZIFIKATION-PHASE1.md` to
 `-PHASE3.md`) and are the source of every design decision.
 
@@ -63,8 +63,6 @@ The fat JAR is `build/libs/kovexy.jar`. After changing dependencies or the Shado
 - `BuildConfig` (`VERSION`, `BUILD_TIME`) is generated into `build/` on every build, never commit it.
 - `src/main/resources/ai-bots/robots.json` comes from ai.robots.txt with `ORIGIN.txt` and `SHA256SUMS`, update it
   with every release. The country data is never shipped, Kovexy downloads it at runtime (see docs/configuration.md).
-- htmx and its SSE extension are vendored under `src/main/resources/static/vendor/htmx` with `SHA256SUMS`. Update
-  them from the npm tarballs and verify the registry integrity value.
 
 ## Architecture
 
@@ -125,7 +123,7 @@ Green, yellow and red are kept for status. Every text the admin UI shows goes th
 `web/Help.kt`, keyed by the field name. A field whose name another page uses too passes its own key (`help = "domain.name"`).
 
 Deliberate deviations from DemoAiProject and Dirl, decided in the concept: Shadow instead of the Ktor Gradle plugin,
-Klogger's SLF4J provider, kotlinx.html with htmx instead of Compose, Jetty instead of CIO as server engine, no Docker,
+Klogger's SLF4J provider, kotlinx.html instead of Compose, Jetty instead of CIO as server engine, no Docker,
 the whole config in `<dataDir>/kovexy.json` instead of a read-only file under `/etc`.
 
 Keep the README short: no implementation details there, they belong into docs/. Update docs/ and KDoc in the same

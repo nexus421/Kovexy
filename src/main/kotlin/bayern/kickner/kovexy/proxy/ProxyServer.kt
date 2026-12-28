@@ -1,5 +1,6 @@
 package bayern.kickner.kovexy.proxy
 
+import bayern.kickner.kovexy.quietly
 import bayern.kickner.klogger.KLogger
 import bayern.kickner.klogger.staticLog
 import bayern.kickner.kovexy.config.ADMIN_HOST
@@ -24,7 +25,6 @@ import io.ktor.server.engine.sslConnector
 import io.ktor.server.jetty.jakarta.Jetty
 import io.ktor.server.jetty.jakarta.JettyApplicationEngine
 import io.ktor.server.jetty.jakarta.JettyApplicationEngineBase
-import org.eclipse.jetty.http.HttpFields
 import org.eclipse.jetty.http.HttpHeader
 import org.eclipse.jetty.http.HttpStatus
 import org.eclipse.jetty.http2.HTTP2Connection
@@ -34,6 +34,7 @@ import org.eclipse.jetty.http2.frames.HeadersFrame
 import org.eclipse.jetty.http2.frames.PushPromiseFrame
 import org.eclipse.jetty.http2.frames.ResetFrame
 import org.eclipse.jetty.http2.server.AbstractHTTP2ServerConnectionFactory
+import org.eclipse.jetty.io.Content
 import org.eclipse.jetty.server.HttpConfiguration
 import org.eclipse.jetty.server.Handler
 import org.eclipse.jetty.server.HttpConnectionFactory
@@ -43,7 +44,6 @@ import org.eclipse.jetty.server.Server
 import org.eclipse.jetty.server.ServerConnector
 import org.eclipse.jetty.server.SslConnectionFactory
 import org.eclipse.jetty.server.handler.ErrorHandler
-import org.eclipse.jetty.server.handler.MinimumDataRateHandler
 import org.eclipse.jetty.util.Callback
 import org.eclipse.jetty.util.Promise
 import org.eclipse.jetty.util.component.LifeCycle
@@ -67,11 +67,8 @@ private const val TAG = "Server"
  */
 data class Ports(val http: Int = 80, val https: Int = 443)
 
-/**
- * Least average rate of a request body in bytes per second, slower uploads are cut (decided on 05.12.2026). 512 bytes
- * per second is about 4 kbit/s, no real upload is that slow, a brief stall does not count against the average.
- */
-const val MIN_UPLOAD_BYTES_PER_SECOND = 512L
+/** Room for the headers Kovexy adds to a request or an answer, on top of the limit for what it takes. */
+const val OWN_HEADER_BYTES = 8 * 1024
 
 /**
  * Streams a visitor may open at once on one HTTP/2 connection, instead of Jetty's 128. Browsers use far fewer. Each
@@ -123,10 +120,6 @@ class ProxyServer(
     @Volatile
     private var quietLimit: Long = limits.clientIdleTimeout.inWholeMilliseconds
 
-    /** The stream idle timeout of HTTP/2 connections in milliseconds, [STALLED_STREAM_TIMEOUT] except in tests. */
-    @Volatile
-    private var stallPeriod: Long = STALLED_STREAM_TIMEOUT.inWholeMilliseconds
-
     /** Port the admin UI listens on, `-1` before it opened. */
     @Volatile
     var adminPort: Int = -1
@@ -143,8 +136,14 @@ class ProxyServer(
             connector { port = ports.http }
             // Ktor's Netty engine overwrites the password array, Jetty does not, but copies cost nothing
             sslConnector(keyStore, FALLBACK_ALIAS, { password.copyOf() }, { password.copyOf() }) { port = ports.https }
-            idleTimeout = limits.clientIdleTimeout
-            httpConfiguration = { requestHeaderSize = limits.maxRequestHeaderBytes }
+            // Ktor would drop a stalled upload after this time without an answer, and Jetty then sends an empty 200. The
+            // connectors get their timeout below, a stalled upload ends in WaitWithoutIdleTimeout
+            idleTimeout = Duration.INFINITE
+            httpConfiguration = {
+                requestHeaderSize = limits.maxRequestHeaderBytes
+                // Jetty's 16 KiB would answer 500 for headers the client towards the backend still takes
+                maxResponseHeaderSize = BackendClients.MAX_BACKEND_RESPONSE_HEADER_BYTES + OWN_HEADER_BYTES
+            }
             secureRequestCustomizer = { isSniHostCheck = false }
             configureServer = {
                 jetty = this
@@ -155,15 +154,15 @@ class ProxyServer(
                 addEventListener(object : LifeCycle.Listener {
                     override fun lifeCycleStarting(event: LifeCycle) {
                         handler?.let {
-                            // A request body must arrive at MIN_UPLOAD_BYTES_PER_SECOND at least, a header in time
-                            // (Slowloris)
-                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(MinimumDataRateHandler(CutAnswers(it), MIN_UPLOAD_BYTES_PER_SECOND, 0))) { quietLimit }
+                            // A request header must arrive in time (Slowloris)
+                            if (it !is WaitWithoutIdleTimeout) handler = WaitWithoutIdleTimeout(headerDeadline.wrap(CutAnswers(it))) { quietLimit }
                         }
                     }
                 })
                 connectors.filterIsInstance<ServerConnector>().forEach { connector ->
                     // Every interface, IPv4 and IPv6, instead of Ktor's 0.0.0.0
                     connector.host = null
+                    connector.idleTimeout = limits.clientIdleTimeout.inWholeMilliseconds
                     connector.connectionFactories.filterIsInstance<SslConnectionFactory>().forEach {
                         (it.sslContextFactory as SslContextFactory.Server).also { factory ->
                             factory.sslContext = sslContext
@@ -245,9 +244,6 @@ class ProxyServer(
     val adminOpen: Boolean get() = admin != null
 
     private lateinit var gate: ConnectionGate
-
-    /** Open connections on the proxy ports, for the status page. */
-    val proxyConnections: Int get() = proxyConnectors().sumOf { it.connectedEndPoints.size }
 
     private fun proxyConnectors(): List<ServerConnector> = jetty.connectors.filterIsInstance<ServerConnector>().filter { it != admin?.second && it != probe }
 
@@ -345,9 +341,8 @@ class ProxyServer(
 
     /** Sets the time after which a stalled HTTP/2 stream is cut ([STALLED_STREAM_TIMEOUT]), for new connections, for tests. */
     internal fun stalledStreamTimeoutForTests(timeout: Duration) {
-        stallPeriod = timeout.inWholeMilliseconds
         proxyConnectors().forEach { connector ->
-            connector.connectionFactories.filterIsInstance<AbstractHTTP2ServerConnectionFactory>().forEach { it.streamIdleTimeout = stallPeriod }
+            connector.connectionFactories.filterIsInstance<AbstractHTTP2ServerConnectionFactory>().forEach { it.streamIdleTimeout = timeout.inWholeMilliseconds }
         }
     }
 
@@ -407,7 +402,7 @@ class ConnectionGate(private val connectors: List<org.eclipse.jetty.server.Abstr
     override fun onAccepting(channel: java.nio.channels.SelectableChannel) {
         val max = maxConnections
         if (max > 0 && connectors.sumOf { it.connectedEndPoints.size } >= max) {
-            runCatching { channel.close() }
+            quietly { channel.close() }
             return
         }
         val perAddress = maxPerAddress
@@ -419,7 +414,7 @@ class ConnectionGate(private val connectors: List<org.eclipse.jetty.server.Abstr
                     connector.connectedEndPoints.count { endPoint -> (endPoint.remoteSocketAddress as? java.net.InetSocketAddress)?.address?.let(::connectionKey) == key }
                 }
                 if (open >= perAddress) {
-                    runCatching { channel.close() }
+                    quietly { channel.close() }
                     return
                 }
             }
@@ -482,7 +477,8 @@ internal class NeutralErrorHandler : ErrorHandler() {
  * Jetty asks the idle timeout listeners only when nothing is read from or written to the visitor. Ktor registers one
  * that fails the request with 500. It is asked only once the response has started (a body that stalls is cut as
  * before), until then the timeout is ignored and Jetty waits another idle period. A connection without a request, a
- * visitor that stops sending its headers or body and one that stops reading are still cut by Jetty as before.
+ * visitor that stops sending its headers and one that stops reading are still cut by Jetty as before. A visitor that
+ * stops sending its body gets 408 after [quietLimit], see [OnlyAfterCommit.read].
  *
  * HTTP/2 streams time out after [STALLED_STREAM_TIMEOUT] already, so a write the visitor does not take is cut early
  * (Jetty fails a pending write without asking the listeners). A stream that is only quiet reaches the listeners after
@@ -564,7 +560,19 @@ internal class WaitWithoutIdleTimeout(handler: Handler, private val quietLimit: 
     ) : Request.Wrapper(request) {
         private val http2 = request.connectionMetaData.httpVersion == org.eclipse.jetty.http.HttpVersion.HTTP_2
 
-        override fun read(): org.eclipse.jetty.io.Content.Chunk? = super.read().also { if (it != null) activity.touch() }
+        /**
+         * Ends a body that stalled for [quietLimit] with a timeout. Jetty reports the end of every idle period as a failure
+         * that may be skipped, and Ktor skips it: without this the upload would stall for ever.
+         */
+        override fun read(): Content.Chunk? {
+            val chunk = super.read()
+            if (Content.Chunk.isFailure(chunk, false).not() || chunk?.failure !is TimeoutException) {
+                if (chunk != null) activity.touch()
+                return chunk
+            }
+            // Jetty's period began a moment before the last read, the second makes up for that
+            return if (activity.quietFor(quietLimit() - 1000)) Content.Chunk.from(chunk.failure) else null
+        }
 
         override fun addIdleTimeoutListener(onIdleTimeout: Predicate<TimeoutException>) {
             super.addIdleTimeoutListener { timeout -> response.isCommitted && quietLongEnough() && onIdleTimeout.test(timeout) }

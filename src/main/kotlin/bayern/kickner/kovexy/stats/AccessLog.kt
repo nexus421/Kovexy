@@ -422,10 +422,7 @@ data class StatsRow(
     val blocked: Long = 0,
     val redirected: Long = 0,
     val forwarded: Long = 0,
-) {
-    /** Mean response time in milliseconds. */
-    val durationAvg: Long get() = if (requests == 0L) 0 else durationSum / requests
-}
+)
 
 /**
  * Reads statistics.
@@ -481,10 +478,11 @@ fun sumHistograms(histograms: Collection<LongArray>): LongArray {
  * @param from First day, inclusive.
  * @param domain Only this domain, `null` for all.
  * @param limit Entries per kind.
+ * @param kinds Only these lists.
  */
-fun Storage.topLists(from: Long, domain: String?, limit: Int = 10): Map<TopKind, List<Pair<String, Long>>> = tx {
+fun Storage.topLists(from: Long, domain: String?, limit: Int = 10, kinds: List<TopKind> = TopKind.entries): Map<TopKind, List<Pair<String, Long>>> = tx {
     val total = StatsTopTable.count.sum()
-    TopKind.entries.associateWith { kind ->
+    kinds.associateWith { kind ->
         val query = StatsTopTable.select(StatsTopTable.key, total)
             .where { (StatsTopTable.day greaterEq from) and (StatsTopTable.kind eq kind.name) }
         domain?.let { s -> query.andWhere { StatsTopTable.domain eq s } }

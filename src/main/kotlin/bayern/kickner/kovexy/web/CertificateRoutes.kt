@@ -74,15 +74,14 @@ private suspend fun ApplicationCall.certificatePage(kovexy: Kovexy, problems: Li
                     tbody {
                         certs.forEach { cert ->
                             tr {
-                                td { attributes["data-label"] = t("Domain"); +cert.domain }
-                                td {
-                                    attributes["data-label"] = t("State")
+                                cell("Domain") { +cert.domain }
+                                cell("State") {
                                     if (cert.wanted.not()) pill("", "unused, not renewed") else certificatePill(cert, now)
                                     cert.lastError?.let { p("muted small break") { +it } }
                                     cert.nextAttempt?.let { p("muted small") { +t("Next attempt {0}", formatTimestamp(it)) } }
                                 }
-                                td("nowrap") { attributes["data-label"] = t("Valid until"); +(cert.notAfter?.let(::formatTimestamp) ?: "-") }
-                                td { attributes["data-label"] = t("Issuer"); span("small break") { +(cert.issuer ?: "-") } }
+                                cell("Valid until", "nowrap") { +(cert.notAfter?.let(::formatTimestamp) ?: "-") }
+                                cell("Issuer") { span("small break") { +(cert.issuer ?: "-") } }
                                 td("actions") {
                                     if (cert.wanted) postButton("/certificates/renew", "Renew now", "sm", hidden = mapOf("domain" to cert.domain), icon = Icon.REFRESH)
                                 }

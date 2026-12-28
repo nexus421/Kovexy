@@ -44,7 +44,7 @@ class StalledHttp2Test {
         }
 
         private fun serve(socket: Socket) {
-            runCatching {
+            quietly {
                 socket.use {
                     val input = it.getInputStream()
                     val body = ByteArray(1024 * 1024) { 'x'.code.toByte() }
@@ -84,15 +84,19 @@ class StalledHttp2Test {
         val reset = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
         val ended = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
         val body = StringBuffer()
+
+        /** The server's settings: identifier to value. */
+        val settings = java.util.concurrent.ConcurrentHashMap<Int, Int>()
         @Volatile var closed = false
     }
 
     /**
      * Opens one TLS connection with ALPN `h2`, sends SETTINGS with an initial window of 0 (unless [stall] is false),
      * then [streams] GET requests for [path] on [host], and answers the server's SETTINGS and PINGs from a reader
-     * thread. HPACK without Huffman, only static table names.
+     * thread. With [upload] they are POST requests that send these bytes and then nothing more. HPACK without Huffman,
+     * only static table names.
      */
-    private fun stalledConnection(port: Int, host: String, streams: Int, path: String = "/big", stall: Boolean = true): Pair<SSLSocket, Answers> {
+    private fun stalledConnection(port: Int, host: String, streams: Int, path: String = "/big", stall: Boolean = true, upload: ByteArray? = null): Pair<SSLSocket, Answers> {
         val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(TrustAllManager), null) }
         val socket = context.socketFactory.createSocket("127.0.0.1", port) as SSLSocket
         socket.sslParameters = socket.sslParameters.apply {
@@ -114,12 +118,13 @@ class StalledHttp2Test {
         frame(4, 0, 0, if (stall) ByteBuffer.allocate(6).putShort(4).putInt(0).array() else ByteArray(0))
         fun literal(index: Int, value: String) = byteArrayOf(index.toByte(), value.length.toByte()) + value.toByteArray()
         repeat(streams) { i ->
-            val block = byteArrayOf(0x82.toByte(), 0x87.toByte()) + literal(4, "$path?s=$i") + literal(1, host)
-            frame(1, 0x5, 1 + 2 * i, block)
+            val block = byteArrayOf(if (upload == null) 0x82.toByte() else 0x83.toByte(), 0x87.toByte()) + literal(4, "$path?s=$i") + literal(1, host)
+            frame(1, if (upload == null) 0x5 else 0x4, 1 + 2 * i, block)
+            if (upload != null) frame(0, 0, 1 + 2 * i, upload)
         }
         val answers = Answers()
         thread(isDaemon = true) {
-            runCatching {
+            quietly {
                 val input = DataInputStream(socket.inputStream)
                 while (true) {
                     val head = ByteArray(9).also(input::readFully)
@@ -129,7 +134,10 @@ class StalledHttp2Test {
                     val stream = ByteBuffer.wrap(head, 5, 4).int and 0x7fffffff
                     val payload = ByteArray(length).also(input::readFully)
                     when {
-                        type == 4 && flags and 1 == 0 -> frame(4, 1, 0)
+                        type == 4 && flags and 1 == 0 -> {
+                            ByteBuffer.wrap(payload).let { while (it.hasRemaining()) answers.settings[it.short.toInt()] = it.int }
+                            frame(4, 1, 0)
+                        }
                         type == 6 && flags and 1 == 0 -> frame(6, 1, 0, payload)
                         type == 1 -> answers.statusByte[stream] = firstField(payload)
                         type == 0 -> {
@@ -150,7 +158,7 @@ class StalledHttp2Test {
     private fun firstField(block: ByteArray): Int {
         var i = 0
         while (i < block.size && block[i].toInt() and 0xe0 == 0x20) {
-            if (block[i].toInt() and 0x1f == 0x1f) while (++i < block.size && block[i].toInt() and 0x80 != 0) Unit
+            if (block[i].toInt() and 0x1f == 0x1f) while (++i < block.size && block[i].toInt() and 0x80 != 0) { }
             i++
         }
         return if (i < block.size) block[i].toInt() and 0xff else 0
@@ -167,8 +175,10 @@ class StalledHttp2Test {
                 h.kovexy.proxy.limitLoopbackForTests()
                 val connections = List(3) { stalledConnection(h.ports.https, "a.test", 48) }
                 try {
-                    delay(3.seconds)
                     val answers = connections.map { it.second }
+                    // A cold JVM on a busy machine needs longer for the first answers, then time for one too many
+                    repeat(200) { if (answers.sumOf { a -> a.statusByte.values.count { it == 0x88 } } < 64) delay(100) }
+                    delay(1.seconds)
                     val ok = answers.sumOf { a -> a.statusByte.values.count { it == 0x88 } }
                     val refused = answers.sumOf { a -> a.statusByte.values.count { it != 0x88 } }
                     assertTrue(backend.maxBusy.get() <= 64, "backend answers at once: ${backend.maxBusy.get()}")
@@ -176,7 +186,7 @@ class StalledHttp2Test {
                     assertTrue(refused > 0, "the rest gets an answer other than 200")
                     answers.forEach { a -> assertTrue(a.statusByte.size + a.reset.size <= 48 && a.statusByte.size <= 32, "at most 32 streams per connection: ${a.statusByte.size}") }
                 } finally {
-                    connections.forEach { runCatching { it.first.close() } }
+                    connections.forEach { quietly { it.first.close() } }
                 }
                 repeat(100) { if (backend.busy.get() > 0) delay(50) }
                 assertEquals(0, backend.busy.get(), "closing the visitor ends the backend answers")
@@ -251,7 +261,7 @@ class StalledHttp2Test {
                     assertEquals(0, answers.sumOf { it.reset.size }, "streams cut")
                     assertEquals(4 * streams, answers.sumOf { it.ended.size }, "streams that ran to their end")
                 } finally {
-                    connections.forEach { runCatching { it.first.close() } }
+                    connections.forEach { quietly { it.first.close() } }
                 }
             }
         }
@@ -320,4 +330,44 @@ class StalledHttp2Test {
         }
     }
 
+    /**
+     * With `SETTINGS_ENABLE_CONNECT_PROTOCOL` (8) browsers open WebSockets inside their HTTP/2 connection, where the
+     * proxy does not relay them, and none would work any more. Without it they take a connection of their own.
+     */
+    @Test
+    fun webSocketsAreNotOfferedOverHttp2(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(config(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                val (socket, answers) = stalledConnection(h.ports.https, "a.test", 1, path = "/", stall = false)
+                socket.use {
+                    repeat(100) { if (answers.ended.isEmpty()) delay(50) }
+                    assertEquals(32, answers.settings[3], "the server's settings arrived")
+                    assertEquals(0, answers.settings[8] ?: 0, "WebSockets over HTTP/2 are not offered")
+                }
+            }
+        }
+    }
+
+    /** An upload that stands still ends after `clientIdleTimeout` too, not at the first stall period and not never. */
+    @Test
+    fun aStalledUploadGets408(): Unit = runBlocking {
+        TestBackend().use { backend ->
+            Harness(configWithIdle(backend.port)).use { h ->
+                repeat(100) { if (h.kovexy.keyManager.certificateOf("a.test") == null) delay(50) }
+                h.kovexy.server.stalledStreamTimeoutForTests(1.seconds)
+                val start = System.currentTimeMillis()
+                val (socket, answers) = stalledConnection(h.ports.https, "a.test", 1, path = "/upload", stall = false, upload = "abc".toByteArray())
+                socket.use {
+                    repeat(200) { if (answers.statusByte.isEmpty() && answers.reset.isEmpty() && answers.closed.not()) delay(100) }
+                    val after = System.currentTimeMillis() - start
+                    assertTrue(after in 4_000..9_000, "ended after about clientIdleTimeout, not after $after ms")
+                }
+                fun logged() = h.kovexy.accessLog.latest(domain = "a.test").map { Triple(it.path, it.status, it.reason) }
+                // Written after the answer is out
+                repeat(50) { if (logged().isEmpty()) { delay(100); h.kovexy.accessLog.flush() } }
+                assertEquals(listOf(Triple("/upload", 408, "upload too slow")), logged())
+            }
+        }
+    }
 }

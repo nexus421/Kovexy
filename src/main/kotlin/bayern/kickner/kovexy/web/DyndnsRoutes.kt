@@ -72,15 +72,14 @@ fun Route.dyndnsRoutes(kovexy: Kovexy) {
                             config.dyndnsClients.forEach { client ->
                                 val report = kovexy.dyndns.lastReport(client.name)
                                 tr {
-                                    td { attributes["data-label"] = t("Client"); a(href = "/dyndns/${urlPart(client.name)}") { +client.name } }
-                                    td { attributes["data-label"] = t("Access profiles"); +client.profiles.joinToString(", ") }
-                                    td {
-                                        attributes["data-label"] = t("Reported addresses")
+                                    cell("Client") { a(href = "/dyndns/${urlPart(client.name)}") { +client.name } }
+                                    cell("Access profiles") { +client.profiles.joinToString(", ") }
+                                    cell("Reported addresses") {
                                         val shown = listOfNotNull(report?.ipv4?.removeSuffix("/32"), report?.ipv6?.removeSuffix("/128"))
                                         if (shown.isEmpty()) +t("none yet") else +shown.joinToString(", ")
                                     }
-                                    td { attributes["data-label"] = t("Last update"); +(report?.updated?.let(::formatTimestamp) ?: t("never")) }
-                                    td { attributes["data-label"] = t("Request"); if (client.request == null) +t("none") else requestPill(kovexy.dyndns.requestState(client.name)) }
+                                    cell("Last update") { +(report?.updated?.let(::formatTimestamp) ?: t("never")) }
+                                    cell("Request") { if (client.request == null) +t("none") else requestPill(kovexy.dyndns.requestState(client.name)) }
                                     td("actions") { linkButton("/dyndns/${urlPart(client.name)}", "Edit", "sm", icon = Icon.EDIT) }
                                 }
                             }

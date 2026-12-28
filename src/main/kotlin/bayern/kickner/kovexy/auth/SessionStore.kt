@@ -87,7 +87,7 @@ class SessionStore(
     /**
      * The valid session for [token], marked as used unless [touch] is `false`. `null` if unknown or expired.
      *
-     * @param touch `false` for background checks such as the live status stream, they must not keep an idle session alive.
+     * @param touch `false` for checks that are no use of the session, they must not keep an idle one alive.
      */
     fun get(token: String?, touch: Boolean = true): Session? {
         if (token.isNullOrBlank()) return null

@@ -169,7 +169,8 @@ class DyndnsRequests(
     }
 
     private suspend fun run(name: String, round: Round, request: FilledRequest, token: String, addresses: String) {
-        val host = URI(request.url).host
+        // A broken URL fails in [send] with a message without secrets, the exception from here would quote it
+        val host = runCatching { URI(request.url).host }.getOrNull() ?: "its server"
         val attempts = if (round.once) 1 else REQUEST_PAUSES.size + 1
         for (attempt in 1..attempts) {
             val result = runCatching { send(request) }

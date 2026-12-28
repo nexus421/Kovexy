@@ -214,8 +214,7 @@ Fixed limits against visitors who send slowly on purpose (Slowloris), not config
 - An HTTP/1.1 request header must be complete within 60 seconds after the connection opened and after every
   response. A kept-alive connection without a next request closes after these 60 seconds too. Running requests are
   never cut by it. HTTP/2 is left to Jetty's own timeouts.
-- A request body must arrive at 512 bytes per second on average at least (about 4 kbit/s). A short stall does not
-  count.
+- A request body has no minimum rate, only one that stalls for `clientIdleTimeout` ends.
 
 Fixed limits against visitors who do not read their answers, not configurable:
 

@@ -34,7 +34,7 @@ class PortProbeTest {
             thread(isDaemon = true) {
                 while (server.isClosed.not()) {
                     val socket = runCatching { server.accept() }.getOrNull() ?: break
-                    thread(isDaemon = true) { runCatching { socket.use(handle) } }
+                    thread(isDaemon = true) { quietly { socket.use(handle) } }
                 }
             }
         }
