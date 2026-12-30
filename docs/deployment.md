@@ -181,8 +181,9 @@ Kovexy only connects to:
 
 The unit is sized for hosts from 2 cores and 2 GB: at most 512 MB of heap (`-Xmx512m`) with the G1 collector.
 
-- `-Xmx` is a limit, not the need. Under load the heap grows to about 300 MB, then G1 shrinks it within a few minutes
-  to 50 to 100 MB. What Kovexy really holds is about 50 MB.
+- `-Xmx` is a limit, not the need. At homelab load the heap stays at about 60 MB. Under full load it grows to about
+  300 MB, then G1 shrinks it within a few minutes to 50 to 100 MB.
+- The whole process needs about 235 MB at homelab load and about 375 MB in the first minutes after a start.
 - Memory outside the heap, such as buffers and threads, comes from glibc, the C library of the system. glibc keeps
   freed memory for itself and spreads it over many areas, up to 8 per core. Two settings make it give memory back:
   - `-XX:TrimNativeHeapInterval=60000` lets Java hand the memory glibc no longer needs back to the system every

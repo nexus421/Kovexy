@@ -5,20 +5,24 @@ How fast Kovexy is, where the time goes and why it keeps Ktor on the proxy path.
 
 ## In short
 
-- Kovexy runs on the JVM and Zoraxy is written in Go, yet from 2 cores on the two are close: Kovexy handles 72 to 100
-  percent of Zoraxy's requests per second. On 2 cores it reaches 93 percent, with many connections it is level.
+- Kovexy runs on the JVM and Zoraxy is written in Go, yet from 2 cores on the two are close: Kovexy handles 72 to 93
+  percent of Zoraxy's requests per second, the 93 percent on 2 cores.
 - The JVM is not the limit. A bare Jetty proxy on the JVM handles about as many requests as Zoraxy. The gap comes
   mostly from the comfortable layers Kovexy chose on purpose, Ktor and coroutines.
 - Kovexy handles about three times as many requests as up to 0.5.0.
 - At homelab load, tens to a few hundred requests per second, Kovexy adds about 1 ms, the same as Zoraxy. Even on a
   single core it handles 8400 requests per second.
-- At idle Kovexy needs less memory than Zoraxy, on 1 and 2 cores about 145 against 240 MB.
-- After a load spike Kovexy gives memory back within a few minutes, with the glibc settings of the unit. On 2 cores
-  it settles at about 270 MB, Zoraxy at about 190 MB.
+- The JVM does not have to be a memory hog: at homelab load Kovexy needs about 20 percent less memory than Zoraxy,
+  235 against 300 MB. At rest afterwards the two are close, 212 against 197 MB.
+- That is about a tenth of a small server with 2 GB.
+- Zoraxy stays ahead after an extreme load spike of tens of thousands of requests per second: 10 minutes later it is
+  at about 190 MB, Kovexy at about 270 MB. Right after the start Kovexy needs more as well, see [Memory](#memory).
 - Go stays ahead on a single core and with large downloads. Even there Kovexy is far beyond what a homelab needs: 8400
   requests per second and 2.6 GB/s.
-- Every comparison ran on one machine, Kovexy and Zoraxy in turns under the same load, proxy, backend and load on
-  separate cores.
+- Throughput, load spikes and downloads were measured with a Kovexy version before 0.6.0, memory at homelab load with
+  0.8.0.
+- Every comparison ran on one machine under the same load. For throughput, load spikes and downloads Kovexy and Zoraxy
+  took turns, with proxy, backend and load on separate cores. For memory at homelab load they ran side by side.
 
 ## Requests per second
 
@@ -31,8 +35,6 @@ Kovexy's requests per second as a percentage of Zoraxy's:
 | 2 | 34400 | 37100 | 93 % |
 | 4 | 52600 | 72800 | 72 % |
 | 8 (16 threads) | 133000 | 167500 | 79 % |
-
-With 500 connections the share is higher: 60, 100, 94 and 85 percent.
 
 - One core is the only setup with a large gap, and a rare one: a current Raspberry Pi has 4. It was not profiled,
   the likely reasons: Go is compiled ahead of time and runs its goroutines on few threads. The JVM shares the single
@@ -70,19 +72,27 @@ The Jetty part is work every HTTP proxy does. The Ktor part is what the prototyp
 
 ## Memory
 
-At idle, Kovexy with `-Xmx512m` against Zoraxy:
+At homelab load, 2 cores, about 80 requests per second, each over a new TLS connection, with country data:
 
-| Cores | Kovexy | Zoraxy 3.3.5 |
+| | Kovexy 0.8.0 | Zoraxy 3.3.6 |
 |---|---|---|
-| 1 | 145 MB | 235 MB |
-| 2 | 148 MB | 241 MB |
-| 4 | 165 MB | 220 MB |
-| 8 (16 threads) | 215 MB | 229 MB |
+| 20 seconds after the start | 375 MB | 335 MB |
+| 2.5 minutes idle | 177 MB | 248 MB |
+| Under load | 235 MB | 300 MB |
+| 10 minutes after the load | 212 MB | 197 MB |
 
-- Of about 145 MB only about 27 MB are heap. The rest is the JVM itself: classes, compiled code, threads.
-- Under load the heap grows to about 300 MB, then the garbage collector shrinks it within a few minutes to 50 to
-  100 MB. What Kovexy really holds is about 50 MB: 10000 open TLS connections took about 90 MB of heap, the country
-  data about 22 MB.
+- Averages of three instances each, all side by side on one machine. Zoraxy is a development build of 3.3.6, built
+  from source.
+- One Kovexy instance was still at 368 MB after 2.5 minutes idle, the table leaves that value out.
+- Right after the start Kovexy needs more, it reads the country data. If load starts before the garbage collector has
+  cleaned up, it can stay at about 430 MB during the load. The last row comes from a round where the load started after
+  one minute.
+- Of the 212 MB at rest about 60 MB are heap, 40 MB of it in use, the country data takes about 20 MB. The rest is the
+  JVM itself: classes, compiled code, threads.
+
+Under full load, tens of thousands of requests per second, Kovexy needs more than Zoraxy. The heap grows to about
+300 MB, then the garbage collector shrinks it within a few minutes to 50 to 100 MB. 10000 open TLS connections took
+about 90 MB of heap. The tables below were measured without country data.
 
 What stays after a load spike lies outside the heap, in glibc, the C library of the system. glibc keeps freed memory
 for itself, spread over up to 8 areas per core, so it grows with the cores. Two settings of the unit make it give
@@ -100,13 +110,13 @@ memory back, see [Deployment](deployment.md#memory). On 8 cores, 3 minutes after
 - The settings cost no measurable throughput on 2 cores. These runs used 2 areas, the unit uses 4, one per core of a
   host with 4 cores.
 
-How fast the memory comes back on 2 cores:
+How fast the memory comes back on 2 cores, Zoraxy in version 3.3.5:
 
 | | Peak | 1 minute after | 3 minutes after | 10 minutes after |
 |---|---|---|---|---|
 | Kovexy without the glibc settings | 586 MB | 554 MB | 353 MB | 343 MB |
 | Kovexy with both | 530 MB | 412 MB | 293 MB | 272 MB |
-| Zoraxy 3.3.5 | 360 MB | 273 MB | 217 MB | 187 MB |
+| Zoraxy | 360 MB | 273 MB | 217 MB | 187 MB |
 
 The heap limit counts as well. The same load with three limits, without the glibc settings:
 
