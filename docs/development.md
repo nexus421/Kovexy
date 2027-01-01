@@ -189,7 +189,9 @@ lives there today and every path answers 404.
 | UI at desktop and phone width, light and dark | Checked in the browser with `devRun` |
 | 10000 idle TLS connections | Load test: about 90 MB heap, the 10001st connection is closed |
 | Throughput, latency, memory | Measured against Zoraxy, see [Performance](performance.md) |
-| Real Let's Encrypt, real OIDC provider, long running operation | Not tested yet |
+| Real Let's Encrypt | Certificates issued on a real server, the automatic renewal has not come up yet |
+| Long running operation | Test on a real server is running |
+| Real OIDC provider | Not tested yet |
 
 ## Languages of the admin UI
 

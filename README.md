@@ -24,8 +24,8 @@
 </p>
 
 > [!WARNING]
-> Kovexy is in testing and not ready for production yet. Breaking changes to config and database are announced in the
-> release notes.
+> Kovexy is in a long-term test on a real server and not ready for production yet. Breaking changes to config and
+> database are announced in the release notes.
 
 - **Simple.** Does exactly what it should, no frills. Everything is set in the browser and applies at once.
 - **Secure.** HTTPS only. Protection against scanners, exploits and AI crawlers is built in, you switch it on per
