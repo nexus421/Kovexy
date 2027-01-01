@@ -5,8 +5,9 @@
 <h1 align="center">Kovexy</h1>
 
 <p align="center">
-  <b>The reverse proxy for your homelab that you run from the browser.</b><br>
-  Domains, backends, certificates and protection in one web UI.
+  <b>A simple reverse proxy for your homelab, managed in the browser.</b><br>
+  Add a domain, point it at your app, done. HTTPS certificates come from Let's Encrypt on their own.
+  Run it as a single JAR.
 </p>
 
 <p align="center">
@@ -17,32 +18,19 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/statistics-light.png">
-    <img src="docs/images/statistics-dark.png" width="900" alt="Statistics page of the Kovexy admin UI with requests per domain by status class, blocked requests, server errors and the median response time">
-  </picture>
+  <img src="docs/images/domains.png" width="900" alt="Domains page of the Kovexy admin UI: every domain with its target and state">
   <br>
   <a href="docs/screenshots.md">More screenshots</a>
 </p>
 
 > [!WARNING]
-> Kovexy is in testing and not ready for production yet, see [Status](#status). Breaking changes to config
-> and database are announced in the release notes.
+> Kovexy is in testing and not ready for production yet. Breaking changes to config and database are announced in the
+> release notes.
 
-## Why Kovexy
-
-- **Click instead of config files.** Add a domain, point it at a backend, done. Kovexy fetches the certificate from
-  Let's Encrypt and serves it. The config is still one readable JSON file if you prefer an editor.
-- **HTTPS or nothing.** Port 80 only answers ACME challenges and redirects everything else.
-- **Protection built in.** Scanners that touch a trap path like `/.env` are banned for all your domains. Exploit
-  filter, AI crawler block, country rules, rate limit and Basic Auth come with it, no plugins.
-- **You see what happens.** Statistics with percentiles and top lists, a searchable access log, security events and
-  an audit log of every change.
-- **One file, no Docker.** A single JAR next to a systemd unit. SQLite is inside. If something breaks, Kovexy comes
-  back by itself. [Docker](docs/deployment.md#docker).
-- **Kotlin and the JVM, on purpose.** Built with Kotlin and Ktor to show that readable code makes a clean and
-  reliable reverse proxy. At homelab load it answers as fast as Zoraxy. Read [the story](docs/story.md) and the
-  [performance numbers](docs/performance.md).
+- **Simple.** Does exactly what it should, no frills. Everything is set in the browser and applies at once.
+- **Secure.** HTTPS only. Protection against scanners, exploits and AI crawlers is built in, you switch it on per
+  domain.
+- **Robust.** Few features, so there is little that can break. If something does, Kovexy comes back by itself.
 
 ## Features
 
@@ -70,43 +58,12 @@
 - Webhooks with a ready preset for [KNot](https://github.com/nexus421/KNot), backup and restore.
 - Watchdog through systemd, a broken database is put aside, the proxy starts even when the admin UI cannot.
 
-## Scope
-
-Kovexy follows KISS and should stay small, in the code and in daily use: as little configuration as possible, as
-much as needed. Every feature brings new settings, new pages and new things that can break, and in a reverse proxy
-that faces the internet every one of them is one more door to guard. So new features are not ruled out, but most
-requests will be declined, good ideas included.
-
-Kovexy will not get:
-
-- DNS-01, wildcard certificates, wildcard domains, on-demand TLS or other CAs than Let's Encrypt
-- Import of own certificates
-- TCP or UDP streams, only HTTP and WebSockets
-- Rules per path, load balancing or more than one server per backend
-- A captcha, proof of work or a login in front of apps, apps protect themselves
-- Large WAF rule sets like the OWASP CRS or a full honeypot
-- Container discovery (Incus, Docker labels)
-- A plugin system, an API, MCP or Terraform
-- High availability, clustering or Postgres
-- AI features
-
-If you need any of this, Caddy or Zoraxy are a better fit.
-
-## Inspiration
-
-Kovexy takes many of its ideas from [Zoraxy](https://github.com/tobychui/zoraxy) (features, admin UI) and
-[Caddy](https://caddyserver.com) (protocol details, certificates). Both are mature projects in use for years and a
-great choice if you need a reverse proxy that is ready for production today.
-
-## Status
-
-All three phases are implemented: core, protection and extended statistics. The Incus discovery of phase 3 was
-removed again after 0.3.0-test, it was the only part that needed root. Runs on a test server, not yet in front of
-production services. As long as only a password protects the admin UI, every page says so.
-
 ## Quick start
 
-Needs Java 21 or newer, recommended is Amazon Corretto 25 (see [Deployment](docs/deployment.md#java)). No clone needed, this gets `kovexy.jar` of the [latest release](https://github.com/nexus421/Kovexy/releases/latest) with its SHA-256 sum and the systemd unit:
+You need a Linux server with systemd and Java 21 or newer, reachable from the internet on ports 80 and 443. Recommended
+is Amazon Corretto 25, see [Deployment](docs/deployment.md#java).
+
+**1. Download** the [latest release](https://github.com/nexus421/Kovexy/releases/latest) and the systemd unit:
 
 ```bash
 cd "$(mktemp -d)"
@@ -115,17 +72,39 @@ curl -fL --remote-name-all https://github.com/nexus421/Kovexy/releases/latest/do
 sha256sum -c kovexy.jar.sha256
 ```
 
+**2. Install and start it:**
+
 ```bash
 sudo install -Dm 0644 kovexy.jar /opt/kovexy/kovexy.jar
 sudo install -Dm 0644 kovexy.service /etc/systemd/system/kovexy.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now kovexy
+```
+
+The first start writes an admin password to the log:
+
+```bash
 journalctl -u kovexy | grep "admin password"
 ```
 
-Open the admin UI on the server at `http://127.0.0.1:8000` (for example through an SSH tunnel) and log in with the
-password from the log. Then add a backend and a domain. Without a tunnel, put the admin domain into `kovexy.json` by
-hand first, see [Deployment](docs/deployment.md#without-an-ssh-tunnel).
+**3. Open the admin UI.** It only listens on the server itself, so open an SSH tunnel from your computer and go to
+`http://127.0.0.1:8000`. It also works [without a tunnel](docs/deployment.md#without-an-ssh-tunnel).
+
+```bash
+ssh -L 8000:127.0.0.1:8000 you@your-server
+```
+
+**4. Add a backend and a domain.** The DNS entry of the domain has to point to your server, then Kovexy gets the
+certificate.
+
+There is no Docker image yet. If you need one, open an issue.
+
+**Just looking around?** With a clone and JDK 25 this starts Kovexy with two demo backends, the admin UI is on
+`http://localhost:18000`:
+
+```bash
+./gradlew devRun
+```
 
 ## Documentation
 
@@ -138,6 +117,35 @@ hand first, see [Deployment](docs/deployment.md#without-an-ssh-tunnel).
 - [Development](docs/development.md): build, tests, project layout
 - [Performance](docs/performance.md): how fast Kovexy is, what the JVM can do and why it keeps Ktor
 - [The story](docs/story.md): why Kovexy exists
+
+## Scope
+
+Kovexy stays small on purpose, in the code and in daily use. A new feature has to earn its place, because each one
+brings settings, pages and things that can break, and in a reverse proxy that faces the internet one more door to
+guard. Most requests are therefore declined, good ideas included.
+
+Left out on purpose:
+
+- DNS-01, wildcard certificates, wildcard domains, on-demand TLS or other CAs than Let's Encrypt
+- Import of own certificates
+- TCP or UDP streams, only HTTP and WebSockets
+- Rules per path, load balancing or more than one server per backend
+- A captcha, proof of work or a login in front of apps, apps protect themselves
+- Large WAF rule sets like the OWASP CRS or a full honeypot
+- Container discovery (Incus, Docker labels), it would need root
+- A plugin system, an API, MCP or Terraform
+- High availability, clustering or Postgres
+- AI features
+
+## Why Kovexy
+
+Kovexy is made for what a homelab needs and nothing more. It is built with Kotlin and Ktor to show that readable code
+on the JVM makes a clean and reliable reverse proxy. At homelab load it answers as fast as Zoraxy. Read
+[the story](docs/story.md) and the [performance numbers](docs/performance.md).
+
+Many ideas come from [Zoraxy](https://github.com/tobychui/zoraxy) (features, admin UI) and
+[Caddy](https://caddyserver.com) (protocol details, certificates). Both are mature and a great choice if you need a
+reverse proxy that is ready for production today.
 
 Kovexy is written with AI. Code, tests and documentation were created with Claude by Anthropic, directed by me.
 
