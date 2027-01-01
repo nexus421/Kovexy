@@ -30,7 +30,8 @@
 - **Simple.** Does exactly what it should, no frills. Everything is set in the browser and applies at once.
 - **Secure.** HTTPS only. Protection against scanners, exploits and AI crawlers is built in, you switch it on per
   domain.
-- **Robust.** Few features, so there is little that can break. If something does, Kovexy comes back by itself.
+- **Reliable.** A small set of features a homelab really needs. If something fails, Kovexy comes back by itself. The
+  goal for 1.0: updates that do not break anything.
 
 ## Features
 
