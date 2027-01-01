@@ -2,29 +2,8 @@
 
 Kovexy is one fat JAR with a systemd unit.
 
-- Needs Java 21 or newer.
-- Recommended: Amazon Corretto in the latest LTS, today Corretto 25, from Amazon's apt repository. It is then updated
-  with the rest of the system.
-- The OpenJDK 21 of Debian 13 works too: `apt install openjdk-21-jre-headless`.
-
-## Java
-
-Corretto 25 on Debian, from Amazon's [installation guide](https://docs.aws.amazon.com/corretto/latest/corretto-25-ug/generic-linux-install.html):
-
-```bash
-wget -O - https://apt.corretto.aws/corretto.key | sudo gpg --dearmor -o /usr/share/keyrings/corretto-keyring.gpg && \
-echo "deb [signed-by=/usr/share/keyrings/corretto-keyring.gpg] https://apt.corretto.aws stable main" | sudo tee /etc/apt/sources.list.d/corretto.list
-```
-
-```bash
-sudo apt-get update && sudo apt-get install -y java-25-amazon-corretto-jdk
-```
-
-The unit starts `/usr/bin/java`. If `java -version` does not name Corretto, pick it as default:
-
-```bash
-sudo update-alternatives --config java
-```
+- Needs Java 21 or newer as `/usr/bin/java`, a headless runtime is enough.
+- Recommended is Amazon Corretto 25. The OpenJDK 21 of Debian 13 works too.
 
 ## Docker
 
@@ -228,11 +207,10 @@ After changing the unit run `sudo systemctl daemon-reload`.
   - Started with a broken file, Kovexy ends with 78 and comes back once the file is fixed.
   - Check a hand edit with `sudo java -jar /opt/kovexy/kovexy.jar dataDir=/var/lib/kovexy check`.
 
-## OIDC with Kodic or Pocket ID
+## Login through OIDC
 
-1. At the provider create a client with the callback URL `https://proxy.example.com/auth/callback` and limit it to a
-   group. In [Kodic](https://github.com/nexus421/Kodic) add an app that runs "On its own server" and tick the group
-   under "Who may sign in". In Pocket ID create an OIDC client and choose "Selected user groups".
+1. At your provider create a confidential client with the callback URL `https://proxy.example.com/auth/callback` and
+   limit it to a group.
 2. In Kovexy under Settings set the public URL, issuer, client ID and client secret, then choose the login mode.
 3. Keep a shell on the server at hand. If the provider is down, this switches back to the password:
 

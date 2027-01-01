@@ -62,7 +62,7 @@
 ## Quick start
 
 You need a Linux server with systemd and Java 21 or newer, reachable from the internet on ports 80 and 443. Recommended
-is Amazon Corretto 25, see [Deployment](docs/deployment.md#java).
+is Amazon Corretto 25.
 
 **1. Download** the [latest release](https://github.com/nexus421/Kovexy/releases/latest) and the systemd unit:
 
