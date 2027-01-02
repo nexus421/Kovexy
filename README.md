@@ -17,10 +17,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License Apache-2.0"></a>
 </p>
 
+https://github.com/user-attachments/assets/cd7ec1d4-7f0a-4273-8296-ec0c23ae1ef0
+
 <p align="center">
-  <img src="docs/images/domains.png" width="900" alt="Domains page of the Kovexy admin UI: every domain with its target and state">
-  <br>
-  <a href="docs/screenshots.md">More screenshots</a>
+  <a href="docs/screenshots.md">Screenshots</a>
 </p>
 
 > [!WARNING]
